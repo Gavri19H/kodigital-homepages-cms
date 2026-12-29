@@ -21,10 +21,12 @@ async function measure(view: Page | Frame) {
     const rect = parent.getBoundingClientRect();
     const css = button.ownerDocument.defaultView.getComputedStyle(parent);
     const start = rect.left + parent.clientLeft;
+    const fade = footer && button.ownerDocument.defaultView.getComputedStyle(footer, "::before");
     return {
       left: box.left - start - parseFloat(css.paddingLeft),
       right: start + parent.clientWidth - parseFloat(css.paddingRight) - box.right,
       width: box.width, footer: footer?.getBoundingClientRect().width,
+      fade: fade && fade.content !== "none" ? parseFloat(fade.width) : 0,
     };
   });
 }
@@ -72,10 +74,12 @@ for (const width of [390, 1280]) describe(String(width), () => {
         for (const [where, view] of [["visitor", v], ["canvas", frame]] as const) {
           const box = await measure(view);
           const label = where + " " + JSON.stringify(look);
-          if (where === "visitor") near(box.footer!, box.width, label + " footer");
           if (!rest.has(where)) {
             rest.set(where, box);
-            if (where === "visitor") near(box.width, width === 390 ? 308 : 448, label);
+            if (where === "visitor") {
+              near(box.width, width === 390 ? 308 : 448, label);
+              near(box.footer!, box.width, label + " footer at rest");
+            }
           } else if (look["state.stuck.max_width"]) {
             near(box.width, 240, label);
             near(box.left, box.right, label + " centred");
@@ -91,6 +95,33 @@ for (const width of [390, 1280]) describe(String(width), () => {
       });
     }
   }, 180000);
+
+  it("T489.1 line 1 the fade still covers the row beside a narrow button " + width, async () => {
+    for (const look of [{ "state.stuck.max_width": 240 }, { "state.stuck.left": 40, "state.stuck.right": 40 }]) {
+      await draw({ type: "CardPanel", props: {} }, [prose.repeat(45)], look, async v => {
+        const box = await measure(v);
+        near(box.fade, box.left + box.width + box.right, "fade " + JSON.stringify(look));
+      });
+    }
+  }, 90000);
+
+  it("T489.1 line 2 On phones Side by side keeps both parts in the row " + width, async () => {
+    await draw({ type: "Stack", props: { direction: "horizontal", first_column_px: 100, gap_px: 24 },
+      look: { group_box: { "place.columns@phone": 2 } } }, ["72%", prose.repeat(2)], undefined, async (v, frame) => {
+      for (const view of [v, frame]) {
+        const row = await view.locator('.lg-stack[style*="--lg-first-column"]:visible').first().evaluate((e: any) => {
+          const [group, first, second] = [e, ...e.children].map(node => node.getBoundingClientRect());
+          const page = e.ownerDocument.documentElement;
+          return { width: group.width, first: first.width, second: second.width, offset: second.left - first.left,
+            overflow: page.scrollWidth - page.clientWidth };
+        });
+        near(row.first, 100, "first column");
+        near(row.offset, 124, "second column");
+        near(row.second, row.width - 124, "remaining width");
+        near(row.overflow, 0, "page overflow");
+      }
+    });
+  }, 60000);
 
   it("T489.1 line 2 first column fills a stacked group and keeps 100 px beside its neighbour " + width, async () => {
     await draw({ type: "Stack", props: { direction: "horizontal", first_column_px: 100, gap_px: 25 } },

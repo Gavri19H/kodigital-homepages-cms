@@ -994,8 +994,11 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     }
     if (el.sel.startsWith(".lg-stack") && c.phone && c.has("place.columns")) {
       const stack = c.get("place.columns") === 1;
-      out.push(rule(forms(scope, { ...el, sel: el.sel + '[data-direction="horizontal"]' }, partScope),
-        [["flex-flow", stack ? "column nowrap" : "row nowrap"]]));
+      const groups = forms(scope, { ...el, sel: el.sel + '[data-direction="horizontal"]' }, partScope);
+      out.push(rule(groups, [["flex-flow", stack ? "column nowrap" : "row nowrap"]]));
+      // The phone look takes precedence over the older data-mobile setting for both flow and width.
+      out.push(rule(groups.map(s => s + '[style*="--lg-first-column"] > :first-child'),
+        [["width", stack ? "100%" : "var(--lg-first-column)"]]));
     }
     if (el.ownLayout && c.get("place.layout") !== undefined) {
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
@@ -1134,7 +1137,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const selectors = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p, partScope)));
     if (name === "stuck" && def.id === "pinned_bar" &&
         (c.has("state.stuck.left") || c.has("state.stuck.right") || c.has("state.stuck.max_width"))) {
-      // Fixed bars own their insets. A sticky footer owns its button's box instead.
+      // Fixed bars own their insets. A sticky footer paints the fade across the whole row.
       const size = ([key]: Decl) => ["left", "right", "width", "max-width", "margin-inline"].includes(key);
       out.push(rule(selectors.map(s => s + ":where(:not([data-lg-pin-footer] > *))"), decls.filter(size)));
       const other = decls.filter(d => !size(d));
@@ -1142,6 +1145,8 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       decls.push(...other);
       const pin = { sel: '.lg-continue[data-lg-pin="bottom"]', pseudo: "" };
       const footers = forms(scope, pin, partScope, s => `[data-lg-pin-footer]:has(> ${s}[data-lg-stick-now])`);
+      out.push(rule(footers, [["width", "100%"]]));
+      const buttons = footers.map(s => s + " > " + pin.sel);
       const canvas = forms(scope, pin, partScope, s => s + ":is(#lg-studio-canvas-render *)");
       const dims: Decl[] = [];
       for (const edge of ["left", "right", "max_width"] as const) {
@@ -1149,7 +1154,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
         if (c.has(key)) dims.push([`--lg-stuck-${edge}`, `${c.get(key)}px`]);
       }
       // An unspecified edge keeps its centred resting position, including the pin's cap.
-      out.push(rule([...footers, ...canvas], [
+      out.push(rule([...buttons, ...canvas], [
         ...dims,
         ["--lg-rest-edge", "max(var(--lg-pin-inset,0px),(var(--lg-pin-space,100%) - var(--lg-pin-max,100%))/2)"],
         ["--lg-room", "max(0px,var(--lg-pin-space,100%) - var(--lg-stuck-left,var(--lg-rest-edge)) - var(--lg-stuck-right,var(--lg-rest-edge)))"],
@@ -1159,6 +1164,10 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
         ["margin-right", "auto"],
       ]));
       out.push(rule(canvas, [["left", "var(--lg-pin-start,0px)"], ["right", "auto"]]));
+      // The fixed canvas pin's resting width already includes its viewport inset.
+      out.push(rule(canvas.map(s => s + "[data-lg-pin-sizing]"), [
+        ["--lg-rest-edge", "calc((var(--lg-pin-space,100%) - var(--lg-pin-width))/2)"],
+      ]));
     }
     if (decls.length && selectors.length) out.push(rule(selectors, decls));
     const spinner = `state.${name}.spinner`;
@@ -1627,7 +1636,8 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   let css = "";
   if (firstColumn) {
     const group = scoped(scope, '.lg-stack[style*="--lg-first-column"]');
-    css += `${group} > :first-child{width:var(--lg-first-column);max-width:100%;flex-shrink:0}` +
+    css += `${group}{flex-wrap:nowrap}` +
+      `${group} > :first-child{width:var(--lg-first-column);max-width:100%;flex-shrink:0}` +
       `${group} > :not(:first-child){min-width:0}`;
     if (stackedColumn && breakpoints.mobileMax && DESKTOP_MIN.test(breakpoints.mobileMax)) {
       css += `@media (max-width: ${breakpoints.mobileMax}){${group}:not([data-mobile="keep"]) > :first-child{width:100%}}`;
