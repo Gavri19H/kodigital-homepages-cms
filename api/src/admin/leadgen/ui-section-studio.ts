@@ -4980,7 +4980,7 @@ ${ENGINE_WAY_SCRIPT}
   var inspectorApi = window.__LG_INSPECTOR__ || (window.__LG_INSPECTOR__ = {});
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
-      if (guardInspectorSave && !guardInspectorSave()) {
+      if (guardInspectorSave && !guardInspectorSave(event)) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
@@ -5497,7 +5497,7 @@ ${ENGINE_WAY_SCRIPT}
         dialog.insertBefore(second, buttons[1]);
       }
     }
-    guardInspectorSave = function () {
+    guardInspectorSave = function (event) {
       if (copying || saveBusy()) { return false; }
       if (!uncertainSection && !uncertainCreation && !inspectorApi.canSave()) { feedback(''); return false; }
       if (liveCount === null) {
@@ -5540,6 +5540,7 @@ ${ENGINE_WAY_SCRIPT}
       clearFindings();
       picker.hidden = cancel.hidden = true;
       feedback('');
+      event.lgSaveForAll = approved;
       return true;
     };
     // Cancel closes the choice of a funnel and writes nothing; the edits stay unsaved.
@@ -23715,7 +23716,7 @@ ${inspector ? `  // The one line under the bar for a Save that was not taken. An
   }
 ` : ""}  var saveBtn = document.getElementById('lg-section-save');
   if (saveBtn) {
-    saveBtn.addEventListener('click', function () {
+    saveBtn.addEventListener('click', function (${inspector ? "event" : ""}) {
       var errEl = document.getElementById('lg-section-error');
       if (errEl) { errEl.hidden = true; }
       renderSaveProblems([]);
@@ -23804,7 +23805,7 @@ ${inspector ? `        // A missing Analytics ID says so under its answer: it do
           renderSaveProblems(problems);
           if (isNew && res.body && res.body.public_id) { appendContinueToSectionLink(res.body.public_id); }
           return;
-        }${inspector ? "\n        if (res.ownersPending) { return; }\n        if (keepHistory) { showSaved(); return; }" : ""}
+        }${inspector ? "\n        if (res.ownersPending) { return; }\n        if (keepHistory && !event.lgSaveForAll) { showSaved(); return; }" : ""}
         // R4a S3-10 EXPLICIT scope: "the reload redirect stays" — a clean
         // (0-problems) save keeps hard-navigating for BOTH new and existing
         // Sections, exactly as before E3-NEW-1. (Confirmed the hard way: an
