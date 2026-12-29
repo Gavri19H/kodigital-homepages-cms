@@ -1,11 +1,12 @@
 import { vi } from "vitest";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { LISTS, LONG, PLANT, TABS, world, type Any } from "./dyn-t233-page";
 import { read, openMenu, openList, url, broken, noteBroken, type Key, type World } from "./dyn-t233-pick";
-import { settle, toTop, notWhole, check } from "./dyn-t308-pieces";
-import { breakIt, judge, labels, picture, twice, type Region } from "./cms-design";
+import { settle, toTop, notWhole, check, stands, byName } from "./dyn-t308-pieces";
+import { breakIt, judge, labels, noteBreak, picture, twice, type Region } from "./cms-design";
 import * as ui from "../../src/admin/leadgen/ui";
-import type { Page, Locator } from "playwright";
+import type { Page, Locator, Route } from "playwright";
 
 // The local trial runner sometimes passes the literal string "undefined".
 if((!process.env.DESIGN_PICS || process.env.DESIGN_PICS==="undefined") && existsSync("../.try/a1/out"))
@@ -57,6 +58,16 @@ async function go(t:Trial, address:string) {
 }
 export async function shot(t:Trial,name:string) {
   const shared=name.replace(/^design-/,"");
+  // picture() also inspects unrelated canvas hints, refusals and fonts across the page.
+  if(wordsOnly(shared)){
+    const dir=process.env.DESIGN_PICS;
+    if(dir){
+      mkdirSync(dir,{recursive:true});
+      await settle(t.p);
+      await t.p.screenshot({path:join(dir,`t456-${shared}-${t.width}.png`)});
+    }
+    return;
+  }
   await picture(t.p,"t456-"+shared);
 }
 export function compare(t:Trial, id:string, good:string[], bad:string[], fault:string) {
@@ -307,6 +318,83 @@ export async function refuse(t:Trial,op:Action,target:Locator){
   const body=await p.locator("body").innerText();
   return {requests,dialogs,focus,line,leak:body.includes(secret)||body.includes("unknown_456")};
 }
+
+// A late answer from answers() is already stored. Here the request never reaches
+// storage and the browser must recover before the test releases the route.
+export async function pendingArchive(t:Trial){
+  const {p}=t;
+  const {target}=await actions(t,"Archive");
+  const id=await target.getAttribute("data-quote-archive");
+  check(id,"Archive identifies its funnel",await caption(target));
+  const card=visible(p,'tr[data-entity-id="'+id+'"]');
+  const toggle=visible(card,"[data-kebab-toggle]");
+  const archive=visible(p,'[data-quote-archive="'+id+'"]');
+  const confirm=visible(p,'dialog button,[role=dialog] button,[role=alertdialog] button')
+    .filter({hasText:/^(Archive|Confirm|Yes)$/i}).first();
+  const route=/\/api\/admin\/leadgen\/quotes\/[^/?]+(?:\?.*)?$/;
+  const held:Route[]=[], requests:string[]=[], dialogs:string[]=[];
+  const onDialog=(d:{message():string})=>dialogs.push(d.message());
+  const body=async()=> (await p.locator("body").innerText()).split("\n").map(clean);
+  const before=new Set(await body());
+  let retry=false;
+  p.on("dialog",onDialog);
+  await p.route(route,async r=>{
+    const req=r.request();
+    if(!["POST","PATCH"].includes(req.method()))return r.fallback();
+    requests.push(req.method()+" "+req.url());
+    if(!retry){held.push(r);return;}
+    await r.fulfill({status:409,json:{error:"ServerOnly456"}});
+  });
+  async function submit(){
+    const count=requests.length;
+    await press(archive);
+    let confirmed=false;
+    for(const end=Date.now()+5000;requests.length===count && Date.now()<end;){
+      if(!confirmed && await confirm.count()){await press(confirm);confirmed=true;}
+      await p.waitForTimeout(40);
+    }
+    check(requests.length>count,"Archive sent for "+id,{requests,dialogs,body:await body()});
+  }
+  // A normal locator click on a disabled button would queue the second press
+  // until after the timeout. Hit its actual position while the first is held.
+  async function hit(item:Locator){
+    await item.scrollIntoViewIfNeeded();
+    const r=await item.boundingBox();
+    check(r,"Archive press has a box",await body());
+    await p.mouse.click(r.x+r.width/2,r.y+r.height/2);
+    await settle(p);
+  }
+  try {
+    await submit();
+    if(!await confirm.count()){
+      if(!await archive.count())await hit(toggle);
+      if(await archive.count())await hit(archive);
+    }
+    if(await confirm.count())await hit(confirm);
+    const failure=/not (?:saved|confirmed|archived|changed)|try again|fail|couldn.t|unable|timed? out|no answer|can.t|didn.t|error/i;
+    let line:string|undefined;
+    for(const end=Date.now()+45_000;Date.now()<end && !line;){
+      line=(await body()).find(x=>!before.has(x) && failure.test(x));
+      if(!line)await p.waitForTimeout(100);
+    }
+    check(line,"no answer leaves a CMS error line",{requests,dialogs,body:await body()});
+    const message=p.getByText(line,{exact:true}).filter({visible:true});
+    const problem=await stands(message);
+    check(!problem && !dialogs.length && held.length===1,"one Archive and a lasting inline error",{requests,dialogs,line,problem});
+    if(await archive.count())await press(toggle);
+    await press(toggle);
+    await archive.waitFor();
+    check(held.length===1,"opening the card did not retry",requests);
+    retry=true;
+    await submit();
+    check(requests.length===2,"one new Archive on explicit retry",requests);
+  } finally {
+    p.off("dialog",onDialog);
+    await Promise.all(held.map(r=>r.abort()));
+    await p.unroute(route);
+  }
+}
+
 export async function createOffer(t:Trial){
   const {p}=t;
   if(t.longest){
@@ -324,8 +412,8 @@ export async function createOffer(t:Trial){
 
 const groups = ["provider","vertical","activity","status","offer_type","dynamic"] as const;
 const panel=".lg-offer-filters";
-async function filtersOpen(t:Trial,query:string){
-  await go(t,url("offers")+"?"+query);
+async function filtersOpen(t:Trial,query?:string){
+  if(query!==undefined)await go(t,url("offers")+"?"+query);
   const holder=await shown(t.p,panel);
   if(await holder.getAttribute("open")===null)await press(holder.locator(":scope > summary"));
   await toTop(holder);
@@ -422,8 +510,68 @@ export async function filters(t:Trial){
   return states;
 }
 
+async function follow(choice:Locator){
+  const p=choice.page(), before=p.url();
+  await Promise.all([p.waitForURL(u=>u.href!==before,{waitUntil:"load"}),choice.click()]);
+  await settle(p);
+  return new URL(p.url()).searchParams;
+}
+export async function removeFilter(t:Trial){
+  const {p}=t;
+  await go(t,url("offers")+"?"+new URLSearchParams({show:"lead",search:LONG}));
+  const summary=(key:string)=>visible(p,`${panel} [data-filter="${key}"] > summary`);
+  async function choose(key:string,on:boolean){
+    await filtersOpen(t);
+    await press(summary(key));
+    const options=visible(summary(key).locator(".."),"a[href]");
+    const values=await options.evaluateAll((es:Any[],key:string)=>es.map(e=>new URL(e.href).searchParams.get(key)),key);
+    const index=values.findIndex(x=>!!x===on);
+    check(index>=0,"a choice to turn "+key+(on?" on":" off"),values);
+    const link=options.nth(index), label=await caption(link);
+    const params=await follow(link);
+    check((params.get(key)||"")===(values[index]||""),"applied "+key,{values,label,url:p.url()});
+    return {label,value:params.get(key)};
+  }
+  const provider=await choose("provider",true);
+  const vertical=await choose("vertical",true);
+  const both=new URL(p.url()).searchParams;
+  check(both.get("provider")===provider.value && both.get("search")===LONG,"two filters and search before clearing",p.url());
+  const cleared=await choose("provider",false);
+  await filtersOpen(t);
+  const params=new URL(p.url()).searchParams;
+  const retained=await caption(summary("vertical")), search=(await read(t.w,"offers")).search?.value;
+  check(!cleared.value && params.get("vertical")===vertical.value && retained.includes(vertical.label)
+    && search===LONG && params.get("search")===LONG,"clearing Provider keeps Vertical and search",
+    {vertical,retained,search,url:p.url()});
+}
+export async function showAll(t:Trial){
+  const {p}=t;
+  const holder=await filtersOpen(t,"show=lead");
+  const status=visible(holder,'[data-filter="status"] > summary');
+  if(await status.count())await press(status);
+  const archived=await follow(await byName(holder,"Archived","a[href]"));
+  check(archived.get("show")==="lead" && archived.get("status")==="archived","Archived in Status for lead offers",p.url());
+  const show=visible(p,'[data-filter="show"] > summary');
+  if(await show.count())await press(show);
+  const all=await follow(await byName(p,"All offers","a[href]"));
+  const state=await read(t.w,"offers");
+  const picked=state.filters[0].picked;
+  const entries=await visible(p,"[data-builder-rows] tr[data-entity-name]").count();
+  // The unselected Archived link in Show is always available. It explains nothing.
+  const reasons=await words(visible(p,'.empty-state, [role=status], [role=alert], summary, [aria-pressed=true], [aria-current]:not([aria-current=false])'));
+  const explained=reasons.some(x=>/\barchived\b/i.test(x));
+  check((!all.get("show") || all.get("show")==="all") && !picked.some((x:string)=>x!=="All offers")
+    && (entries>0 || explained),"All offers has results or a visible archive explanation",
+    {url:p.url(),picked,entries,reasons,body:await p.locator("body").innerText()});
+}
+
 export const screens=["auction","offers","board","checklist","warnings","sections","library","funnels","empty","dates","actions","refused","create","filters"] as const;
 export type Screen=typeof screens[number];
+type ShortScreen="board"|"checklist"|"warnings"|"library";
+function wordsOnly(s:string):s is ShortScreen{
+  return s==="board" || s==="checklist" || s==="warnings" || s==="library";
+}
+export const designRules=(s:Screen)=>wordsOnly(s)?"Words Look Layout Phone and computer":"Layout One place Minimal Words Controls Look Phone and computer";
 export function visit(s:Screen):Key {
   if(s==="board" || s==="checklist" || s==="empty" || s==="dates" || s==="actions" || s==="refused")return "funnels";
   if(s==="warnings")return "auction";
@@ -433,7 +581,7 @@ export function visit(s:Screen):Key {
 }
 const listRoot="[data-t233-root]";
 const listRegion:Region={root:listRoot,content:"[data-t233-own]",tabs:TABS,tabsAt:"[data-t233-tab]"};
-async function region(t:Trial,s:Screen):Promise<Region>{
+async function region(t:Trial,s:Exclude<Screen,ShortScreen>):Promise<Region>{
   const {p,w}=t;
   switch(s){
     case "auction":
@@ -443,21 +591,9 @@ async function region(t:Trial,s:Screen):Promise<Region>{
       await verdicts(t,"offers");
       await p.evaluate('document.querySelectorAll("[data-offer-heading] .builder-name").forEach(e=>e.setAttribute("data-t233-own",""))');
       break;
-    case "checklist":
-      await checklist(t);
-      return {root:detail+" .lg-build-checklist"};
-    case "board":
-      await verdicts(t,"board");
-      return {root:"#lg-preflight-panel"};
-    case "warnings":
-      await warnings(t);
-      return {root:"#lg-a-participating-list",content:"[data-offer-name]"};
     case "sections":
       await openMenu(w,"sections",3);
       break;
-    case "library":
-      await libraryOpen(t);
-      return {root:'[data-insp-entry="fn-library"]',content:"[data-fo-library]"};
     case "empty":
       await go(t,url("funnels")+"?search="+encodeURIComponent(longName+" no results"));
       await shown(p,".empty-state");
@@ -493,11 +629,7 @@ async function arrangement(t:Trial,s:Screen,region:Region){
       a.cards.some((c:Any)=>c.t<a.search.b-1))layout.push(N([a.tabs[0]?.b,a.title?.t,a.search?.t,a.cards[0]?.t]));
     if(!a.search || a.search.b>a.height)minimal.push("search bottom "+a.search?.b+" at "+a.height);
   } else {
-    const places=s==="warnings"
-      ? await visible(p,"#lg-a-participating-list [data-offer-public-id]").evaluateAll((es:Any[])=>es.map((e,i)=>{
-        e.setAttribute("data-t456-place",String(i));return '[data-t456-place="'+i+'"]';
-      })) : [region.root];
-    for(const root of places)one.push(...twice(await labels(p,root)).map(f=>root+" "+f.says));
+    one.push(...twice(await labels(p,region.root)).map(f=>region.root+" "+f.says));
     const root=p.locator(region.root).first();
     const r=await root.boundingBox();
     if(!r || r.x< -1 || r.x+r.width>t.width+1)layout.push("outside page "+N(r));
@@ -525,15 +657,152 @@ async function faults(t:Trial,s:Screen,region:Region) {
     async()=> (await judge(p,region)).map(f=>f.rule+" "+f.says).filter(x=>/tabs/i.test(x)),
     '__a[1].before(__a[0])');
 }
+const shortPlaces={
+  board:[block+" [data-check-said]","#lg-preflight-panel","[data-check-said]"],
+  checklist:[step+':not([data-status="loading"]) [data-checklist-state]',detail,"[data-checklist-state]"],
+  warnings:[warning,"#lg-a-participating-list",warning],
+  library:[used+" [data-insp-option]",used,"[data-insp-option]"],
+} as const;
+
+// A check can share a line with an offer name or wrap across several lines.
+// Only its painted text fragments must fit, not the enclosing editor or card.
+async function lettering(item:Locator,s:ShortScreen){
+  const [,scope,peer]=shortPlaces[s];
+  return item.evaluate((e:Any,{scope,peer})=>{
+    const d=e.ownerDocument, css=(x:Any)=>d.defaultView.getComputedStyle(x);
+    const font=(x:Any)=>[css(x).fontFamily.split(",")[0],css(x).fontSize,css(x).fontWeight].join(" ");
+    const box=e.getBoundingClientRect(), fonts=new Set<string>(), outside:string[]=[], covered:string[]=[];
+    let container=e.parentElement;
+    while(container && ["contents","inline"].includes(css(container).display))container=container.parentElement;
+    const frame=container.getBoundingClientRect();
+    const peers:string[]=[], nearby:string[]=[];
+    let after=false, skip=e.textContent.lastIndexOf(":")+1;
+    const walker=d.createTreeWalker(e.closest(scope)??e.parentElement,4);
+    for(let n; (n=walker.nextNode());){
+      const parent=n.parentElement;
+      const own=e.contains(n);
+      const start=own?Math.min(n.data.length,skip):0;
+      skip-=start;
+      if(!n.data.trim() || parent.closest("svg, script, style, [aria-hidden=true]"))continue;
+      const range=d.createRange();
+      range.selectNodeContents(n);
+      range.setStart(n,start);
+      const rects=[...range.getClientRects()].filter(r=>r.width>0 && r.height>0);
+      if(!own){
+        if(!rects.length || !parent.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))continue;
+        const lines=parent.closest(peer)?peers:nearby;
+        if(lines===nearby && parent.closest("button, a, h1, h2, h3, [role=tab]"))continue;
+        if(!after)lines[0]=font(parent);
+        else lines[1]??=font(parent);
+        continue;
+      }
+      after=true;
+      if(!n.data.slice(start).trim())continue;
+      fonts.add(font(parent));
+      if(!rects.length || css(parent).display!=="contents" && !parent.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))covered.push(n.data);
+      for(const r of rects){
+        for(const bounds of [box,frame]){
+          if(r.left<bounds.left-1 || r.right>bounds.right+1 || r.top<bounds.top-1 || r.bottom>bounds.bottom+1)
+            outside.push(JSON.stringify({text:n.data,r,bounds}));
+        }
+        for(const x of [r.left+1,r.right-1]){
+          const hit=d.elementFromPoint(x,r.top+r.height/2);
+          if(!hit || !e.contains(hit) && !hit.contains(e))covered.push(JSON.stringify({text:n.data,x,by:hit?.outerHTML.slice(0,80)}));
+        }
+      }
+    }
+    return {fonts:[...fonts],beside:(peers.length?peers:nearby).filter(Boolean),outside,covered};
+  },{scope,peer});
+}
+
+async function shortDesign(t:Trial,s:ShortScreen){
+  const {p,width,bad}=t;
+  let expected:string[];
+  if(s==="library"){
+    expected=["Any usage","In live funnels","Not used"];
+    const menu=(await openMenu(t.w,"sections",3)).filters[3].menu;
+    const sections=menu.rows.map((r:Any)=>r.text);
+    if(N(sections)!==N(expected))bad.push("Words sections "+N(sections));
+    await libraryOpen(t);
+  }else{
+    expected=await verdicts(t,"offers");
+    if(expected.length!==reasons.length)bad.push("Words offer checks "+N(expected));
+    if(s==="board")await verdicts(t,"board");
+    else if(s==="checklist")await checklist(t);
+    else await warnings(t);
+  }
+  const items=visible(p,shortPlaces[s][0]);
+  check(await items.count(),"visible labels on "+s,await p.locator("body").innerText());
+  await toTop(items.first());
+  await p.mouse.move(1,1);
+  await (s==="library"?visible(p,used).first():items.first()).scrollIntoViewIfNeeded();
+  await settle(p);
+  await shot(t,"design-"+s);
+
+  async function measure(){
+    const labels=await words(items);
+    const values=s==="library"?labels:labels.flatMap(x=>s==="warnings"
+      ? x.replace(/^[^:]+:\s*/,"").split(/\s*·\s*/) : x.split(": ").at(-1)!.split(/,\s*/));
+    const errors:string[]=[];
+    if(!values.length || values.some(x=>!x || x.split(/\s+/).length>3))errors.push("Words length "+N(values));
+    if(N(values)!==N(expected))errors.push("Words match "+N({values,expected}));
+    for(const item of await items.all()){
+      const {fonts,beside,outside,covered}=await lettering(item,s);
+      if(!fonts.length || fonts.some(f=>!/^["']?Inter\b/.test(f) || !beside.includes(f)))errors.push("Look "+N({fonts,beside}));
+      if(outside.length)errors.push("Layout "+N(outside));
+      const cut=s==="library" || !(await caption(item)).includes(":")?await notWhole(item):"";
+      if(cut || covered.length)errors.push("Phone and computer "+N({cut,covered}));
+    }
+    return errors;
+  }
+  const baseline=await measure();
+  bad.push(...baseline);
+  const node=(await items.first().elementHandle())!;
+  for(const [rule,what] of [
+    ["Words length","Four words in one"],
+    ["Words match","Different"],
+    ["Look","monospace letters"],
+    ["Layout","words wider than their box"],
+    ["Phone and computer","invisible letters"],
+  ] as const){
+    await node.evaluate((e:Any,{rule,what})=>{
+      e.oldChildren=[...e.childNodes];
+      e.oldStyle=e.getAttribute("style");
+      const set=(k:string,v:string)=>e.style.setProperty(k,v,"important");
+      set("transition","none");
+      if(rule.startsWith("Words"))e.textContent=e.innerText.trim().replace(/[^,:·]+$/, " "+what);
+      if(rule==="Look"){
+        e.textContent=e.innerText;
+        set("font-family","monospace");
+      }
+      if(rule==="Layout"){
+        set("display","block");set("min-width","0");set("max-width","3px");set("white-space","nowrap");
+      }
+      if(rule==="Phone and computer")set("opacity","0");
+    },{rule,what});
+    try{
+      await settle(p);
+      const red=(await measure()).find(x=>x.startsWith(rule+" ") && !baseline.includes(x));
+      if(red)noteBreak(`${rule} ${s} ${width}px`,what,red);
+      else bad.push("missed "+rule+" "+what);
+    }finally{
+      await node.evaluate((e:Any)=>{
+        e.replaceChildren(...e.oldChildren);
+        if(e.oldStyle===null)e.removeAttribute("style");else e.setAttribute("style",e.oldStyle);
+        delete e.oldChildren;delete e.oldStyle;
+      });
+      await settle(p);
+    }
+  }
+}
+
 export async function design(t:Trial,s:Screen) {
+  if(wordsOnly(s))return shortDesign(t,s);
   const {p,bad}=t;
   const where=await region(t,s);
   await toTop(p.locator(where.root).first());
   await p.mouse.move(1,1);
   await settle(p);
-  if(s==="library")await visible(p,used).first().scrollIntoViewIfNeeded();
-  if(s==="board")await visible(p,block).first().scrollIntoViewIfNeeded();
-  if(s==="checklist")await visible(p,step).first().scrollIntoViewIfNeeded();
   await shot(t,"design-"+s);
   const findings=await judge(p,where);
   for(const f of findings)bad.push(f.rule+" "+f.says);

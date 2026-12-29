@@ -56,13 +56,29 @@ export async function startEditor(): Promise<Editor> {
   const page = await browser.newPage(), writes: Editor["writes"] = [], errors: string[] = [];
   page.setDefaultTimeout(30_000); // Save loads the page again; the busy complete run needed more than 10 s
   page.on("pageerror", e => errors.push(e.message));
+  // The old document still reports "load" until the reload commits. Arm the
+  // wait before delivering the successful Use reply, even on the same URL.
+  let reloading = false;
+  let lookSave: Promise<void> | undefined;
+  page.on("request", req => {
+    if (req.isNavigationRequest() && req.frame() === page.mainFrame()) reloading = true;
+  });
+  page.on("load", () => { reloading = false; });
   await page.route("**/*", async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.pathname.startsWith("/media/")) return route.fulfill({ contentType: "image/svg+xml", body: PICTURE });
     if (url.origin !== ORIGIN || !url.pathname.includes("/admin/leadgen/")) return route.abort();
     if (req.method() !== "GET") writes.push({ method: req.method(), path: url.pathname, body: req.postData() ?? "" });
-    const res = await request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
-    await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
+    const use = req.method() === "POST" && url.pathname === "/api/admin/leadgen/dyn/r6-m02/funnel-look" && req.postDataJSON().save;
+    const answer = async () => {
+      const res = await request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
+      const body = Buffer.from(await res.arrayBuffer());
+      if (use && res.ok && JSON.parse(body.toString()).ok === true) reloading = true;
+      await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body });
+    };
+    const pending = answer();
+    if (use) lookSave = pending;
+    return pending;
   });
   const section = (entry: string) => JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?")
     .get(ids.sections[entry]!) as Obj).content_json) as { components: Obj[] };
@@ -77,6 +93,9 @@ export async function startEditor(): Promise<Editor> {
     db, ids, page, writes, errors, call,
     async open(entry, width, from = ids.quote) {
       await page.setViewportSize({ width, height: 1000 });
+      await lookSave;
+      if (reloading) await page.waitForEvent("load");
+      await page.waitForLoadState("load");
       await page.goto(`${ORIGIN}/admin/leadgen/sections/${ids.sections[entry]}/edit${from ? `?quote_id=${from}` : ""}`);
       const part = JSON.parse((await call("GET", `/sections/${ids.sections[entry]}`)).text).content_json.components[1];
       // Pressed by script: at 375 Layers stands behind its own tab, and this is not a test of Layers.

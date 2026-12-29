@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { openPlace } from "../test/helpers/quote-tabs";
 import { expect, test as base, type APIRequestContext, type Browser, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { CalcNode } from "../src/public/leadgen/dynamic/shared/variables";
 import { l1SettingsUrl, sampleVisitor, seedL1Quote, timerSeconds, type SeededL1Quote } from "./dyn-l1-seed";
@@ -44,12 +45,18 @@ function leaves(node: CalcNode): CalcNode[] {
   return "op" in node ? node.args.flatMap(leaves) : [node];
 }
 
+async function valuesTab(page: Page, tab: "Calculation" | "Samples" | "Timer") {
+  await page.locator(`[data-insp-entry="fn-values"]:visible [data-insp-tab-btn="${tab}"]`).click();
+  const panel = page.locator("section[data-l1-vars][data-quote-id]:visible");
+  await expect(panel).toBeVisible();
+  await expect(page.locator('[data-insp-entry="fn-values"]:visible [data-insp-tab-btn][aria-selected="true"]')).toHaveText(tab);
+  return panel;
+}
+
 async function variablesTab(page: Page, quote: SeededL1Quote): Promise<Locator> {
   await page.goto(`/admin/leadgen/quotes/${quote.quotePublicId}/edit`);
-  await page.getByRole("button", { name: "Variables", exact: true }).click();
-  const panel = page.locator("section[data-l1-vars][data-quote-id]");
-  await expect(panel).toBeVisible();
-  return panel;
+  await openPlace(page, "dyn-variables");
+  return valuesTab(page, "Calculation");
 }
 
 function example(panel: Locator, id: string): Locator {
@@ -57,35 +64,38 @@ function example(panel: Locator, id: string): Locator {
 }
 
 async function newCalculation(panel: Locator): Promise<Locator> {
-  await panel.getByRole("button", { name: "New calculation", exact: true }).click();
+  await panel.getByRole("button", { name: "+ New calculation", exact: true }).click();
   return panel.locator("[data-l1-calc-editor]");
 }
 
 async function saveVariables(panel: Locator): Promise<void> {
-  await panel.getByRole("button", { name: "Save variables", exact: true }).click();
+  await panel.getByRole("button", { name: "Save values", exact: true }).click();
   await expect(panel.locator("[data-l1-status]")).toHaveText("Saved");
 }
 
 async function openResultStudio(page: Page, quote: SeededL1Quote): Promise<void> {
-  await page.goto(`/admin/leadgen/sections/${quote.sectionC.public_id}/edit`);
-  await page.locator("[data-frame-pick-quote]").selectOption(quote.quotePublicId);
+  await page.goto(`/admin/leadgen/sections/${quote.sectionC.public_id}/edit?quote_id=${quote.quotePublicId}`);
+  await expect(page.locator('[data-outline-qid="goal_note"] [data-outline-row="part"]')).toBeVisible();
 }
 
+const note = '[data-insp-control="part-text/content/text"]:visible';
 async function goalNotePicker(page: Page): Promise<Locator> {
   const canvas = page.frameLocator("#lg-studio-canvas-frame").locator("#lg-studio-canvas-render");
   await canvas.getByText("Goal note", { exact: true }).click();
-  await page.getByRole("tab", { name: "Content", exact: true }).click();
-  const field = page.locator("#lg-content-text");
+  await page.locator('[data-insp-entry="part-text"]:visible [data-insp-tab-btn="Content"]').click();
+  const field = page.locator(note).locator("textarea");
   await expect(field).toHaveValue("Goal note ");
   await field.focus();
   await field.evaluate((input: HTMLInputElement) => input.setSelectionRange(input.value.length, input.value.length));
-  await page.getByRole("button", { name: "+ Variable", exact: true })
-    .and(page.locator('[data-dyn-var-target="lg-content-text"]')).click();
-  return page.getByRole("dialog", { name: "Insert a variable" });
+  const insert = page.locator(note).getByRole("button", { name: "Insert value", exact: true });
+  await expect(insert).toHaveAttribute("data-dyn-var-target", await field.getAttribute("id") ?? "");
+  await insert.click();
+  return page.getByRole("dialog", { name: "Insert a value", exact: true });
 }
 
 async function saveSection(page: Page): Promise<void> {
-  await Promise.all([page.waitForEvent("load"), page.locator("#lg-section-save").click()]);
+  await page.locator("#lg-section-save").click();
+  await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: "Save for all", exact: true }).click()]);
 }
 
 interface VisitorAnswers {
@@ -157,15 +167,17 @@ async function publishReady(page: Page, id: string, value: string | boolean): Pr
 
 test("VA-01 Variables tab lists answers, ready-made, calculations and timers with live examples", async ({ page, quote }) => {
   const panel = await variablesTab(page, quote);
-  for (const name of ["Answers", "Ready-made", "Calculations", "Timers"]) {
+  for (const [tab, name, id] of [
+    ["Samples", "Answers", "answer:weight_kg"], ["Samples", "Ready-made", "ready:today"],
+    ["Calculation", "Calculations", "calc:c1"], ["Timer", "Timers", "timer:t1"],
+  ] as const) {
+    await valuesTab(page, tab);
     await expect(panel.getByRole("heading", { level: 3, name, exact: true })).toBeVisible();
-  }
-  for (const id of ["answer:weight_kg", "ready:today", "calc:c1", "timer:t1"]) {
     await expect(example(panel, id)).toBeVisible();
     await expect(example(panel, id)).toHaveText(/\S/);
+    if (id === "calc:c1") await expect(example(panel, id)).toHaveText(String(bmi(sampleVisitor.weightKg, sampleVisitor.heightCm)));
+    if (id === "timer:t1") await expect(example(panel, id)).toHaveText(mmss(timerSeconds));
   }
-  await expect(example(panel, "calc:c1")).toHaveText(String(bmi(sampleVisitor.weightKg, sampleVisitor.heightCm)));
-  await expect(example(panel, "timer:t1")).toHaveText(mmss(timerSeconds));
 });
 
 for (const viewport of [mobile, desktop]) {
@@ -281,11 +293,14 @@ for (const viewport of [mobile, desktop]) {
   test(`VA-05 + Variable inserts a picked variable with a chosen format (${size})`, async ({ page, quote }, testInfo) => {
     await openResultStudio(page, quote);
     const picker = await goalNotePicker(page);
-    await picker.getByRole("group", { name: "Answers", exact: true })
-      .getByRole("button", { name: /^Current weight(?: · |$)/ }).click();
-    const content = page.locator('[data-studio-panel="content"]');
-    await expect(content.getByText("Variables in this part", { exact: true })).toBeVisible();
-    await content.locator('[data-l1-span="s1"]').getByLabel("Format for Current weight", { exact: true })
+    await picker.getByRole("group", { name: "Earlier answers", exact: true })
+      .getByRole("button", { name: /^Current weight(?:\s|$)/ }).click();
+    await page.locator(note).getByRole("button", { name: "Format value", exact: true }).click();
+    const content = page.locator('[data-insp-entry="part-text"]:visible [data-insp-tab="Content"]');
+    await expect(content.locator('[data-insp-group="part-text/content/values-from-answers"] > summary')).toHaveText("+ Variable");
+    const span = content.locator('[data-l1-span="s1"]:visible');
+    await span.locator("summary").filter({ hasText: /^More formats$/ }).click();
+    await span.getByLabel("Format for Current weight", { exact: true })
       .selectOption({ label: "kg shown in lbs" });
     await saveSection(page);
     const c = await reachResults(page, quote, viewport);
@@ -351,6 +366,7 @@ for (const viewport of [mobile, desktop]) {
 
 test("VA-06 sample answers drive the live examples", async ({ page, quote }) => {
   const panel = await variablesTab(page, quote);
+  await valuesTab(page, "Samples");
   const sample = panel.getByLabel("Sample value for Current weight", { exact: true });
   await expect(sample).toHaveValue(String(sampleVisitor.weightKg));
   const weightKg = 90;
@@ -358,23 +374,30 @@ test("VA-06 sample answers drive the live examples", async ({ page, quote }) => 
   const editingDocument = await page.evaluate(() => performance.timeOrigin);
   await sample.fill(String(weightKg));
   await sample.press("Tab");
+  await valuesTab(page, "Calculation");
   await expect(example(panel, "calc:c1")).toHaveText(expected);
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(editingDocument);
   await saveVariables(panel);
   await page.reload();
-  await page.getByRole("button", { name: "Variables", exact: true }).click();
+  await openPlace(page, "dyn-variables");
+  await valuesTab(page, "Samples");
   await expect(sample).toHaveValue(String(weightKg));
+  await valuesTab(page, "Calculation");
   await expect(example(panel, "calc:c1")).toHaveText(expected);
 });
 
 test("DC-04 timers are variables, not a part", async ({ page, quote }) => {
   await openResultStudio(page, quote);
-  const tiles = page.locator("[data-tile]");
-  await expect(tiles.first()).toBeAttached();
-  await expect(tiles.filter({ hasText: /timer/i })).toHaveCount(0);
+  await page.locator('[data-rail-tab="add"]').click();
+  const tiles = page.locator("[data-part-groups] [data-part-group] [data-part-id]");
+  await expect(tiles.filter({ visible: true }).first()).toBeVisible();
+  // PAGE: Studio offers a Timer part. Keep DC-04 red and still check the value picker.
+  const timers = await tiles.filter({ hasText: /timer/i }).allTextContents();
+  await page.locator('[data-rail-tab="layers"]').click();
   const picker = await goalNotePicker(page);
   await expect(picker.getByRole("group", { name: "Timers", exact: true })
     .getByRole("button", { name: /^Offer timer(?: · |$)/ })).toBeVisible();
+  expect(timers, "PAGE DC-04 — Timer in Add > Parts").toEqual([]);
 });
 
 async function expectOnlyCalculationInputs(editor: Locator): Promise<void> {

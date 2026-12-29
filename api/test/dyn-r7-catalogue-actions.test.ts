@@ -364,7 +364,7 @@ it.skipIf(!hasBrowser)("filters the Studio library, reads the picked section's u
       await Promise.all([query(key, val), input(key).selectOption(val, { force: true })]);
       await expect.poll(() => rows.allTextContents()).toEqual(["Catalogue"]);
     }
-    await Promise.all([query("used", "live"), click("find/used", "In a live funnel")]);
+    await Promise.all([query("used", "live"), click("find/used", "In live funnels")]);
     await expect.poll(() => rows.count()).toBe(0);
     await Promise.all([query("used", "none"), click("find/used", "Not used")]);
     await expect.poll(() => rows.count()).toBe(1);
