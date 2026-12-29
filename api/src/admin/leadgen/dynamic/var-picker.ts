@@ -60,8 +60,12 @@ const answersHeading = "'Earlier answers'";
 const classicAnswersHeading = "'Answers (only from screens before this one)'";
 
 // Some lanes append the picker before the editor version is known (including checkout).
-// This fragment is ASCII, so it also matches in groups that escape non-ASCII characters.
+// Swap the ASCII picker as a unit so new v2-only branches stay out of classic groups.
 export function classicPickerScript(script: string): string {
+  if (script.includes(VAR_PICKER_SCRIPT)) {
+    return script.replace(VAR_PICKER_SCRIPT, () => CLASSIC_VAR_PICKER_SCRIPT);
+  }
+  // Other picker variants (e.g. search by ID) still share these fragments.
   return script.replace(hiddenAnswerFilter, "").replace(localTokens, "").replace(initialTokens, "")
     .replace(answersHeading, classicAnswersHeading);
 }
@@ -104,6 +108,25 @@ const shortRow = `          option.setAttribute('data-dyn-var-id', item.id);
             option.textContent = example ? nameOf(item) + ' \\u00b7 ' + example : nameOf(item);
             option.title = option.textContent;
           }
+`;
+
+export const VALUE_LOAD_FAILED = `    function valueLoadFailed(field) {
+      if (field.l1LoadNote && field.l1LoadNote.parentNode) return;
+      var note = document.createElement('p');
+      note.className = 'form-help';
+      note.setAttribute('role', 'status');
+      note.style.color = '#8A5A00';
+      note.textContent = 'Not loaded. Reload the page.';
+      // Keep the note out of the text box's chip overlay and button pair.
+      var control = field.closest('[data-insp-entry="part-text"] [data-insp-control]');
+      var anchor = control || (field.l1Cover && field.l1Cover.l1Box) || field.l1Cover || field;
+      while (anchor.nextElementSibling && anchor.nextElementSibling.matches('[data-l1-value-button],[data-l1-format-button],[data-dyn-var-target],[data-l1-preview-for]')) {
+        anchor = anchor.nextElementSibling;
+      }
+      note.style.cssText += ';display:block;flex-basis:100%;grid-column:1/-1';
+      anchor.insertAdjacentElement('afterend', note);
+      field.l1LoadNote = note;
+    }
 `;
 
 /** shortNames: the names of value-names.ts in list and search, short examples and short words. */
@@ -225,10 +248,12 @@ ${shortNames ? shortNameHelpers : ""}    function studioApi() {
       field.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    function sampleFor(field, button) {
+${v2 ? VALUE_LOAD_FAILED : ""}    function sampleFor(field, button) {
       if (classicStudio || field.lgDynVarSample) return field.lgDynVarSample;
       var home = document.createElement('div');
-      field.insertAdjacentElement('afterend', home);
+      field.insertAdjacentElement('afterend', home);${v2 ? `
+      var studioField = panel && (field.hasAttribute('data-l1-variable-field') || button.hasAttribute('data-l1-value-button'));
+      if (studioField) home.hidden = true;` : ""}
       var row = document.createElement('div');
       row.className = 'form-help';
       row.setAttribute('data-dyn-var-preview', '');
@@ -283,7 +308,11 @@ ${shortNames ? shortNameHelpers : ""}    function studioApi() {
           if (current !== requestId) return;
           pending = false;
           output.parentNode.hidden = true;
-          error.hidden = false;
+${v2 ? `          if (studioField) {
+            valueLoadFailed(field);
+            error.textContent = 'Not loaded. Reload the page.';
+          }
+` : ""}          error.hidden = false;
         });
       }
       // The input and change handlers can finish writing a format (e.g. a timer's default).
@@ -391,7 +420,8 @@ ${shortNames ? `        if (!label && preview.labels && field.closest('[data-l11
       var pickOnly = isPickOnly(field);
       var spans = pickOnly ? {} : readSpans(field);
       if (!spans) {
-        status.textContent = 'The saved variable references could not be read.';
+${v2 ? `        if (field.lgDynVarSample && field.lgDynVarSample.home.hidden) { valueLoadFailed(field); return; }
+` : ""}        status.textContent = 'The saved variable references could not be read.';
         return;
       }
       var n = 1;

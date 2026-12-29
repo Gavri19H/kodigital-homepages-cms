@@ -1,7 +1,9 @@
+import { VALUE_BOX_GRID } from "../../../dynamic/value-box";
 import { contentField, exactSize, localColour, localWeight, pixels } from "./fields";
 import { std } from "../../engine";
 import type { Binding, ControlId, InspectorWidgetDef } from "../../types";
 import { beforeAfter, columnSettings, imageKey, imageField, imageAlt, imageCorners, mediaPicker, leftPicture, rightPicture, compareTextFields, compareTextControls, compareChips } from "./shared";
+import { VALUE_NAME_SCRIPT } from "../../../dynamic/value-names";
 import { ANSWER_LIST_NOTE } from "../../../dynamic/answer-list-note";
 import { mechanismRows } from "../pending/mechanisms";
 
@@ -91,6 +93,7 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
   return {
     id: "r6-p06-2", lane: "4", owns: [],
     source: { kind: "script", html: () => "", script: String.raw`
+  ${VALUE_NAME_SCRIPT}
   var formats = ${JSON.stringify(formats)};
   var catalogues = new Map();
   var nextId = 0;
@@ -252,7 +255,11 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
           option(select, chosen, 'Custom (kept)');
         }
         select.value = chosen;
-        if (item) { label.textContent = item.label; select.setAttribute('aria-label', 'Format for ' + item.label); }
+        if (item) {
+          var caption = ctx.config.mode === 'section-values' ? nameOf(item) : item.label;
+          label.textContent = caption;
+          select.setAttribute('aria-label', 'Format for ' + caption);
+        }
         extra();
       }
       function edit() {
@@ -414,7 +421,9 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
       cover.setAttribute('data-l1-box-chips', '');
       cover.setAttribute('aria-hidden', 'true');
       cover.className = field.className;
-      cover.style.cssText = 'position:absolute;pointer-events:none;overflow:hidden;white-space:pre-wrap;background:var(--c-surface, #fff)';
+      if (field.parentNode.insertBefore) {
+${VALUE_BOX_GRID}
+      }
       field.insertAdjacentElement('afterend', cover);
       field.p06Cover = cover;
       ['input', 'change', 'focus', 'blur', 'scroll'].forEach(function (name) { field.addEventListener(name, paint); });
@@ -425,11 +434,8 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
       cover.hidden = !shown;
       field.style.color = shown ? 'transparent' : '';
       field.style.caretColor = shown ? 'var(--c-text, #111)' : '';
+      field.style.height = shown ? '100%' : '';
       if (!shown) return;
-      var parent = field.parentNode;
-      if (parent && typeof getComputedStyle === 'function' && getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
-      cover.style.left = field.offsetLeft + 'px'; cover.style.top = field.offsetTop + 'px';
-      cover.style.width = field.offsetWidth + 'px'; cover.style.height = field.offsetHeight + 'px';
       cover.textContent = '';
       var spans = spansNow() || {};
       var chips = [];
@@ -447,7 +453,7 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
       if (typeof fetch === 'function' && typeof URLSearchParams !== 'undefined') catalogue(ctx).then(function (items) {
         chips.forEach(function (chip) {
           var item = chip.span && items.get(chip.span.var);
-          if (item && chip.el.parentNode === cover) chip.el.textContent = item.label;
+          if (item && chip.el.parentNode === cover) chip.el.textContent = nameOf(item);
         });
       });
     }

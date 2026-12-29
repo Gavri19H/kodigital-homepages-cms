@@ -620,12 +620,8 @@ export const module = {
         while ((text = walker.nextNode())) {
           if (!text.data.trim() || text.parentElement.closest(names + ',script,style,[data-choice-x]')) continue;
           range.selectNodeContents(text);
-          // Ignore leading above letters, but protect descenders to the bottom.
-          // Keep controls and pictures at their full size.
-          Array.prototype.forEach.call(range.getClientRects(), function (r) {
-            if (r.height > 3) protect({ left: r.left, right: r.right, width: r.width,
-              top: r.top + 3, bottom: r.bottom, height: r.height - 3 });
-          });
+          // The selected name must clear the whole line, including its leading.
+          Array.prototype.forEach.call(range.getClientRects(), protect);
         }
         region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
           // A picture behind the parts leaves the room free.

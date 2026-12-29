@@ -6298,7 +6298,11 @@ ${ENGINE_WAY_SCRIPT}
             !Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) return false;
         var sent = JSON.parse(attempt.options.body), actual = Object.assign(storedColumns(saved), { content_json: stored });
         if ('content_json' in sent) sent.content_json = JSON.parse(sent.content_json);
-        return Object.keys(sent).every(function (key) { return replayJson(sent[key]) === replayJson(actual[key]); });
+        return Object.keys(sent).every(function (key) {
+          // GET includes server-owned mapping metadata and may reorder rows.
+          if (key === 'answer_maps') return replayColumn(key, sent[key]) === replayColumn(key, saved.answer_maps);
+          return replayColumn(key, sent[key]) === replayColumn(key, actual[key]);
+        });
       }
       function bare(value) { return String(value).trim().replace(/^W[/]/, ''); }
       function read(reply) {
@@ -7106,7 +7110,8 @@ ${inspector ? `  // Undo and Redo of "Use this part's" move the section's box to
     if (!state.answer_maps) { state.answer_maps = []; }
     if (!state.selected_offers) { state.selected_offers = []; }
     // in place: other code holds these arrays
-    state.answer_maps.length = 0;
+${inspector ? `    if (carryRenamedKeys.places) { carryRenamedKeys.places.clear(); }
+` : ""}    state.answer_maps.length = 0;
     for (i = 0; i < (snap.m || []).length; i++) { state.answer_maps.push(snap.m[i]); }
     state.selected_offers.length = 0;
     for (i = 0; i < (snap.s || []).length; i++) { state.selected_offers.push(snap.s[i]); }
@@ -7182,7 +7187,12 @@ ${inspector ? "    // First: it reads what waits in the panel, which still belon
   }
   function historyUndo() {
     if (undoStack.length === 0) { return false; }
-    redoStack.push(lastSnapshot);
+${inspector ? `    // Name keys can still be in the panel when the mapping refresh has rebased the snapshot.
+    var node = selectedNode();
+    if (node && node.type === 'NameFieldsGroup' && inspectorApi.draftInPlace) {
+      inspectorApi.draftInPlace(historyAbsorb, true);
+    }
+` : ""}    redoStack.push(lastSnapshot);
     restoreSnapshot(undoStack.pop());
     return true;
   }
@@ -21096,7 +21106,11 @@ ${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(documen
     if (k !== 'z') { return; }
     var t = ev.target;
     var tag = t && t.tagName ? String(t.tagName).toLowerCase() : '';
-    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) { return; }
+${inspector ? `    // Tab can leave focus in the next box of the same setting. Native Undo
+    // would edit the previous input without putting its draft on Studio's Redo stack.
+    var setting = tag === 'input' && t.closest('[data-insp-control]');
+    var siblingEdit = setting && lastPushFocus && lastPushFocus !== t && setting.contains(lastPushFocus);
+` : ""}    if (tag === 'input'${inspector ? " && !siblingEdit" : ""} || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) { return; }
     ev.preventDefault();
     if (ev.shiftKey) { historyRedo(); } else { historyUndo(); }
   });
@@ -22186,22 +22200,31 @@ ${inspector ? `  // A question under a new save name takes its Offer mappings al
     walkTree(state.content.components, 1, function (n) {
       if (!n || !n.question_id) { return; }
       var name = trimStr(n.internal_field), byPlace = n.type === 'NameFieldsGroup' && !name;
+      // Before its first save an Address records parts under its question id.
+      if (!name && n.type === 'AddressAutocompleteQuestion') { name = String(n.question_id); }
       if (!name && !byPlace) { return; }
       if (byPlace) {
         // A name can later belong to the other box. Bind each edge to its box
         // on first sight. Undo and Redo restore fresh edges with matching names.
-        var places = carryRenamedKeys.places || (carryRenamedKeys.places = new WeakMap());
+        var places = carryRenamedKeys.places || (carryRenamedKeys.places = new Map());
         var fields = n.props && n.props.fields;
         var names = (fields && fields.length ? fields : ['first', 'last']).map(trimStr);
         state.answer_maps.forEach(function (e) {
           if (!e || e.question_id !== n.question_id) { return; }
-          var place = places.get(e);
+          // A panel draft can copy an edge. Its destination still identifies the same picker.
+          var destination = JSON.stringify([n.question_id, e.offer_id, e.offer_payload_field_path]);
+          var place = places.get(destination);
           if (place === undefined) {
             place = names.indexOf(e.internal_field);
             if (place < 0) { return; }
-            places.set(e, place);
+            places.set(destination, place);
           }
-          if (names[place]) { e.internal_field = names[place]; }
+          if (names[place] && names[place] !== e.internal_field) {
+            // A permutation leaves every old key valid. A content-only PATCH
+            // would therefore keep the old assignments.
+            e.internal_field = names[place];
+            mapsWidgetTouched = true;
+          }
         });
         return;
       }
@@ -22337,7 +22360,7 @@ ${inspector ? `    carryRenamedKeys();
     var edgeState = edge ? edgeMapState(edge, offer) : 'unmapped';
     status.setAttribute('data-map-state', edgeState);
     status.appendChild(document.createTextNode(edge ? mapStateNote(edgeState, answerFieldOf(offer, current), offer, edge) : 'not mapped'));
-    line.appendChild(status);
+    ${inspector ? "if (edge) { line.appendChild(status); }" : "line.appendChild(status);"}
     // F18: a vehicle database question's typed choices are hidden and never
     // sent, so they never count as "not sent"; Make / Model get "Send as".
     var vehicleQuestion = typeof isVehicleSourceNode === 'function' && isVehicleSourceNode(node);
@@ -22388,12 +22411,17 @@ ${inspector ? `  // Only the headings follow the draft. Offer pickers still addr
   function refreshMappingHeads() {
     var wrap = document.querySelector('[data-studio-inspector-mapping]');
     var heads = wrap && wrap.querySelectorAll('[data-quickmap-part]');
-    if (!heads || !heads.length) { return; }
+    if (!heads || !heads.length || refreshMappingHeads.drawing) { return; }
     function paintHeads() {
       var node = selectedNode();
       if (!node) { return; }
       var keys = answerKeysOf(node);
       var kinds = node.type === 'AddressAutocompleteQuestion' ? addressPartKinds(node) : null;
+      if (kinds && heads.length !== keys.length) {
+        refreshMappingHeads.drawing = true;
+        try { renderInspectorMapping(); } finally { refreshMappingHeads.drawing = false; }
+        return;
+      }
       var look = node.props && node.props.dyn && node.props.dyn.input_look;
       keys.forEach(function (entry, index) {
         var head = heads[index], key = entry.key;
@@ -22405,6 +22433,10 @@ ${inspector ? `  // Only the headings follow the draft. Offer pickers still addr
           label = kinds[index] === 'full_address' ? 'Full address' : answerKeyPartLabel(node, kinds[index]);
         }
         head.setAttribute('data-quickmap-part', key);
+        if (!kinds && node.type !== 'NameFieldsGroup' && key === node.internal_field) {
+          label = 'Answer';
+        }
+        head.firstChild.title = label;
         head.firstChild.textContent = label;
         head.lastChild.textContent = key;
         head.lastChild.title = key;
@@ -22491,7 +22523,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
     var i, ki, key, offer, row, name, j, fields, edgesHere, slots, lines, add, slotKey, head, fixedHint;
     for (ki = 0; ki < keys.length; ki++) {
       key = keys[ki].key;
-      if (keys.length > 1 || key !== node.internal_field) {
+      ${inspector ? "" : "if (keys.length > 1 || key !== node.internal_field) "}{
         head = document.createElement('div');
         head.className = 'studio-map-part';
         head.setAttribute('data-quickmap-part', key);
@@ -22505,7 +22537,8 @@ ${inspector ? `        head.appendChild(document.createElement('span'));
         row = document.createElement('div');
         row.className = 'studio-map-row';
         row.setAttribute('data-inspector-map-offer', offer.public_id);
-        row.setAttribute('data-inspector-map-key', key);
+        row.setAttribute('data-inspector-map-key', key);${inspector ? `
+        if (node.type === 'NameFieldsGroup') { row.setAttribute('data-name-place', String(ki)); }` : ""}
         name = document.createElement('span');
         name.appendChild(document.createTextNode(offer.offer_name));
         row.appendChild(name);
@@ -22817,7 +22850,11 @@ ${inspector ? `    refreshMappingHeads();
         var field = answerFieldOf(offer, t.value);
         // the field keeps the answer's per-provider values for this Offer
         // (the picker it replaced, else a sibling field of the same answer)
-        if (field) { upsertEdge(offer, field, key, replaced || sibling); }
+${inspector ? `        var nameRow = field && node.type === 'NameFieldsGroup' && t.closest('[data-name-place]');
+        if (nameRow && carryRenamedKeys.places) {
+          carryRenamedKeys.places.set(JSON.stringify([node.question_id, offer.id, field.path]), Number(nameRow.getAttribute('data-name-place')));
+        }
+` : ""}        if (field) { upsertEdge(offer, field, key, replaced || sibling); }
       } else if (edgesForOffer(offer.id).length === 0) {
         // the last mapping on this Offer just went away — release the Offer too,
         // so "selected" stays a CONSEQUENCE of mapping and never a checkbox the

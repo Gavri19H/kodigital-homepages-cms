@@ -1,9 +1,10 @@
-import { ANSWER_LIST_NOTE } from "../answer-list-note";
+import { VALUE_BOX_GRID } from "../value-box";
+import { VALUE_NAME_SCRIPT } from "../value-names";
 import { FORMAT_DEFS, UNIT_LABEL_FORMAT } from "../../../../public/leadgen/dynamic/l1/formats";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { CATALOGUE } from "../../inspector/catalogue.generated";
 import { registerDynInspectorGroup } from "../slots";
-import { VAR_PICKER_SCRIPT } from "../var-picker";
+import { VALUE_LOAD_FAILED, VAR_PICKER_SCRIPT } from "../var-picker";
 
 const formatControls = CATALOGUE.find(entry => entry.id === "fn-values-picker")!.controls
   .filter(control => control.tab === "Format")
@@ -136,7 +137,7 @@ const CANVAS_TITLE = `
 const PREVIEW_CHIPS = `
   var previewCanvas = document.querySelector('iframe.studio-preview-canvas');
   var previewSamples = new Map();
-  var CHIP_LOOK = 'display:inline-block;border:1px solid rgba(37,99,235,.45);border-radius:1em;padding:0 .45em;background:rgba(37,99,235,.08);color:inherit;font-size:.85em;line-height:1.35;max-width:100%;overflow-wrap:anywhere';
+  var CHIP_LOOK = 'display:inline-block;border:1px solid rgba(37,99,235,.45);border-radius:1em;padding:0 .45em;background:#EFEAFF;color:#5B3FD6;font-size:.85em;line-height:1.35;max-width:100%;overflow-wrap:anywhere';
   function playSamplesOn() {
     var mode = document.querySelector('[data-play-mode="sample"]');
     return !mode || mode.getAttribute('aria-pressed') === 'true'; // the Studio has no such switch: Play always uses samples there
@@ -253,7 +254,8 @@ const SECTION_VALUES = `  var keptValues = Object.create(null);
     var used = keysIn(field.value);
     var picked = {};
     if (strip && field.hasAttribute('data-dyn-spans')) {
-      picked = JSON.parse(field.getAttribute('data-dyn-spans')) || {};
+      try { picked = JSON.parse(field.getAttribute('data-dyn-spans')) || {}; }
+      catch (_) { valueLoadFailed(field); return; }
       Object.keys(picked).forEach(function (id) { if (!picked[id]) delete picked[id]; });
       field.setAttribute('data-dyn-spans', JSON.stringify(picked));
     }
@@ -279,7 +281,13 @@ const SECTION_VALUES = `  var keptValues = Object.create(null);
       }
       heldKeys[key] = new Set(used);
     }
-    if (changed) storeSectionValues(group, spans);
+    if (changed) {
+      storeSectionValues(group, spans);
+      if (view) view.spans = spans;
+      buttons.forEach(function (_, box) { box.setAttribute('data-dyn-spans', JSON.stringify(spans)); });
+      previewFields();
+      refreshCanvas();
+    }
   }
 
 `;
@@ -291,7 +299,7 @@ function groupScript(key: "vars" | "vars_section", v2: boolean): string {
   if (v2) formats.push({ id: "date_month_caps", label: "MAR", for: ["date"] });
   const script = VAR_PICKER_SCRIPT + `
 (function () {
-  var key = ${JSON.stringify(key)};
+  ${v2 ? VALUE_NAME_SCRIPT + VALUE_LOAD_FAILED : ""}var key = ${JSON.stringify(key)};
   var section = key === 'vars_section';
   var formats = ${JSON.stringify(formats)};
   var formatControls = ${JSON.stringify(formatControls)};
@@ -380,6 +388,7 @@ ${v2 ? `    // A plan's copied field already has a picker wired to its own backi
     if (existing) {
       buttons.set(field, existing);
       valueBox(field, existing);
+      if (section) existing.addEventListener('click', function () { offerSectionValues(field); });
       return;
     }
 ` : ''}    var button = document.createElement('button');
@@ -397,13 +406,12 @@ ${v2 ? `    var answerRow = field.closest('[data-choice-row],[data-other-row]');
     else ` : "    "}field.insertAdjacentElement('afterend', button);
     buttons.set(field, button);
 ${v2 ? `    if (!section && name === null && (field.closest('[data-insp-values]') || answerText(field))) valueBox(field, button);
-    else if (section) valueLabel(button, function () { return showFormat(field) || sectionPanelPair(field, 'format'); });
+    else if (section) valueBox(field, button);
     // FULL-U2 (SA-7): the new editor never shows the old Content group the classic strip waited for, so its click
     // was stopped for good. The strip's pair runs the headline part's own "Values from answers" pair instead (one
     // control: that pair saves the value and its span with the section, dyn.vars_section).
     if (section) button.addEventListener('click', function (event) {
-      if (sectionPanelPair(field, 'add')) event.stopPropagation();
-      else offerSectionValues(field);
+      offerSectionValues(field);
     });
 ` : `    if (section) button.addEventListener('click', function (event) {
       if (view && !view.root.hidden) return;
@@ -441,7 +449,7 @@ ${v2 ? `  }
         + '[data-insp-control$="/content/values-from-answers/btns-1"]');
       var target = row && Array.prototype.filter.call(row.querySelectorAll('button'), function (el) {
         var words = el.textContent.trim();
-        return !el.disabled && (which === 'format' ? el.hasAttribute('data-l1-format-button') || words.indexOf('Format of a value') === 0 : el.hasAttribute('data-l1-value-button') || words === '+ Value');
+        return !el.disabled && (which === 'format' ? el.hasAttribute('data-l1-format-button') || words === 'Format' || words.indexOf('Format of a value') === 0 : el.hasAttribute('data-l1-value-button') || words === '+ Value');
       })[0];
       if (target) {
         if (which === 'add') target.studioSelection = buttons.get(field) && buttons.get(field).studioSelection;
@@ -457,16 +465,26 @@ ${v2 ? `  }
 ${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor names the pair as the catalogue does (fn-values-picker "Values from answers":
   // "+ Value", "Format of a value…") and shows each inserted value as a chip in the box, never as code.
   function valueBox(field, button) {
-    valueLabel(button, function () { return field.studioFormat ? field.studioFormat() : showFormat(field); });
+    valueLabel(button, function () {
+      return field.studioFormat ? field.studioFormat() : showFormat(field) || (section && sectionPanelPair(field, 'format'));
+    });
     var cover = document.createElement('div');
     cover.setAttribute('data-l1-box-chips', '');
     cover.setAttribute('aria-hidden', 'true');
     cover.className = field.className;
     cover.style.cssText = 'position:absolute;pointer-events:none;overflow:hidden;white-space:' +
       (field.tagName === 'TEXTAREA' ? 'pre-wrap' : 'nowrap') + ';background:var(--c-surface, #fff)';
+    // Let the longer of the raw text and the named values size the same box.
+    if (field.parentNode.insertBefore && (section || field.closest('[data-insp-entry="part-text"]'))) {
+${VALUE_BOX_GRID}
+    }
     field.insertAdjacentElement('afterend', cover);
     field.l1Cover = cover;
     function paint() { paintBox(field); }
+    field.addEventListener('scroll', function () {
+      cover.scrollLeft = field.scrollLeft;
+      cover.scrollTop = field.scrollTop;
+    });
     field.addEventListener('focus', paint);
     field.addEventListener('blur', paint);
     field.addEventListener('input', paint);
@@ -588,17 +606,25 @@ ${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor na
     // While the operator types, the words stay drawn with chips over the box: only the caret shows through.
     field.style.color = shown ? 'transparent' : '';
     field.style.caretColor = shown ? 'var(--c-text, #111)' : '';
+    if (cover.l1Box) {
+      field.style.height = shown ? '100%' : '';
+    } else if (shown) {
+      var parent = field.parentNode;
+      if (parent && typeof getComputedStyle === 'function' && getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
+      cover.style.left = field.offsetLeft + 'px';
+      cover.style.top = field.offsetTop + 'px';
+      cover.style.width = field.offsetWidth + 'px';
+      cover.style.height = field.offsetHeight + 'px';
+    }
     if (!shown) return;
-    var parent = field.parentNode;
-    if (parent && typeof getComputedStyle === 'function' && getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
-    cover.style.left = field.offsetLeft + 'px';
-    cover.style.top = field.offsetTop + 'px';
-    cover.style.width = field.offsetWidth + 'px';
-    cover.style.height = field.offsetHeight + 'px';
-    cover.scrollLeft = field.scrollLeft;
     cover.textContent = '';
     appendTokens(document, cover, raw);
-    var spans = view && view.spans;
+    if (cover.l1Box) cover.querySelectorAll('[data-l1-chip]').forEach(function (chip) {
+      chip.style.cssText += ';box-sizing:border-box;max-width:100%;white-space:normal;overflow-wrap:anywhere';
+    });
+    cover.scrollLeft = field.scrollLeft;
+    cover.scrollTop = field.scrollTop;
+    var spans = ${key === "vars_section" ? "state.dyn && state.dyn.vars_section && state.dyn.vars_section.spans" : "view && view.spans"};
     nameChips(cover, quoteFor(buttons.get(field) || field), function () { return spans; });
   }
 
@@ -678,12 +704,12 @@ ${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor na
         }).then(function (data) {
           var items = new Map();
           data.groups.forEach(function (group) {
-            group.items.forEach(function (item) { items.set(item.id, item); });
+            group.items.forEach(function (item) { items.set(item.id, ${v2 ? "Object.assign({}, item, { label: nameOf(item) })" : "item"}); });
           });
           entry.items = items;
           return items;
         }).catch(function (error) {
-          catalogues.delete(url);
+          ${v2 ? "" : "catalogues.delete(url);"}
           throw error;
         });
       catalogues.set(url, entry);
@@ -698,7 +724,7 @@ ${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor na
       var chip = doc.createElement('span');
       chip.setAttribute('data-l1-chip', id);
       chip.setAttribute('contenteditable', 'false');
-      chip.style.cssText = 'display:inline-block;border:1px solid var(--c-border);border-radius:1em;padding:0 .45em;background:var(--c-surface);color:var(--c-primary)';
+      chip.style.cssText = 'display:inline-block;border:1px solid var(--c-border);border-radius:1em;padding:0 .45em;${v2 ? "background:#EFEAFF;color:#5B3FD6" : "background:var(--c-surface);color:var(--c-primary)"}';
       parent.appendChild(chip);
       end = start + token.length;
       return token;
@@ -788,7 +814,7 @@ ${v2 ? `      (anchor.l1Format || anchor).insertAdjacentElement('afterend', line
     line.hidden = false;
     line.textContent = 'Shows as: ';
     appendTokens(document, line, raw);
-${v2 && key === "vars_section" ? `    // Words of their own can give way, so the value stays whole on the line (section-view.ts).
+${v2 ? `    // Words of their own can give way, so the value stays whole on the line (section-view.ts).
     Array.from(line.childNodes || []).forEach(function (node) {
       if (node.nodeType !== 3) return;
       var words = document.createElement('span');
@@ -796,7 +822,15 @@ ${v2 && key === "vars_section" ? `    // Words of their own can give way, so the
       line.replaceChild(words, node);
     });
 ` : ""}    nameChips(line, quoteFor(anchor), function () { return spans; });
-  }
+${v2 && key === "vars_section" ? `    // The section strip can be open without a part's format widget.
+    var quote = quoteFor(anchor);
+    if (quote && spans && (field.value.match(tokenPattern) || []).some(function (token) {
+      var span = spans[token.slice(4, -2)];
+      return span && typeof span.var === 'string' && span.var.indexOf('answer:') === 0;
+    })) {
+      catalogueAt(answerRefsUrl(quote)).ready.catch(function () { valueLoadFailed(field); });
+    }
+` : ""}${v2 ? "\n" : ""}  }
 
   function previewFields() {
     var saved = section && state.dyn && state.dyn.vars_section;
@@ -805,14 +839,20 @@ ${v2 && key === "vars_section" ? `    // Words of their own can give way, so the
       var visible = section || view && !view.root.hidden && !button.hidden;
       previewField(field, button, visible && field.value, spans);
     });
-    if (section) document.querySelectorAll('[data-bound-shared-input]').forEach(function (field) {
+${v2 && key === "vars_section" ? "    paintBoxes();\n" : ""}    if (section) document.querySelectorAll('[data-bound-shared-input]').forEach(function (field) {
       var sub = field.getAttribute('data-bound-shared-input') === 'section_subheadline';
       var strip = document.getElementById(sub ? 'lg-section-subheadline' : 'lg-section-headline');
       if (strip) previewField(field, field, strip.value, spans);
     });
   }
 
-  ${key === "vars_section" ? CANVAS_CHIPS + (v2 ? CANVAS_TITLE + PREVIEW_CHIPS : "") : ""}
+  ${key === "vars_section" ? (v2 ? CANVAS_CHIPS.replace("var ref = qid && findRef(qid);", `var ref = null;
+    // The inspector temporarily projects the draft onto its part. Read the
+    // same record as Layers even when the canvas response arrives later.
+    var engine = window.__LG_INSPECTOR__;
+    if (qid && engine && engine.draftInPlace) {
+      engine.draftInPlace(function () { ref = findRef(qid); }, true, true);
+    } else if (qid) ref = findRef(qid);`) : CANVAS_CHIPS) + (v2 ? CANVAS_TITLE + PREVIEW_CHIPS : "") : ""}
 
   // The unit names a visitor can choose come from the quote's Variables catalogue.
   var unitCatalogues = new Map();
@@ -1047,7 +1087,7 @@ ${v2 && key === "vars_section" ? `    // Words of their own can give way, so the
   }
 
   function fillRow(row, span, item, quote) {
-    var label = item ? item.label : span.var;
+    var label = item ? item.label : ${v2 ? "'Value'" : "span.var"};
     var current = formatId(span.format);
     var select = document.createElement('select');
     select.setAttribute('aria-label', 'Format for ' + label);
@@ -1099,10 +1139,10 @@ ${v2 && key === "vars_section" ? `    // Words of their own can give way, so the
       });
     }
     var groups = {};
-    var readFallback;
+    var readFallback;${v2 ? " var fallback;" : ""}
     formatControls.forEach(function (control) {
       var axis = control.label;
-      if (!control.options) { readFallback = fallbackField(row, control, span); return; }
+      if (!control.options) { ${v2 ? "fallback = control;" : "readFallback = fallbackField(row, control, span);"} return; }
       if (axis === 'Round to' && !offered.has('whole')) return;
       groups[axis] = chipGroup(row, control, function (label) {
         if (axis === 'Round to') {
@@ -1154,7 +1194,15 @@ ${v2 && key === "vars_section" ? `    // Words of their own can give way, so the
       exact.appendChild(summary);
       row.appendChild(exact);
     }
-    exact.appendChild(select);
+${v2 ? `    // Keep the select as the format store, including the choices set by the buttons.
+    if (fallback) readFallback = fallbackField(row, Object.assign({}, fallback, { label: 'If empty, show' }), span);
+    Array.from(select.options).forEach(function (option) {
+      if (choices.some(function (choice) { return choice.id === (option.value || 'as_is'); })) {
+        option.hidden = true;
+        option.textContent = 'Use buttons above';
+      }
+    });
+` : ""}    exact.appendChild(select);
     var box = document.createElement('span');
     exact.appendChild(box);
     function formatChanged() {
@@ -1207,20 +1255,18 @@ ${v2 ? `    quoteFor(first);` : `    if (!quoteFor(first)) {
       row.setAttribute('data-l1-span', id);
       list.appendChild(row);
       var quote = quoteFor(buttons.get(field));
-      if (!quote) { fillRow(row, span); return; }
+      ${v2 ? "" : "if (!quote) { fillRow(row, span); return; }"}
       catalogue(quote, span.var).ready.then(function (items) {
-        return answerItem(quote, span.var, items);
+${v2 ? `        var own = !items.has(span.var) && sectionCatalogue();
+        if (own) return own.ready.then(function (local) { return answerItem(quote, span.var, local); });
+` : ""}        return answerItem(quote, span.var, items);
       }).then(function (item) {
 ${v2 ? `        if (row.parentNode !== list) return;
         fillRow(row, span, item, quote);
         if (!item || !item.answersMissing) return;
-        var missing = document.createElement('p');
-        missing.className = 'form-help';
-        missing.setAttribute('role', 'status');
-        missing.textContent = '${ANSWER_LIST_NOTE}';
-        row.appendChild(missing);` : `        if (row.parentNode === list) fillRow(row, span, item, quote);`}
+        valueLoadFailed(field);` : `        if (row.parentNode === list) fillRow(row, span, item, quote);`}
       }, function () {
-        if (row.parentNode === list) fillRow(row, span, undefined, quote);
+        if (row.parentNode === list) ${v2 ? "{ valueLoadFailed(field); fillRow(row, span, undefined, quote); }" : "fillRow(row, span, undefined, quote);"}
       });
     });
   }
@@ -1235,7 +1281,8 @@ ${v2 ? `        if (row.parentNode !== list) return;
   function syncSpans() {
     var spans = Object.assign(Object.create(null), view.spans);
     buttons.forEach(function (button, field) {
-      Object.assign(spans, JSON.parse(field.getAttribute('data-dyn-spans')));
+${v2 ? `      try { Object.assign(spans, JSON.parse(field.getAttribute('data-dyn-spans'))); }
+      catch (_) { valueLoadFailed(field); }` : `      Object.assign(spans, JSON.parse(field.getAttribute('data-dyn-spans')));`}
     });
     // A picker insertion adds a new key without a format. Set the timer
     // default here so the saved span and visitor use the same selection.
