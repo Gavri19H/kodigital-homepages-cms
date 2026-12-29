@@ -1124,6 +1124,16 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     return decls;
   });
   if (motion.length) out.push(rule(els.flatMap(el => forms(scope, el, partScope)), motion));
+  // An explicit exit schedule on a single-answer list runs while the
+  // selected choice is held. Navigation and reduced motion remain independent.
+  if (partScope && def.id === "answer_card" && c.get("motion.out.type") === "fade" &&
+      c.has("motion.out.delay_ms") && c.has("motion.out.duration_ms")) {
+    const lists = forms(scope, { sel: ':is(.lg-answer-group,.lg-card-grid)', pseudo: "" }, partScope)
+      .map(s => s + ':has(> [data-lg-choice][aria-checked="true"])');
+    const fade = `lg-answer-exit ${Number(c.get("motion.out.duration_ms"))}ms linear ${Number(c.get("motion.out.delay_ms"))}ms`;
+    out.push("@media (prefers-reduced-motion:no-preference){@keyframes lg-answer-exit{to{opacity:0}}" +
+      rule(lists, [["animation", fade]]) + "}");
+  }
   if (c.has("motion.loop.repeat")) {
     // Only the active loop repeats: not the Continue button's turn-on effect after it in the list, nor a pinned bar's arrival and exit. Shine runs on its pseudo-element (l5/theme-motion.ts).
     const loops = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))

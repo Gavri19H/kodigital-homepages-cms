@@ -17,6 +17,8 @@ export function copyLookPanel(root: any, o: {
   section(): { public_id: string | null; content: unknown };
   /** The Preview theme picked in the editor, or "" (the preview then draws the section's own theme). */
   themeId(): string;
+  frame?(): unknown;
+  saved?(apply: (content: any, id: string) => void): void;
   copyText(text: string): Promise<unknown>;
   /** The sentence an older-engine funnel shows (look-panel/panel.ts LOOK_PANEL_OLDER_ENGINE_TEXT). */
   olderEngine: string;
@@ -107,7 +109,7 @@ export function copyLookPanel(root: any, o: {
   view.hidden = true;
   add(view, "h4", {}, "Preview of this section");
   add(view, "p", { "data-copy-theme-note": "" },
-    "The preview shows only the exceptions. Theme rules show after Save, because the preview draws the saved theme.");
+    "Compare this section with the proposed theme and its changes.");
   var before = add(view, "button", { type: "button", "data-copy-preview": "before", "aria-pressed": "true" }, "Before");
   var after = add(view, "button", { type: "button", "data-copy-preview": "after", "aria-pressed": "false" }, "After");
   var previewStatus = add(view, "output", { "data-copy-preview-status": "" });
@@ -155,10 +157,13 @@ export function copyLookPanel(root: any, o: {
   }
   function render(funnelId: string): void {
     clear(lists);
-    add(lists, "h4", {}, "Rules for the whole funnel (theme)");
-    var rules = add(lists, "ul", { "data-copy-rules": "" });
+    var whole = add(lists, "details", {});
+    var wholeTitle = add(whole, "summary", {});
+    var count = 0;
+    var rules = add(whole, "ul", { "data-copy-rules": "" });
     Object.keys(proposal.theme).forEach(function (role) {
       Object.keys(proposal.theme[role]).forEach(function (key) {
+        count++;
         var value = proposal.theme[role][key];
         var item = row(rules, "data-copy-rule", role, key, [kinds[role].label, keyLabel(role, key) as string, show(value)]);
         add(item, "span", {}, " · ");
@@ -170,19 +175,20 @@ export function copyLookPanel(root: any, o: {
       });
     });
     if (!rules.firstChild) add(rules, "li", {}, "No theme rules.");
-    add(lists, "h4", {}, "Exceptions (only where a card breaks a rule)");
-    var exceptions = add(lists, "ul", { "data-copy-exceptions": "" });
+    wholeTitle.textContent = "Theme rules (" + count + ")";
+    var local = add(lists, "details", {});
+    add(local, "summary", {}, "Card changes (" + (proposal.parts.length + settings().length) + ")");
+    var exceptions = add(local, "ul", { "data-copy-exceptions": "" });
     proposal.parts.forEach(function (x: any) {
       row(exceptions, "data-copy-exception", x.role, x.key, [
-        "Card " + show(x.card), x.partType + " number " + (x.partIndex + 1) + " (section " + x.section + ")",
-        kinds[x.role].label, keyLabel(x.role, x.key) as string, show(x.value),
+        "Card " + show(x.card), kinds[x.role].label + " " + (x.partIndex + 1), keyLabel(x.role, x.key) as string, show(x.value),
       ]);
       pending.push({ scope: "part", targetId: x.section, funnelId, part: { partType: x.partType, partIndex: x.partIndex },
         role: x.role, changes: { [x.key]: x.value } });
     });
     settings().forEach(function (x) {
       row(exceptions, "data-copy-exception", x.partType, "settings", [
-        "Card " + x.card, x.partType + " " + (x.partIndex + 1),
+        "Card " + x.card, (x.button_look ? "Button " : "Answers ") + (x.partIndex + 1),
         x.button_look ? "Pinned button" : "Move after " + x.after_answer.delay_ms + " ms",
       ]);
     });
@@ -205,16 +211,11 @@ export function copyLookPanel(root: any, o: {
     }
     return walk(isObj(content) && Array.isArray(content.components) ? content.components : []);
   }
-  function preview(mode: string): void {
-    var token = ++previews;
-    before.setAttribute("aria-pressed", String(mode === "before"));
-    after.setAttribute("aria-pressed", String(mode === "after"));
-    var sec = o.section();
-    var content = JSON.parse(JSON.stringify(sec.content || { components: [] }));
+  function applyDraft(content: any, id: string | null) {
     var drawn = 0, missing: string[] = [];
-    if (mode === "after") {
+
       settings().forEach(function (x) {
-        if (x.section !== sec.public_id) return;
+        if (x.section !== id) return;
         var n = locate(content, x.partType, x.partIndex);
         if (!n) return;
         n.props = n.props || {};
@@ -226,16 +227,31 @@ export function copyLookPanel(root: any, o: {
         drawn++;
       });
       proposal.parts.forEach(function (x: any) {
-        if (x.section !== sec.public_id) return;
+        if (x.section !== id) return;
         var node = locate(content, x.partType, x.partIndex);
-        if (!node) { missing.push(x.partType + " number " + (x.partIndex + 1)); return; }
+        if (!node) { missing.push(kinds[x.role].label + " " + (x.partIndex + 1)); return; }
+        if (x.role === "answer_list" && x.key === "place.columns" && x.value === 1)
+          node.design_overrides = Object.assign({}, node.design_overrides, { columns: 1 });
         if (!isObj(node.look)) node.look = {};
         if (!isObj(node.look[x.role])) node.look[x.role] = {};
         node.look[x.role][x.key] = x.value;
         drawn++;
       });
-    }
-    var body: any = { content_json: content, engine: "dyn" };
+    return { drawn, missing };
+  }
+  function preview(mode: string): void {
+    var token = ++previews;
+    before.setAttribute("aria-pressed", String(mode === "before"));
+    after.setAttribute("aria-pressed", String(mode === "after"));
+    var sec = o.section();
+    var content = JSON.parse(JSON.stringify(sec.content || { components: [] }));
+    var result = mode === "after" ? applyDraft(content, sec.public_id) : { drawn: 0, missing: [] };
+    var drawn = result.drawn, missing = result.missing;
+    var body: any = { content_json: content, engine: "dyn", studio_canvas: true, picture_editor: true,
+      section_public_id: sec.public_id, studio_funnel: batch.funnelId };
+    var context = o.frame && o.frame();
+    if (context) { body.frame_context = context; body.match_live = true; }
+    if (mode === "after") body.copy_looks = proposal.theme;
     var theme = o.themeId();
     if (theme) body.theme_id = theme;
     previewStatus.setAttribute("role", "status");
@@ -243,7 +259,7 @@ export function copyLookPanel(root: any, o: {
     call("POST", api + "/sections/preview", body).then(function (reply: any) {
       if (token !== previews) return;
       var p = (reply && reply.preview) || {};
-      frame.srcdoc = "<!doctype html><style>" + (p.css || "") + "</style>" + (p.desktop || p.html || "");
+      frame.srcdoc = "<!doctype html><style>body{margin:0}" + (p.css || "") + "</style>" + (p.mobile || p.desktop || p.html || "");
       var note = mode === "before" ? "Before: the section as it is now."
         : drawn ? "After: " + drawn + (drawn === 1 ? " exception" : " exceptions") + " drawn on this section."
           : "After: no exception is for this section, so it looks the same as Before.";
@@ -268,6 +284,7 @@ export function copyLookPanel(root: any, o: {
       if (!confirmed) await call("PUT", api + "/looks/proposal", batch, { "If-Match": version });
       uncertain = false;
       status.textContent = "Saved — re-measure with the copy tool";
+      if (o.saved) o.saved(applyDraft);
     } catch (error: any) {
       uncertain = !error.status || error.status >= 500;
       status.setAttribute("role", "alert");
@@ -320,6 +337,15 @@ export function copyLookPanel(root: any, o: {
           });
           found[roles[n] as string] = { label: (reply.model && reply.model.label) || roles[n], keys: keys,
             values: reply.values || {}, sources: reply.sources };
+        });
+        // Layout and motion keys can be stored even when the current
+        // editor exposes their controls through the part settings.
+        var names: Record<string, string> = {
+          "place.columns": "Answers per row", "size.width": "Width",
+          "motion.out.type": "Exit", "motion.out.duration_ms": "Exit time", "motion.out.delay_ms": "Time before exit"
+        };
+        ["answer_card", "answer_list"].forEach(function (role) {
+          if (found[role]) found[role].keys = Object.assign({}, names, found[role].keys);
         });
         kinds = found;
         Object.keys(p.theme).forEach(function (role) {

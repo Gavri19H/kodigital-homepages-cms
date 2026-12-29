@@ -23,13 +23,14 @@ export async function operator(db: DB, p = approved(), funnelId = FUNNEL) {
 export type Failure = "refused" | "offline" | "lost" | "late" | "server";
 export async function studio(db: DB, p = approved(), id: string = SEC.a, funnelId = FUNNEL) {
   const send = routerFetch(db);
-  const events: string[] = [], previews: any[] = [];
+  const events: string[] = [], previews: any[] = [], requests: any[] = [];
   let failure: Failure | undefined, down = false;
   const fetch = async (path: string, init: RequestInit = {}) => {
     const url = new URL(path, ADMIN);
     const method = init.method ?? "GET";
     const preview = url.pathname.endsWith("/sections/preview");
     const write = method !== "GET" && !preview && !url.pathname.endsWith("/looks/plan");
+    if (preview) requests.push(JSON.parse(String(init.body)));
     if (preview) previews.push(JSON.parse(String(init.body)).content_json);
     events.push((write ? "write " : "read ") + method + " " + url.pathname);
     if (down) throw new Error("private transport detail");
@@ -49,8 +50,11 @@ export async function studio(db: DB, p = approved(), id: string = SEC.a, funnelI
     module: (key: string, impl: never) => { registered[key] = impl; },
     funnelContext: async () => ({ public_id: funnelId }),
   } };
-  runInNewContext(copyLookModule.script, { window, document: doc, console });
+
   const content = section(db, id);
+  const canvas = { public_id: id, content };
+  let redraws = 0;
+  runInNewContext(copyLookModule.script, { window, document: doc, console, state: canvas, redrawCanvasDraft: () => redraws++ });
   registered["copy-look"]!.mount(root, { state: () => ({ public_id: id, content }), draftSection: () => ({ content }) });
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0)); };
   const file = one(root, "data-copy-file");
@@ -59,7 +63,7 @@ export async function studio(db: DB, p = approved(), id: string = SEC.a, funnelI
   await settle();
   const button = one(root, "data-copy-save");
   return {
-    root, events, previews, writes: () => events.filter(s => s.startsWith("write")),
+    root, events, previews, requests, canvas, redraws: () => redraws, writes: () => events.filter(s => s.startsWith("write")),
     status: () => one(root, "data-copy-status").textContent,
     message: () => one(root, "data-copy-message").textContent,
     async preview(mode: string) { one(root, "data-copy-preview", mode).fire("click"); await settle(); return previews.at(-1); },

@@ -41,6 +41,26 @@ function summarizeMotion(sm: any[], z: number) {
       for (const [t, rec] of sm) { if (prev) for (const lab in rec) { const a = prev[lab], c = rec[lab]; if (a && JSON.stringify(a) !== JSON.stringify(c)) { const m = mo[lab] || (mo[lab] = { from: a, to: c, first: prev.__t - z, last: t - z }); m.to = c; m.last = t - z; } } prev = { ...rec, __t: t }; }
       return Object.entries(mo).slice(0, 60).map(([lab, m]) => ({ lab, first: m.first, last: m.last, from: m.from, to: m.to }));
 }
+// The sampler stamps page epoch time. Keep pick opacity independent of earlier
+// colour/selection changes and of the next card's entry (even for repeated labels).
+export function pickMotion(samples: any[], tap: number, gone: number | null, animations: any[] = []) {
+  const frames = samples.filter(([t]) => t >= tap && (gone == null || t <= tap + gone));
+  const opacity = frames.map(([t, rec]) => [t, Object.fromEntries(Object.entries(rec).map(([key, v]) => {
+    const [op, x, y] = v as number[];
+    return [key, [op, x, y]];
+  }))]);
+  return summarizeMotion(opacity, tap).map(m => {
+    // The last painted frame can precede removal by one refresh. Prefer
+    // the measured CSS duration when the sampled fade agrees to two frames.
+    const css = animations.find(a => a.props?.includes("opacity:1→0") && a.at >= tap &&
+      Math.abs(a.dur - (m.last - m.first)) <= 40 && Math.abs(a.at + (a.delay || 0) - tap - m.first) <= 80);
+    if (css && m.from[0] - m.to[0] >= .8) {
+      m.first = Math.round(m.first / 50) * 50;
+      m.last = m.first + css.dur;
+    }
+    return m;
+  });
+}
 const S_SAMP_ON = String.raw`() => { window.__samp = true; window.__sm = []; }`;
 const S_SAMP_OFF = String.raw`() => { window.__samp = false; return window.__sm; }`;
 const S_SPEED = String.raw`() => new Promise(res => { let lcp = 0; try { new PerformanceObserver(l => { for (const e of l.getEntries()) lcp = Math.max(lcp, e.startTime); }).observe({ type: 'largest-contentful-paint', buffered: true }); } catch (e) {} setTimeout(() => { const n = performance.getEntriesByType('navigation')[0] || {}; const fcp = (performance.getEntriesByName('first-contentful-paint')[0] || {}).startTime; res({ ttfb: Math.round(n.responseStart), dcl: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd), fcp: Math.round(fcp || 0), lcp: Math.round(lcp), resources: performance.getEntriesByType('resource').length, htmlBytes: n.encodedBodySize }); }, 300); })`;
@@ -184,9 +204,23 @@ export async function walk(o: WalkOptions): Promise<void> {
       // X45: both frames timed by the page's own clock from the tap, each shot taken AT its target with no check before it; whether
       // the card had left is answered by the in-page rAF watcher (__goneAt); a frame taken after that moment is not kept.
       // at[] = ms after the tap when each kept shot started; inventories are read only after the last frame.
-      const pickSnap = async (cd: any, what: string) => { try { if (!anchor.length) return; const since: number = await ev(S_PICK_WATCH, anchor).catch(() => 0); const t0 = T() - since; const k1 = cd.n + '-pick' + (cd.picks.length + 1); const shots: string[] = [], at: number[] = []; for (const ms of [150, 600]) { const w = t0 + ms - T(); if (w > 0) await p.waitForTimeout(w); const s0 = T() - t0; await shot(`${k1}-${ms}.jpg`, 70); const s1 = T() - t0; const gone = await ev(S_GONE_AT).catch(() => null); if (gone !== null && gone <= s1) { fs.rmSync(path.join(OUT, `${k1}-${ms}.jpg`), { force: true }); break; } shots.push(`${k1}-${ms}.jpg`); at.push(Math.round(s0)); } const trace = await ev("() => [window.__tapAt, window.__sm]").catch(() => null);
-        const motion = trace?.[0] == null ? [] : summarizeMotion(trace[1].filter(([t]: number[]) => t! >= trace[0]), trace[0]);
-        if (!shots.length && !motion.length) return; const inv = LITE || shots.length < 2 ? null : await ev(INVENTORY).catch(() => null); const v = await ev(VIS).catch(() => ({})); cd.picks.push({ what, motion, shots, at, inv150: null, inv, modal: v.modal || '' }); } catch (e) {} };
+      const pickSnap = async (cd: any, what: string) => { try { if (!anchor.length) return; const since: number = await ev(S_PICK_WATCH, anchor).catch(() => 0); const t0 = T() - since; const k1 = cd.n + '-pick' + (cd.picks.length + 1); const shots: string[] = [], at: number[] = []; for (const ms of [150, 600]) { const w = t0 + ms - T(); if (w > 0) await p.waitForTimeout(w); const s0 = T() - t0; await shot(`${k1}-${ms}.jpg`, 70); const s1 = T() - t0; const gone = await ev(S_GONE_AT).catch(() => null); if (gone !== null && gone <= s1) { fs.rmSync(path.join(OUT, `${k1}-${ms}.jpg`), { force: true }); break; } shots.push(`${k1}-${ms}.jpg`); at.push(Math.round(s0)); }
+        const inv = LITE || shots.length < 2 ? null : await ev(INVENTORY).catch(() => null);
+        // The second picture is not the end of the hold. Follow the tap watch
+        // until the card leaves or its 3 s observation window closes.
+        const trace = await ev(`() => new Promise(resolve => {
+          const tap = window.__tapAt;
+          function read() {
+            if (tap != null && window.__goneAt == null && performance.now() - tap < 3000) {
+              requestAnimationFrame(read); return;
+            }
+            resolve(tap == null ? null : [performance.timeOrigin + tap, window.__sm, window.__goneAt, window.__anims]);
+          }
+          read();
+        })`).catch(() => null);
+        const motion = trace ? pickMotion(trace[1], trace[0], trace[2], trace[3]) : [];
+        if (!shots.length && !motion.length) return;
+        const v = await ev(VIS).catch(() => ({})); cd.picks.push({ what, motion, shots, at, inv150: null, inv, modal: v.modal || '' }); } catch (e) {} };
       let tw = T(); while (!(await left()) && T() - tw < 40000) await p.waitForTimeout(50);
       if (!(await left())) { out.stop = 'no new card within 40 s after: ' + prevKey; log(out.stop); break; }
       let k = await key(); tw = T(); while (!k && T() - tw < 5000) { await p.waitForTimeout(50); k = await key(); }

@@ -718,6 +718,31 @@ export function toV1(
       }
     }
   }
+  // A used width belongs to the row, not to each cell of the target grid.
+  // Only switch layouts when every sampled viewport agrees for that part.
+  if (!o.rulesOnly && keepRole("answer_card")) {
+    const groups = new Map<string, Observation[]>();
+    for (const x of obs) {
+      if (x.prop !== "box.width" || !x.section || x.partIndex === undefined ||
+          v1Role(x.el, x.prop) !== "answer_card" || (o.cards && !o.cards.includes(x.origCard)) ||
+          !["ButtonAnswerGroup", "SingleChoiceCardGroup", "PictureAnswerGroup"].includes(x.partType ?? "")) continue;
+      const id = partKey(x);
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id)!.push(x);
+    }
+    for (const rows of groups.values()) {
+      if (!rows.every(x => (x as Observation & { stackedAnswers?: boolean }).stackedAnswers)) continue;
+      const x = rows[0]!;
+      const target = { card: x.origCard, section: x.section!, partType: x.partType!, partIndex: x.partIndex! };
+      parts.push({ ...target, role: "answer_list", key: "place.columns", value: 1 });
+      for (const key of [base, wide]) {
+        if (key === wide && !deskW) continue;
+        const own = parts.find(y => partKey(y) === partKey(x) && y.role === "answer_card" && y.key === key);
+        if (own) own.value = "fill";
+        else parts.push({ ...target, role: "answer_card", key, value: "fill" });
+      }
+    }
+  }
   const answers: NonNullable<ProposalV1["answerSettings"]> = [];
   const exitMeasured = new Set<string>();
   if (!o.rulesOnly && keepRole("answer_card")) for (const x of obs) {
@@ -732,7 +757,8 @@ export function toV1(
     const target = { card: x.origCard, section: x.section, partType: x.partType!, partIndex: x.partIndex };
     answers.push({ ...target, after_answer: { then: "move_after", delay_ms: delay } });
     parts.push({ ...target, role: "answer_card", key: "motion.out.type", value: "fade" },
-      { ...target, role: "answer_card", key: "motion.out.duration_ms", value: duration });
+      { ...target, role: "answer_card", key: "motion.out.duration_ms", value: duration },
+      { ...target, role: "answer_card", key: "motion.out.delay_ms", value: Math.max(0, delay - duration) });
   }
   parts.sort((a, b) => cmp(a.card, b.card) || cmp(a.section, b.section) || a.partIndex - b.partIndex || cmp(a.role, b.role) || cmp(a.key, b.key) || cmp(a.item ?? "", b.item ?? ""));
 

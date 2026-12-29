@@ -10,13 +10,15 @@ const part = (section: string, type: string, index = 0) => ({
   da: `data-component-type=${type} data-lg-part=${type}:${index}`,
   anc: `[data-lg-section-id=${section}]`,
 });
-const widths = [390, 1280];
+const textOf = (node: FakeNode): string => node.textContent + node.children.map(textOf).join("");const widths = [390, 1280];
 const height = 878;
 function card(n: string, w: number, rows: InvRow[], sy = 0): CaptureCard {
   return { n, key: n, inv: { iw: w, sw: w, ih: height, sh: height + sy, sy, rows, bodyBg: "#FFFFFF", htmlBg: "#FFFFFF" } };
 }
 import { applyProposal, lookSaveBuilder } from "../scripts/looks-copy/apply-proposal";
-import { themeLookSheet } from "../src/public/leadgen/look/css";
+import { pickMotion } from "../scripts/looks-copy/runner/walker";
+import { having, type FakeNode } from "./helpers/dyn-look-s6-dom";
+import { partLookSheet, themeLookSheet } from "../src/public/leadgen/look/css";
 import { ADMIN, FUNNEL, SEC, routerFetch, seed, storedState } from "./helpers/dyn-look-s6-apply";
 import { operator, section, studio, type DB } from "./helpers/dyn-t428-copy";
 import { report } from "./helpers/dyn-t428-screen";
@@ -92,9 +94,12 @@ function answers() {
     const labels = ["Answer A", "Answer B", "Answer C"];
     const items = labels.map((t, i) => row("button", [20, 200 + i * 80, w - 40, 68],
       { t, bg: "#FFFFFF", ...part(id, "ButtonAnswerGroup"), anc: "lg-answer-group " + part(id, "ButtonAnswerGroup").anc }));
-    const ref = card(id, w, items), ours = card(id, w, items);
-    const motion = items.map(b => ({ lab: 'button "' + b.t + '"', first: delay, last: delay + 300,
-      from: [1, ...b.box], to: [0, ...b.box] }));
+    const ref = card(id, w, items), ours = card(id, w, items.map((b, i) => ({ ...b,
+      box: [20 + (i % 2) * 180, 200 + Math.floor(i / 2) * 80, 168, 68] as Box })));
+    const epoch = 1798525462552;
+    const motion = pickMotion([0, delay, delay + 150, delay + 300].map((ms, i) =>
+      [epoch + ms, Object.fromEntries(items.map(b => ['button "' + b.t + '"', [[1, 1, .5, 0][i], ...b.box]]))]),
+      epoch, delay + 301);
     ref.picks = [Object.assign({ what: labels[0]!, inv: ref.inv }, { motion })];
     ours.picks = [{ what: labels[0]!, inv: ours.inv }];
     return observeCopyPair(ref, ours, w);
@@ -120,6 +125,11 @@ function timing(db: DB, exit: boolean) {
   for (const [id, ms] of delays) {
     const node = section(db, id).components[0];
     const cfg = node.props?.dyn?.after_answer;
+    if (exit) {
+      const css = partLookSheet("#lg-funnel-root", [node], { desktopMin: "768px" });
+      if (!css.includes("animation:lg-answer-exit 300ms linear " + (ms - 300) + "ms") || !css.includes("to{opacity:0}"))
+        issues.push("missing selected answer fade for " + ms);
+    }
     const look = { ...theme?.looks?.answer_card, ...node.look?.answer_card };
     if (exit ? look["motion.out.type"] !== "fade" || look["motion.out.duration_ms"] !== 300 :
         cfg?.then !== "move_after" || cfg.delay_ms !== ms)
@@ -214,8 +224,23 @@ describe("piece 7", () => {
       const panel = await studio(db, v1);
       await panel.preview("before");
       await panel.preview("after");
+      if (panel.message()) issues.push(panel.message());
+      const after = panel.requests.at(-1);
+      if (!after?.studio_canvas || !after.picture_editor || after.copy_looks?.pinned_bar?.["box.overlay.height"] !== 93)
+        issues.push("After missing Studio pin or theme geometry");
+      if (having(panel.root, "data-copy-exceptions")[0]?.parentNode?.tagName !== "DETAILS" ||
+          having(panel.root, "data-copy-rules")[0]?.parentNode?.tagName !== "DETAILS" ||
+          /ContinueButton|ButtonAnswerGroup|lgs_/.test(textOf(having(panel.root, "data-copy-exceptions")[0]!)))
+        issues.push("expected folded changes with editor names");
       if (panel.writes().length) issues.push("preview wrote before Save");
       await panel.save();
+      if (!panel.redraws() || !panel.canvas.content.components[1].props.dyn.button_look?.fade)
+        issues.push("canvas did not receive saved pin");
+      for (const [id] of delays) {
+        const node = section(db, id).components[0];
+        if (node.design_overrides?.columns !== 1 || node.look?.answer_card?.["size.width"] !== "fill")
+          issues.push("expected one answer per row inside card");
+      }
       issues.push(...timing(db, false), ...timing(db, true));
       const look = section(db, SEC.a).components[1].props.dyn?.button_look;
       if (!look?.fade || Math.min(width - 2 * look.inset_px, look.max_width_px) !== Math.min(width - 46, 564))

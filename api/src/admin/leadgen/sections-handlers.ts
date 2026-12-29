@@ -38,6 +38,7 @@ import {
 // fail-safe fork) — parity by construction, never a fork.
 import { stuckRowPacks } from "../../public/leadgen/dynamic/looks-css/stuck-now";
 import { DYN_DIMMED_BUTTON_CSS, drawnParts, dynamicPageCss, hasMultipleContinueButtons, onDemandFonts, resolveFrameComposition } from "../../public/leadgen/serve";
+import { validateLook } from "../../public/leadgen/look/shape";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type LookCssOptions, type Looks } from "../../public/leadgen/look/index";
 import { hasPhoneInsetLooks, hasStoredLooks, type LookLevels } from "../../public/leadgen/look/css";
 import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
@@ -3253,6 +3254,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // S2-B2: keep old part fields at part precedence in the sheet and in the drawing.
   const theme = pickedThemeRecord ?? pageFrame?.themeRecord;
   const levels = { saved: theme?.looks, funnel: pageFrame?.funnelLooks, theme, funnelTheme: pageFrame?.funnelTheme };
+  if (studioRequest && body.copy_looks !== undefined) {
+    if (validateLook(body.copy_looks, "funnel").length) return c.json({ error: "Invalid looks" }, 400);
+    levels.funnel = mergeThemeLooks(levels.funnel, body.copy_looks as Looks);
+  }
   const lookNodes = dynPage || (frame === null && inspector) ? nodesWithOldLooks(nodes, levels) : nodes;
   let headerSlots: Parameters<typeof renderQuoteFrame>[0]["headerSlots"];
   let headerNodes: LeadgenComponentNode[] = [];

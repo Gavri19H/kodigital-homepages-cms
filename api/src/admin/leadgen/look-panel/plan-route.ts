@@ -369,6 +369,16 @@ async function copyPlan(c: AdminContext, body: Obj, save: boolean): Promise<Resp
         }
       }
     }
+    // The renderer computes trailing half tracks from the authored column
+    // count before applying CSS. Keep the layout input in sync with the list.
+    for (const x of p.parts) {
+      if (x.role !== "answer_list" || x.key !== "place.columns" || x.value !== 1) continue;
+      const entry = sections.get(x.section)!;
+      const node = locatePart(entry.section, x.partType, x.partIndex)?.node as Obj | undefined;
+      if (!node) return invalid();
+      node.design_overrides = { ...isObj(node.design_overrides) && node.design_overrides, columns: 1 };
+      entry.patch.content_json = entry.section.content_json;
+    }
     for (const x of settings) {
       const entry = sections.get(x.section)!;
       const node = locatePart(entry.section, x.partType, x.partIndex)?.node as Obj | undefined;

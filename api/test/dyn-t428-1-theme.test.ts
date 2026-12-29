@@ -185,10 +185,12 @@ describe("piece 2", () => {
       if (sizes[0] !== "8px" || sizes.length !== 5 || sizes.slice(1).some(s => s !== "11.5px/600/4px 7px"))
         issues.push("saw " + sizes.join(", ") + " expected 8px menu and four 11.5px/600/4px 7px entries");
       const root = "[data-t125=menu]";
-      for (const f of await design(page, { root, fits: true })) {
-        // T125.4 explicitly measures the 400-weight actions in the saved list.
-        if (!f.includes("menu entry in 11.5px/400 instead of 11.5px/600")) issues.push(f);
-      }
+      issues.push(...await design(page, { root, fits: true }));
+      const actual = await js<string[]>(page, `[...T125.menu().querySelectorAll("button")].map(e => {
+        const s = getComputedStyle(e); return [s.fontSize, s.fontWeight, s.padding].join("/");
+      })`);
+      if (actual.length !== 4 || actual.some(s => s !== "11.5px/600/4px 7px"))
+        issues.push("saved template menu saw " + actual.join(", "));
       await probe(page, root, issues);
       report("Open saved template ⋯ and measure .lg-tpl2-tpl-menu", issues);
     }));

@@ -58,6 +58,11 @@ export function observeCopyPair(o: CaptureCard, u: CaptureCard, width: number): 
     if (controls.length < 2) continue;
     const [x, y, w] = controls[0]!.box;
     const left = x - start, right = column - left - w;
+    // The heading can be wider than the answers. Disjoint rows of equal
+    // width are enough evidence of a single column, independently of fill.
+    if (controls.every((r, i) => Math.abs(r.box[0] - x) <= 2 &&
+        (!i || r.box[1] >= controls[i - 1]!.box[1] + controls[i - 1]!.box[3] - 1)))
+      Object.assign(row, { stackedAnswers: true });
     if (left < 0 || right < 0 || controls.some((r, i) => Math.abs(r.box[0] - x) > 2 ||
       (i && r.box[1] < controls[i - 1]!.box[1] + controls[i - 1]!.box[3] - 1))) continue;
     if (inv.rows.some(r => !r.pseudo && !r.tf && /^(h[1-6]|p)$/.test(r.tag) && r.box[1] + r.box[3] <= y + 1 &&

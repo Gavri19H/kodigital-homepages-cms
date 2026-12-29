@@ -20,7 +20,9 @@ import { copyLookPanel } from "./copy-panel";
 /** The shape of ui-section-studio.ts's LooksStudioModule, for the one key this file fills. */
 export type CopyLookStudioModule = Omit<StudioModule, "key" | "region"> & { key: "copy-look"; region: StudioModule["region"] };
 
-const CSS = `[data-studio-module="copy-look"] label{display:block;margin:6px 0}
+const CSS = `[data-studio-module="copy-look"] {overflow-wrap:anywhere;min-width:0}
+[data-studio-module="copy-look"] summary{cursor:pointer;font:600 11.5px/17px var(--a-font);padding:7px 0;border-bottom:1px solid #E1E6EE}
+[data-studio-module="copy-look"] label{display:block;margin:6px 0}
 [data-studio-module="copy-look"] input[type=url]{width:100%;box-sizing:border-box}
 [data-studio-module="copy-look"] pre{white-space:pre-wrap;word-break:break-all;margin:6px 0}
 [data-studio-module="copy-look"] [data-copy-message]{color:#b42318}
@@ -43,6 +45,11 @@ const SCRIPT = `window.__LG_INSPECTOR__.module('copy-look', { mount: function (r
       var open = studio.state() || {};
       var draft = studio.draftSection() || {};
       return { public_id: open.public_id || null, content: draft.content || open.content };
+    },
+    frame: function () { return typeof canvasFrameContext === 'function' ? canvasFrameContext() : null; },
+    saved: function (apply) {
+      if (typeof state !== 'undefined' && state.content) apply(state.content, state.public_id);
+      if (typeof redrawCanvasDraft === 'function') redrawCanvasDraft();
     },
     themeId: function () { return typeof canvasThemeId === 'function' ? (canvasThemeId() || '') : ''; },
     copyText: function (text) {
