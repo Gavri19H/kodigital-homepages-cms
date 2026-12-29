@@ -1,4 +1,2 @@
 looks/s0/look-d
-dyn-b29-04-4-offers|PURCHASE-LABELS-CUT-390|OFFER-SHIFT-TAB-SAVE
-dyn-b29-04-3-plans|on one line inside the card
 dyn-look-p05-asold|(part-choice|part-free-text)$

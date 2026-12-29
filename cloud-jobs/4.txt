@@ -1,3 +1,2 @@
 looks/s0/look-e
-dyn-b29-02-2-preview|Preview (390|1280)
 dyn-look-p05-asold|(part-rating|part-plan-cards|part-yes-no)$
