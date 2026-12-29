@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { editor, visitor } from "./helpers/t41-stage";
 import { world, phone, type World, type Obj } from "./helpers/dyn-t226-page";
 import { Row, setup } from "./helpers/dyn-t309-table";
 import { answers, line, pressAndHear, settle } from "./helpers/dyn-t247-pieces";
-import { area, nodeFor, show, unfoldAll } from "./helpers/dyn-t239";
+import { area, show, unfoldAll } from "./helpers/dyn-t239";
 import { undo } from "./helpers/dyn-t304-rows";
 import { report, title, widths } from "./helpers/dyn-t321-cases";
 import { positions } from "./helpers/dyn-t321-panel";
@@ -77,18 +77,27 @@ async function stress(r:Row,id:number) {
       await move(other,-11); await other.save(false);
       verify("Window B Move across",await read(),[-11]);
     } finally {await q.context().close()}
-    await Promise.all([p.waitForResponse(x=>r.mine(x.request().method(),new URL(x.url()).pathname)),r.saveButton.click()]);
+    const conflict=p.getByText(/changed in another window/i).filter({visible:true}).first();
+    const error=await pressAndHear(p,r.saveButton,r.mine,conflict);
+    report("Window A conflict",error?[error]:[]);
     await settle(p);
     const words=[await p.locator("body").innerText(),...p.asked].join(" ");
     verify("Stale Save keeps window B",await read(),[-11]);
     report("Save in window A",/another window|changed elsewhere|conflict|newer version/i.test(words)?[]:["expected conflict warning, saw "+words]);
     return still();
   } else if(id===19) {
-    await Promise.all([p.waitForResponse(x=>r.mine(x.request().method(),new URL(x.url()).pathname)),r.saveButton.evaluate((button:any)=>{
+    const response=p.waitForResponse(x=>r.mine(x.request().method(),new URL(x.url()).pathname));
+    await r.saveButton.evaluate((button:any)=>{
       if(button.disabled) throw Error("Save disabled before double press");
       button.click(); button.click();
-    })]);
-    await line(p,"Saved.").waitFor();await settle(p);
+    });
+    // Live sections ask for confirmation before sending the PATCH.
+    const all=p.getByRole("button",{name:"Save for all",exact:true}).filter({visible:true});
+    const saved=line(p,"Saved.");
+    await all.or(saved).first().waitFor();
+    if(await all.isVisible()) await all.click();
+    await response;
+    await saved.waitFor();await settle(p);
     verify("Pressed Save twice",replies.asked.length,1);
   } else if(id===20) {
     const dialogs:string[]=[],url=p.url();
@@ -114,7 +123,7 @@ async function painted(r:Row,where:"canvas"|"visitor",axis:"x"|"y") {
     return await node.evaluate((e:any,axis)=>{
       const w=e.ownerDocument.defaultView;
       // Part placement can be on the outer look wrapper.
-      const scope=e.closest("[data-lg-look]") ?? e;
+      const scope=e.closest(".lg-el") ?? e.closest("[data-lg-look]") ?? e;
       return [scope,...scope.querySelectorAll("*")].flatMap(n=>{
         const s=w.getComputedStyle(n);
         const t=s.translate.split(" ");
@@ -133,16 +142,17 @@ async function position(r:Row,k:string,val:string|boolean|number) {
   async function seen() {
     return typeof val==="number"?await box.inputValue():await list.count()?await list.inputValue():(await button()).join(" ").trim().toLowerCase();
   }
+  const caption=val===true?"Yes":val===false?"No":val==="center"?"Centre":String(val);
   const initial=await seen();
   const set=async()=>{
     if(typeof val==="number") {await box.fill(String(val));await box.press("Tab")}
     else if(await list.count()) await list.selectOption({value:String(val)});
-    else await row.getByText(new RegExp("^"+(val===true?"Yes":val===false?"No":val)+"$","i")).filter({visible:true}).click();
+    else await row.getByText(new RegExp("^"+caption+"$","i")).filter({visible:true}).click();
     await settle(p);
   };
   await set();
   const changed=await seen();
-  const want=typeof val==="boolean" && !await list.count()?(val?"yes":"no"):String(val);
+  const want=typeof val==="number" || await list.count()?String(val):caption.toLowerCase();
   verify("Set "+k,changed,want);
   await undo(p);await reveal(r);verify("Undo "+k,await seen(),initial);
   await p.keyboard.press("ControlOrMeta+Shift+z");await settle(p);await reveal(r);
@@ -151,8 +161,10 @@ async function position(r:Row,k:string,val:string|boolean|number) {
   verify("Save "+k,values(stored,k),[val]);
   await r.reload();await reveal(r);verify("Reload "+k,await seen(),changed);
   if(typeof val==="number") for (const at of ["canvas","visitor"] as const) {
-    const seen=await painted(r,at,k===X?"x":"y");
-    report(at+" "+k,seen.includes(val)?[]:["expected "+val+"px, saw "+seen]);
+    // The canvas replaces its initial preview after the saved look arrives.
+    const axis=k===X?"x":"y";
+    if(at==="canvas") await expect.poll(()=>painted(r,at,axis),{timeout:6000}).toContain(val);
+    else expect(await painted(r,at,axis)).toContain(val);
   }
   await row.locator("[data-look-reset]").filter({visible:true}).first().click();await settle(p);
   verify("Reset "+k,await seen(),initial);
@@ -197,18 +209,21 @@ for (const width of widths) for(const batch of ["choices","horizontal","vertical
     let w:World;
     // setup reads the current section. Keep the original seed across adjacent edits.
     const fixtures=new Map<string,Awaited<ReturnType<typeof setup>>>();
-    beforeAll(async()=>{w=await world(batch==="choices"?["part-text","part-card","part-choice"]:["part-text"])},120000);
+    beforeAll(async()=>{w=await world(batch==="choices"?["part-text","part-card","part-choice","part-checkout"]:["part-text"])},120000);
     afterAll(async()=>{await w?.close()},30000);
     const test=(id:number,part:string,action:string,run:(r:Row)=>Promise<void>)=>{
       it(title(id,action,width),async()=>{
         const f=fixtures.get(part) ?? await setup(w,part);
         fixtures.set(part,f);
+        // loadFixture has resolved @offer:plans in the stored Checkout.
+        const checkout=action==="Show when payment condition" ?
+          me((await setup(w,"checkout")).clean) : undefined;
         const p=await editor(w.s,width);
         const r=new Row(w,part,{task:"T321",name:action,parts:[part],slug:"",keepToastPosition:true,async run(){},
           prepare(_,body){
             const c=me(body);delete c.look;
             if(part==="text") {delete c.props.dyn?.text_look;delete c.props.dyn?.highlight}
-            if(action==="Show when payment condition") body.content_json.components.splice(2,0,nodeFor("part-checkout"));
+            if(checkout) body.content_json.components.splice(2,0,structuredClone(checkout));
             if(part==="card") {delete c.props.width;delete c.props.dyn.card_detail.width_px}
             if(part==="choice") c.props.dyn.after_answer={then:"message_stay",messages:{[c.choices[0].value]:{text:"Nice"}}};
           }},f,p);

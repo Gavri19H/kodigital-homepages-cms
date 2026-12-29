@@ -89,9 +89,11 @@ for (const width of widths) describe("piece "+(++piece),()=>{
     const id=await room.s.section("Timer",[timer,next()],{activity:"Sample",vertical:"Sample"});
     const p=await openAt(room.s,editSection(id,room.ids.quote),width,ready,async page=>{
       await page.route("**/dyn/l1/variables?*",async route=>{
-        const response=await route.fetch();
-        const data=await response.json();
-        await route.fulfill({response,json:{...data,settings:{...data.settings,timers:[]}}});
+        const url=new URL(route.request().url());
+        const response=await room.s.ask(url.pathname+url.search,{method:"GET"});
+        if(!response.ok) throw Error("Read timers: "+response.status);
+        const data=await response.json() as {settings:Record<string,unknown>};
+        await route.fulfill({json:{...data,settings:{...data.settings,timers:[]}}});
       });
     });
     try {
@@ -110,19 +112,14 @@ for (const width of widths) describe("piece "+(++piece),()=>{
 
   for (const id of [14,15]) it(title(id,"Choice More and Answer message",width),async()=>{
     const c=nodeFor("part-choice");
-    if(id===15) c.props.dyn.after_answer={then:"message_move",delay_ms:1700};
+    if(id===15) c.props.dyn.after_answer={then:"message_move",delay_ms:1700,messages:{[c.choices[0].value]:{text:"Thank you"}}};
     c.choices.forEach((x:{analytics_id?:string},i:number)=>{x.analytics_id ||= "answer_"+(i+1)});
     const sec=await room.s.section("Older answers",[c,next()],{activity:"Sample",vertical:"Sample"});
-    const p=await openAt(room.s,editSection(sec,room.ids.quote),width,ready,async page=>{
-      // Creation requires IDs. Serve an older record, as read before that default.
-      if(id===14) await page.route("**/sections/"+sec+"*",async route=>{
-        if(route.request().method()!=="GET" || !route.request().url().includes("/api/")) return route.fallback();
-        const response=await route.fetch();
-        const data=await response.json();
-        for (const item of data.content_json?.components??[]) for(const answer of item.choices??[]) delete answer.analytics_id;
-        await route.fulfill({response,json:data});
-      });
-    });
+    // The editor opens the section from the HTML. Seed the older record before that read.
+    if(id===14) room.s.db.prepare(`UPDATE leadgen_sections
+      SET content_json=json_set(content_json,'$.components[0].choices',json(?)) WHERE public_id=?`)
+      .run(JSON.stringify(c.choices.map(({analytics_id,...answer}:Record<string,unknown>)=>answer)),sec);
+    const p=await openAt(room.s,editSection(sec,room.ids.quote),width,ready);
     try {
       await selectPart(p,"part-choice",c.question_id);
       await show(p,"Content"); await unfoldAll(p); await settle(p);

@@ -28,7 +28,12 @@ export async function blankNames(p: Page) {
         if ([...el.labels || []].some(named)) continue;
         const id = el.getAttribute("aria-labelledby");
         if (id && id.split(/\s+/).some((s:string) => named(el.ownerDocument.getElementById(s)))) continue;
-        const place = el.closest("[data-insp-control],[data-look-key]");
+        const place = el.closest("[data-insp-control],[data-look-key],[data-look-preset]");
+        if (named(el.closest(".studio-addr-cell")?.querySelector(":scope > .studio-addr-cell-label"))) continue;
+        // The named step and its exact pixel input are arranged as a pair.
+        const exact=el.closest("[data-part-pixels],[data-size-pixels]");
+        const step=exact?.previousElementSibling;
+        if (step && named(step.querySelector(":scope > .form-label,:scope > [data-part-caption]"))) continue;
         const head=el.closest("td")?.parentElement?.querySelector('th[scope=row]');
         if (named(head)) continue;
         if (named(el.closest(".m07-row")?.querySelector("[data-m07-answer]"))) continue;

@@ -28,7 +28,7 @@ for (const [i,[kind,tab]] of screens.entries()) describe("piece "+(29+i),()=>{
         const inspect=async(state:string, fits=false)=>{
           // The shared judge recognises this button by its old caption. Check the
           // button dimensions directly while it still classifies Apply look as a box.
-          const apply=area(p).locator('button[data-insp-action="look-apply"]').filter({visible:true});
+          const apply=area(p).locator('button[data-insp-action="look-apply"],button[data-m01-apply]').filter({visible:true});
           const buttons=await apply.evaluateAll((els:any[])=>els.map(e=>{
             const s=e.ownerDocument.defaultView.getComputedStyle(e);
             return e.innerText.trim()==="Apply look" && s.fontWeight==="600" && s.fontSize==="11.5px" &&
@@ -41,7 +41,7 @@ for (const [i,[kind,tab]] of screens.entries()) describe("piece "+(29+i),()=>{
           }
         };
         // DESIGN Minimal applies at selection. On phones the canvas precedes the panel.
-        if(width<900) {
+        if(width<=900) {
           await area(p).evaluate((root:any)=>root.scrollIntoView({block:"start"}));
           await settle(p);
         }

@@ -236,6 +236,16 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       '+ Add logo (Upload · Library)': '+ Add logo',
       'Paste question / answer pairs': 'Paste Q&A pairs',
       'Same as bar colour': 'Match bar colour',
+      'A and B and C': 'And between items',
+      'Country name (IL → Israel)': 'Country name',
+      '— only when marked Required —': 'Follow Required setting',
+      'Email is already a customer': 'Existing customer email',
+      'Coupon id (payment provider)': 'Provider coupon ID',
+      'First or returning purchase': 'Purchase kind',
+      'Bought an add-on on this visit': 'Add-on bought',
+      'Final predicted value after add-ons': 'Final predicted value',
+      'Measurement ID of this site': 'Measurement ID',
+      'All ad details (first and latest)': 'All ad details',
       'Device (mobile or desktop)': 'Device type',
       'Seconds on this screen': 'Seconds here', 'Seconds in the funnel': 'Funnel seconds',
       'Label set by an answer': 'Answer label',
@@ -915,11 +925,20 @@ ${choiceBarScript}    function shape(group) {
         if (el.tagName === 'OPTION' && el.closest('[data-insp-entry=part-checkout],[data-insp-entry=part-addon-offer],[data-insp-entry=part-exit-offer],[data-insp-entry=part-create-account]')) {
           var original = el.text.trim();
           var action = original;
-          if (original === 'Choose an offer or auction' && !el.value ||
+          if (original === 'Close, keep today’s prices' ||
+              original === 'Choose an offer or auction' && !el.value ||
               original === 'Same offer the visitor just paid with' && el.value === 'follow_payment' ||
               original === 'Apply price, next pop-up') action = listNames[original];
           else if (/^(Apply price, go to: |Go to: )/.test(original)) action = shortChoice(el, original);
           if (action !== original && el.label !== action) el.label = action;
+        }
+        // Mixed lists also contain operator names. Only caption built-in entries.
+        if (el.tagName === 'OPTION') {
+          var builtIn = el.text.trim();
+          var fixed = /^(?:.*:)?ready:/.test(el.value) || el.value === 'dyn:l11:already_customer' ||
+            el.closest('[data-inspector-reqcond=when]') && !el.value ||
+            el.value === 'country_name' || el.value === 'list_each';
+          if (fixed && Object.hasOwn(listNames, builtIn) && el.label !== listNames[builtIn]) el.label = listNames[builtIn];
         }
         if (el.closest(entryLists + ',select[data-insp-list],[data-m06-answer],[data-plan-key] button[aria-pressed],[data-addon-switches],[data-m07-answer],[data-studio-user-name]')) return;
         if (el.closest('[data-studio-activity],[data-studio-vertical],[data-studio-colour],[data-look-control=colour],[data-choice-bar],[data-insp-row-elsewhere]')) return;
