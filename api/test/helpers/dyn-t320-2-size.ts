@@ -50,6 +50,7 @@ export async function screen(w: World, pair: Pair, seed: Seed, older = false): P
   const parts = structuredClone((await s.send("GET", "/sections/" + from.id)).content_json.components) as Obj[], c = parts.find(x => x.question_id === from.q)!;
   for (const path of [pair.older.name[0], pair.older.number, ...pair.key === "text.size" ? [] : ["design_overrides.size.height"], "props.dyn.choice_look.card_height", "props.dyn.choice_look.min_height", "props.dyn.choice_look.picture_height", "props.dyn.field_appearance.box_height"]) drop(c, path);
   delete c.look;
+  if (older) for (const x of parts) { delete x.look; delete x.props?.dyn; delete x.props?.continue_timing; delete x.props?.display_mode; } // any of these alone draws with the newer engine (usesDynamic)
   if (seed === "both") { set(c, pair.older.name[0], pair.older.name[1][1]); set(c, pair.older.number, pair.px[0]); }
   else if (seed === "look") set(c, "look." + pair.look!.role, pair.look!.values);
   else if (typeof seed === "object" && "look" in seed) set(c, "look." + pair.look!.role, seed.look);
