@@ -89,8 +89,16 @@ export function lookPanelScript(): string {
   var top = el('div', { 'data-look-mount': 'theme-look-top' });
   var message = el('p', { 'data-look-message': '', role: 'status' });
   var list = el('div', { 'data-look-kinds': '' });
+  var strip = el('div', { 'data-look-strip': '' });
+  var activeHead;
+  list.appendChild(strip);
   var end = el('div', { 'data-look-mount': 'theme-look-end' });
-  [el('h3', {}, 'Looks of the page elements'), top, message, list, end].forEach(function (node) { root.appendChild(node); });
+  var jump = el('button', { type: 'button', class: 'btn btn-sm btn-outline' }, 'Looks');
+  jump.addEventListener('click', function () {
+    var first = activeHead || strip.firstChild;
+    if (first) first.focus();
+  });
+  [jump, top, message, list, end].forEach(function (node) { root.appendChild(node); });
   message.hidden = true;
   if (section.firstChild) section.insertBefore(root, section.firstChild); else section.appendChild(root);
   function say(text, refused) { message.setAttribute('role', refused ? 'alert' : 'status'); message.textContent = text; message.hidden = !text; }
@@ -151,10 +159,10 @@ export function lookPanelScript(): string {
       status.textContent = text;
     }
     var pending = {}, back = {}, server, unsure = false, notes = {}, model, open = false, saving = false, typing = false, keepEditing;
-    body.hidden = true;
+    item.hidden = body.hidden = true;
     save.disabled = true;
     [tabs, save, status].forEach(function (node) { body.appendChild(node); });
-    item.appendChild(head);
+    strip.appendChild(head);
     item.appendChild(body);
     function ready() { save.disabled = saving || (!typing && !Object.keys(pending).length); }
     save.unsaved = function () { return saving || typing || Object.keys(pending).length > 0; }; // for the funnel editor's table of panels
@@ -193,7 +201,10 @@ export function lookPanelScript(): string {
     }
     reloads.push(function () { if (model) load().catch(function (error) { report(error.message, true); }); });
     head.addEventListener('click', function () {
+      if (activeHead && activeHead !== head) activeHead.click();
       open = !open;
+      activeHead = open ? head : null;
+      item.hidden = !open;
       body.hidden = !open;
       head.setAttribute('aria-expanded', String(open));
       if (open && !model) load().catch(function (error) { report(error.message, true); });

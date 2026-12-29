@@ -327,6 +327,19 @@ ${builder ? `    host.appendChild(scale);
   if (picker && followTheme && speedNote) {
     picker.addEventListener('change', readPreviewTheme);
     if (picker.value) { readPreviewTheme(); }
+    var source = window.__LG_INSPECTOR__;
+    if (source && source.funnelContext) {
+      var initial = requestNumber;
+      source.funnelContext().then(function (row) {
+        if (!row || requestNumber !== initial) return;
+        var theme = row.theme_json || {};
+        if (theme.dyn && theme.dyn.motion) showTheme(theme.dyn.motion);
+        else if (theme.theme_id && picker.querySelector('option[value="' + CSS.escape(theme.theme_id) + '"]')) {
+          picker.value = theme.theme_id;
+          readPreviewTheme();
+        }
+      }).catch(function () { if (requestNumber === initial) showTheme({}, 'Preview theme unavailable.'); });
+    }
   }
 
   window.__LG_STUDIO_DYN__.group('motion_timeline', { populate: draw, collect: function () {} });

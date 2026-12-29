@@ -313,12 +313,21 @@ describe("shape file and constants", () => {
       const now = RAW.values[k];
       expect(now, k).toBeDefined();
       const same = JSON.stringify(now) === JSON.stringify(spec);
-      const widened = isObj(now) && Array.isArray(now.oneOf) && JSON.stringify((now.oneOf as Spec[])[0]) === JSON.stringify(spec);
+      const widened = isObj(now) && Array.isArray(now.oneOf) && now.oneOf.some(alt => {
+        if (!isObj(alt)) return false;
+        const { oneOf, ...constraints } = now;
+        return JSON.stringify({ ...alt, ...constraints }) === JSON.stringify(spec);
+      });
+      const enumWidened = isObj(now) && isObj(spec) && Array.isArray(spec.enum) && Array.isArray(now.enum)
+        && spec.enum.every(v => (now.enum as unknown[]).includes(v))
+        && JSON.stringify({ ...now, enum: spec.enum }) === JSON.stringify(spec);
       const notOnNarrowed = isObj(now) && isObj(spec) && Array.isArray(spec.not_on)
-        && (now.not_on as string[]).every(r => (spec.not_on as string[]).includes(r)); // CR-S4-8: not_on only shrinks
+        && JSON.stringify({ ...now, note: spec.note, not_on: spec.not_on }) === JSON.stringify(spec)
+        && Array.isArray(now.not_on) && (now.not_on as string[]).every(r => (spec.not_on as string[]).includes(r)); // CR-S4-8: not_on only shrinks
       const rangeWidened = isObj(now) && isObj(spec) && ["px", "int", "num"].some(u => Array.isArray(spec[u]) && Array.isArray(now[u])
+        && JSON.stringify({ ...now, [u]: spec[u] }) === JSON.stringify(spec)
         && (now[u] as number[])[0]! <= (spec[u] as number[])[0]! && (now[u] as number[])[1]! >= (spec[u] as number[])[1]!);
-      expect(same || widened || notOnNarrowed || rangeWidened, k).toBe(true);
+      expect(same || widened || enumWidened || notOnNarrowed || rangeWidened, k).toBe(true);
     }
     for (const r of v1.roles) expect(ROLE_IDS, r.id).toContain(r.id);
     for (const n of v1.states.names) expect(RAW.states.names).toContain(n);

@@ -1992,7 +1992,8 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
   }
   function askBeforePresetCopy(rec) {
     var drops = presetCopyDrops(rec);
-    if (drops.length && !window.confirm('Make a copy of the theme for this funnel without ' + drops.join(', ') + '?')) {
+    var question = drops.length ? 'Copy the theme without ' + drops.join(', ') + '?' : 'Copy this theme for this funnel?';
+    if (!window.confirm(question)) {
       throw new Error('Theme copy cancelled. Your edit is still unsaved.');
     }
     return inlineThemeFromPreset(rec);

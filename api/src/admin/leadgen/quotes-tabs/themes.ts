@@ -1637,7 +1637,8 @@ ${v2 ? `      // At most twelve words: as many names as fit, short ones first; a
       themeCopyDialog.body.setAttribute('title', shown.length < drops.length ? 'Without ' + drops.join(', ') : '');
 ` : `      var names = drops.length === 1 ? drops[0] : drops.slice(0, -1).join(', ') + ' and ' + drops[drops.length - 1];
       themeCopyDialog.body.textContent = 'Create a copy of this theme for this funnel without ' + names + '?';
-`}      themeCopyAnswer = resolve;
+`}      if (!drops.length) themeCopyDialog.body.textContent = 'Copy this theme for this funnel?';
+      themeCopyAnswer = resolve;
       themeCopyDialog.overlay.className = 'lg-board-guard';
       themeCopyDialog.cancel.focus();
     });
@@ -1690,7 +1691,7 @@ ${v2 ? `    var taken = editNo, generation = themeSaves.generation;
     var base = '/api/admin/leadgen/funnels/' + encodeURIComponent(targetFunnel) + '/theme';
     var previousDraft = railDraftTheme;
     setStatus('Applying\\u2026');
-    ${v2 ? `themeTurn(function () { var stored = '', tries = 0, asked = '';
+    ${v2 ? `themeTurn(function () { var stored = '', tries = 0, asked = null;
     if (generation !== themeSaves.generation) return Promise.resolve();
     // Stored by another window since the reading: read again, and only these edits go on top.
     function write() { return saveFetch` : "fetch"}(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json'${v2 ? ", 'X-Look-Version': '1'" : ""} } })
@@ -1706,7 +1707,7 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
           // — no PUT, stored theme untouched (see the shared snippet).
           return presetRecordOrAbort(current.theme_id).then(function (rec) {${v2 ? "\n            checkTheme();" : ""}
             var drops = presetCopyDrops(rec);
-            if (drops.length === 0${v2 ? " || asked === drops.join()" : ""}) { return ${v2 ? "ownOverPreset(rec, getRes.body.own, inlineThemeFromPreset)" : "rec"}; }
+            if (${v2 ? "asked === drops.join()" : "false"}) { return ${v2 ? "ownOverPreset(rec, getRes.body.own, inlineThemeFromPreset)" : "rec"}; }
             ${v2 ? "asked = drops.join();\n            " : ""}ownsThemeCopy = true;
             themeCopyBusy = true;
             return askThemeCopy(drops).then(function (ok) {

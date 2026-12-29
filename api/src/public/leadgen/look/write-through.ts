@@ -335,7 +335,7 @@ export function partKeptBack(before: unknown, content: Obj, rows: readonly MapRo
 
 /** The editor view distinguishes a custom value from a missing preset (the default). A part carries the controls whose
  *  stored look none of their options means; a frame has its own list (`unmatched`), so no save can store it. */
-function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "part" | "frame" = "part", unmatched = new Set<string>()): Obj {
+export function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "part" | "frame" | "theme" = "part", unmatched = new Set<string>()): Obj {
   const matched = new Set<string>();
   const candidates: MapRow[] = [], hidden = owner === "frame" ? rows.filter(row => outOfForce(row, looks)) : [];
   const shown = controls(rows, record).flatMap(({ row, source }) => {

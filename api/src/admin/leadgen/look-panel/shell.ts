@@ -28,6 +28,7 @@ export interface LookTabsOptions {
   onTyping?(active: boolean): void;
   /** Decorations which can move the next control must wait for the rows. */
   onRedraw?(): void;
+  onReady?(set: (key: string, value: unknown) => void): void;
   /** model.ts shadowEdit: what an edit of one shadow value changes beside it. Without it each value is stored alone. */
   shadowEdit?: typeof shadowEdit;
   /** The object kindsSource() writes into the page script. */
@@ -235,7 +236,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         else if (HEX.test(v)) done(v.toUpperCase());
       });
       box.appendChild(roles);
-      box.appendChild(hex);
+      if (!studioPart || hex.value) box.appendChild(hex);
+      if (studioPart) hex.readOnly = true;
       return box;
     }
     if (control.kind === "select" || control.kind === "toggle") {
@@ -603,6 +605,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     });
     hooks.forEach(function (hook) { guarded(function () { hook.afterGroup(body, o.role); }); });
   });
+  o.onReady?.(set);
   // A readback during typing must keep the native input (even "-" has a caret but no value yet).
   return function keepEditing(next: Record<string, unknown>, pending: boolean, read?: unknown): boolean {
     if (!editing && !(pending && down && waiting)) return false;

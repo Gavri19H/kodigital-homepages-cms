@@ -981,7 +981,7 @@ export const ROLE_META: ReadonlyArray<{ key: ThemeRecordRoleKey; label: string; 
   // through the real PUT route found three unconditional painted declarations
   // this row did not name (`.lg-frame-trustrow-icon` and the check glyph of
   // both `--check` frame lists). Full measurement in shared.ts's own comment.
-  { key: "brand_primary", label: "Brand primary", sub: "stepper buttons · progress fill · focus ring · trust-row icons · list check marks", border: false },
+  { key: "brand_primary", label: "Main colour", sub: "stepper buttons · progress fill · focus ring · trust-row icons · list check marks", border: false },
   { key: "accent", label: "Accent", sub: "category label · highlights · recommended (when readable)", border: false },
   { key: "page_bg", label: "Page background", sub: "frame background", border: true },
   // R2 P8-3 FIX ROUND F8 — "input fields" added, in lockstep with
@@ -1481,7 +1481,7 @@ function renderCenterEditor(
   const jumpLinks = [
     { key: "colours", label: "Colours" }, { key: "type", label: "Type" }, { key: "shapes", label: "Shapes" },
   ].map(({ key, label }) =>
-    `<a href="#tm-panel-${key}" role="tab" id="tm-tab-${key}" aria-controls="tm-panel-editor" aria-selected="${key === "colours"}" tabindex="${key === "colours" ? 0 : -1}" data-tm-tab="${key}">${label}</a>`,
+    `<a href="#tm-panel-${key}" id="tm-tab-${key}" aria-controls="tm-panel-editor" data-tm-tab="${key}">${label}</a>`,
   ).join("");
   const tabButtons = tabs.map(({ key, label }) =>
     `<button type="button" role="tab" id="tm-tab-${key}" aria-controls="tm-panel-${key}" aria-selected="false" tabindex="-1" data-tm-tab="${key}">${escapeHtml(label)}</button>`,
@@ -1607,7 +1607,8 @@ function renderCenterEditor(
   //   so the ?embed=1 standalone shell (no admin nav) degrades on the same
   //   rule — it simply reaches the four-column line sooner.
   return `<div data-pin="8.4-center-pane" style="flex:1 1 680px;overflow-y:auto;padding:24px 28px;min-width:0">
-    <div class="tm-tabs" role="tablist" aria-label="Theme settings">${jumpLinks}${tabButtons}</div>
+    <nav class="tm-jumps" aria-label="Theme shortcuts">${jumpLinks}</nav>
+    <div class="tm-tabs" role="tablist" aria-label="Theme settings">${tabButtons}</div>
     <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
     <div style="flex:1 1 240px;min-width:258px" data-pin="8.4-editor-controls">
     <div id="tm-panel-editor" role="tabpanel" aria-labelledby="tm-tab-colours">
@@ -1879,10 +1880,16 @@ ${THEME_FONT_PREVIEW_CSS}
 .tm-font-note{font-size:11.5px;color:${TM_COLOR.subtitle};margin-top:5px}
 .tm-body-size{display:flex;align-items:center;gap:8px;margin:5px 0 16px}
 .tm-body-size input{width:6em}
+.tm-pair{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;overflow-wrap:anywhere}
+.tm-compare:not([open])+.tm-pair>div+div{display:none}
+.tm-compare[open]+.tm-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tm-pair>div{display:grid;grid-template-rows:auto 1fr;grid-row:span 2;grid-template-rows:subgrid;min-width:0}
+.tm-jumps{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+.tm-jumps a{color:${TM_COLOR.navy};text-decoration:underline;text-underline-offset:3px}
 .tm-tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:18px;border-bottom:1px solid ${TM_COLOR.divider}}
 .tm-tabs [role="tab"]{border:0;border-bottom:2px solid transparent;background:transparent;color:${TM_COLOR.fieldLabel};padding:7px 9px;cursor:pointer;font:inherit;text-decoration:none}
 .tm-tabs [aria-selected="true"]{border-bottom-color:${TM_COLOR.navy};color:${TM_COLOR.navy};font-weight:700}
-.tm-jump-highlight{outline:2px solid ${TM_COLOR.navy};outline-offset:2px;scroll-margin-top:4px}
+.tm-jump-highlight{outline:2px solid ${TM_COLOR.navy};outline-offset:2px;scroll-margin-top:min(180px,30vh)}
 .tm-back:hover{background:${TM_COLOR.backHover};border-color:${TM_COLOR.backHoverBorder}}
 .tm-new-theme:hover{background:${TM_COLOR.navyHover}}
 .tm-font-select-wrap:hover{border-color:${TM_COLOR.backHoverBorder}}
@@ -2836,8 +2843,10 @@ export const THEME_MGR_SCRIPT = `
       var activePanel = document.getElementById(tab.getAttribute('aria-controls'));
       for (var i = 0; i < tabs.length; i++) {
         var active = tabs[i] === tab;
-        tabs[i].setAttribute('aria-selected', String(active));
-        tabs[i].setAttribute('tabindex', active ? '0' : '-1');
+        if (!tabs[i].hasAttribute('href')) {
+          tabs[i].setAttribute('aria-selected', String(active));
+          tabs[i].setAttribute('tabindex', active || (tab.hasAttribute('href') && i === 3) ? '0' : '-1');
+        }
         var panel = document.getElementById(tabs[i].getAttribute('aria-controls'));
         panel.hidden = panel !== activePanel;
       }
@@ -3048,6 +3057,16 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
       const requestBody = canvasRequestBody(seed, selected.id, viewport);
       const preview = await fetchCanvasPreview(env, requestBody);
       canvasHtml = renderCanvasFrame(preview, seed.isFixture, requestBody, inspectorV2);
+      const other = inspectorV2 && themes.find(item => item.id !== selected.id);
+      if (other && preview && tab === "library") {
+        const secondBody = canvasRequestBody(seed, other.id, viewport);
+        const second = await fetchCanvasPreview(env, secondBody);
+        if (second) {
+          canvasHtml = `<details class="tm-compare"><summary role="button" class="btn btn-sm btn-outline">Compare themes</summary></details>
+            <div class="tm-pair"><div>${escapeHtml(selected.name)}${canvasHtml}</div>
+            <div>${escapeHtml(other.name)}${renderCanvasFrame(second, seed.isFixture, secondBody, inspectorV2)}</div></div>`;
+        }
+      }
     }
   }
 

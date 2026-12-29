@@ -1,0 +1,344 @@
+part	selector	role	reason
+page	:is(#lg-funnel-root,.lg-preview)	page	
+frame	.lg-frame-region[data-frame-region="section_slot"]	column	
+frame	.lg-question-card:not(.lg-frame-region .lg-question-card)	column	
+frame	.lg-frame-region.lg-frame-header	header_row	
+frame	.lg-frame-header > .lg-header	header_row	
+frame	.lg-frame-header > .lg-frame-header-extras	header_row	
+frame	.lg-frame-region.lg-frame-progress[data-frame-region="progress"]	progress_row	
+frame	.lg-progress-track	progress_track	
+frame	[data-lg-progress-track]	progress_track	
+frame	.lg-progress-fill	progress_fill	
+frame	[data-lg-progress-fill]	progress_fill	
+frame	.lg-progress-label	progress_label	
+frame	[data-lg-progress-label]	progress_label	
+part-sticky	.lg-stack[data-lg-stick]	pinned_bar	
+part-sticky	.lg-grid-container[data-lg-stick]	pinned_bar	
+part-sticky	.lg-columns[data-lg-stick]	pinned_bar	
+part-sticky	.lg-card-panel[data-lg-stick]	pinned_bar	
+part-button	.lg-continue[data-lg-stick]	pinned_bar	
+frame	.lg-frame-progress.lg-frame-progress--sticky	pinned_bar	
+page	.lg-dyn-popup-host > [data-lg-section]	popup	
+page	.lg-dyn-popup-host > .lg-dyn-popup-backdrop	popup	
+page	[data-l2-toast=bottom]:not(:has(> .lg-dyn-popup--sheet[data-lg-dyn-popup-open]) > *)	popup	
+page	[data-l2-toast=top]	popup	
+page	[data-l2-toast=inline]	popup	
+frame	.lg-frame-region.lg-frame-footer	footer_row	
+frame	.lg-frame-background	frame_background	
+frame	.lg-frame-back .lg-back	back_button	
+part-headline	h1.lg-headline	headline	
+part-text	h2.lg-text-heading	headline	
+part-subheadline	p.lg-subheadline	sub_line	
+part-text	p.lg-text-body:not(.lg-text-list)	body_text	
+part-iconlist	span.lg-text-li	body_text	
+part-table	table.lg-dyn-table td	body_text	
+part-table	table.lg-dyn-table th[scope="row"]	body_text	
+part-table	table.lg-dyn-table thead th[scope="col"]	body_text	
+part-trust	span.lg-trustbar-text	body_text	
+part-trust	span.lg-badge-text	body_text	
+part-trust	span.lg-secure-badge-text	body_text	
+part-text	p.lg-helper	helper_text	
+part-legal	div.lg-legal	legal_text	
+part-text	div.lg-legal	legal_text	
+part-headline	h1.lg-headline strong.lg-text-hl	highlight	
+part-headline	h1.lg-headline s.lg-text-strike	highlight	
+part-subheadline	p.lg-subheadline strong.lg-text-hl	highlight	
+part-subheadline	p.lg-subheadline s.lg-text-strike	highlight	
+part-text	h2.lg-text-heading strong.lg-text-hl	highlight	
+part-text	h2.lg-text-heading s.lg-text-strike	highlight	
+part-text	h2.lg-text-heading strong:not([class])	highlight	
+part-text	h2.lg-text-heading u	highlight	
+part-text	p.lg-text-body:not(.lg-text-list) strong.lg-text-hl	highlight	
+part-text	p.lg-text-body:not(.lg-text-list) s.lg-text-strike	highlight	
+part-text	p.lg-text-body:not(.lg-text-list) strong:not([class])	highlight	
+part-text	p.lg-text-body:not(.lg-text-list) u	highlight	
+part-iconlist	span.lg-text-li strong.lg-text-hl	highlight	
+part-iconlist	span.lg-text-li s.lg-text-strike	highlight	
+part-iconlist	span.lg-text-li strong:not([class])	highlight	
+part-iconlist	span.lg-text-li u	highlight	
+part-highlight	figure.lg-dyn-highlight > strong	big_number	
+part-timer	div[data-lg-timer-digits]	big_number	
+part-rating	span[data-lg-rating-score]	big_number	
+part-rating	strong[data-lg-rating-badge-score]	big_number	
+part-ring-loader	div.lg-dyn-visual--ring > div[data-lg-dyn-count]	big_number	
+part-address	.lg-label	field_label	
+part-amount	.lg-label	field_label	
+part-car	.lg-label	field_label	
+part-choice	.lg-label	field_label	
+part-contact	.lg-label	field_label	
+part-date	.lg-label	field_label	
+part-dropdown	.lg-label	field_label	
+part-email	.lg-label	field_label	
+part-free-text	.lg-label	field_label	
+part-multi-select	.lg-label	field_label	
+part-name	.lg-label	field_label	
+part-number	.lg-label	field_label	
+part-phone	.lg-label	field_label	
+part-picture-answers	.lg-label	field_label	
+part-question-group	.lg-label	field_label	
+part-slider	.lg-label	field_label	
+part-tick-box	.lg-label	field_label	
+part-yes-no	.lg-label	field_label	
+part-zip	.lg-label	field_label	
+part-address	label.lg-address-field-label	field_label	
+part-number	span.l2-unit-label	field_label	
+part-address	p.lg-error	error_text	
+part-amount	p.lg-error	error_text	
+part-car	p.lg-error	error_text	
+part-choice	p.lg-error	error_text	
+part-contact	p.lg-error	error_text	
+part-date	p.lg-error	error_text	
+part-dropdown	p.lg-error	error_text	
+part-email	p.lg-error	error_text	
+part-free-text	p.lg-error	error_text	
+part-multi-select	p.lg-error	error_text	
+part-name	p.lg-error	error_text	
+part-number	p.lg-error	error_text	
+part-older	p.lg-error	error_text	
+part-phone	p.lg-error	error_text	
+part-picture-answers	p.lg-error	error_text	
+part-question-group	p.lg-error	error_text	
+part-slider	p.lg-error	error_text	
+part-tick-box	p.lg-error	error_text	
+part-yes-no	p.lg-error	error_text	
+part-zip	p.lg-error	error_text	
+part-line-chart	div.lg-dyn-visual--line svg > text	chart_label	
+part-line-chart	div[data-lg-dyn-line-note]	chart_label	
+part-line-chart	div[data-lg-dyn-line-running]	chart_label	
+part-line-chart	div[data-lg-dyn-line-callout]	chart_label	
+part-line-chart	div.lg-dyn-visual--line > div[data-lg-dyn-count]	chart_label	
+part-line-chart	div[data-lg-dyn-message]	chart_label	
+part-bars-chart	div[data-lg-dyn-bars]	chart_label	
+part-bars-chart	div.lg-dyn-visual--bars > div[data-lg-dyn-count]	chart_label	
+part-bars-chart	div[data-lg-dyn-message]	chart_label	
+part-scale	div[data-lg-dyn-scale-ticks] > span	chart_label	
+part-scale	div[data-lg-dyn-scale-zone]	chart_label	
+part-scale	div[data-lg-dyn-scale-pill]	chart_label	
+part-card	div[data-lg-dyn-scale-pill]	chart_label	
+part-scale	div[data-lg-dyn-scale-title]	chart_label	
+part-scale	div[data-lg-dyn-scale-reference-mark]	chart_label	
+part-scale	div[data-lg-dyn-scale-zone-message]	chart_label	
+part-scale	div.lg-dyn-visual--scale > div[data-lg-dyn-count]	chart_label	
+part-scale	div[data-lg-dyn-message]	chart_label	
+part-cycle	div.lg-dyn-visual--cycle > div > span	chart_label	
+part-cycle	div.lg-dyn-visual--cycle > div[data-lg-dyn-count]	chart_label	
+part-cycle	div[data-lg-dyn-message]	chart_label	
+part-ring-loader	span[data-lg-ring-word]	chart_label	
+part-ring-loader	div[data-lg-ring-caption]	chart_label	
+part-ring-loader	div[data-lg-dyn-message]	chart_label	
+part-plan-stages	div.lg-plan-tabs > button[role="tab"]	chart_label	
+part-loading-steps	span[data-lg-step-label]	chart_label	
+part-loading-steps	span[data-lg-step-status]	chart_label	
+part-line-chart	div.lg-dyn-visual--line	chart_label	
+part-bars-chart	div.lg-dyn-visual--bars	chart_label	
+part-scale	div.lg-dyn-visual--scale	chart_label	
+part-cycle	div.lg-dyn-visual--cycle	chart_label	
+part-ring-loader	div.lg-dyn-visual--ring	chart_label	
+part-line-chart	div.lg-dyn-visual--line	chart_drawing	
+part-bars-chart	div.lg-dyn-visual--bars	chart_drawing	
+part-scale	div.lg-dyn-visual--scale	chart_drawing	
+part-cycle	div.lg-dyn-visual--cycle	chart_drawing	
+part-ring-loader	div.lg-dyn-visual--ring	chart_drawing	
+part-choice	.lg-card-grid	answer_list	
+part-choice	.lg-answer-group	answer_list	
+part-picture-answers	.lg-card-grid	answer_list	
+part-multi-select	.lg-card-grid	answer_list	
+part-yes-no	.lg-answer-group	answer_list	
+part-car	.lg-answer-group	answer_list	
+part-car	.lg-card-grid	answer_list	
+part-plan-cards	.l9-plans	answer_list	
+part-checkout	.l9-plans	answer_list	
+part-choice	.lg-card-grid > .lg-card[data-lg-choice]	answer_card	
+part-choice	.lg-answer-group > .lg-btn.lg-btn-answer[data-lg-choice]	answer_card	
+part-picture-answers	.lg-card-grid > .lg-card[data-lg-choice]	answer_card	
+part-multi-select	.lg-card-grid > .lg-card[data-lg-choice]	answer_card	
+part-yes-no	.lg-answer-group > .lg-btn.lg-btn-answer[data-lg-choice]	answer_card	
+part-car	.lg-answer-group > .lg-btn.lg-btn-answer[data-lg-choice]	answer_card	
+part-car	.lg-card-grid > .lg-card[data-lg-choice]	answer_card	
+part-plan-cards	[data-l9-plan]	answer_card	
+part-checkout	[data-l9-plan]	answer_card	
+part-choice	.lg-card-title	answer_text	
+part-choice	.lg-tscard-title	answer_text	
+part-choice	.lg-answer-group:not([data-btn-layout="card"]) > .lg-btn.lg-btn-answer[data-lg-choice]	answer_text	
+part-picture-answers	.lg-card-title	answer_text	
+part-multi-select	.lg-card-title	answer_text	
+part-yes-no	.lg-tscard-title	answer_text	
+part-yes-no	.lg-answer-group:not([data-btn-layout="card"]) > .lg-btn.lg-btn-answer[data-lg-choice]	answer_text	
+part-car	.lg-card-title	answer_text	
+part-car	.lg-tscard-title	answer_text	
+part-car	.lg-answer-group:not([data-btn-layout="card"]) > .lg-btn.lg-btn-answer[data-lg-choice]	answer_text	
+part-choice	.lg-card-icon	answer_picture	
+part-picture-answers	.lg-card-img	answer_picture	
+part-picture-answers	.lg-card-img-placeholder	answer_picture	
+part-picture-answers	.lg-card-icon	answer_picture	
+part-choice	.lg-check-hollow	answer_tick	
+part-yes-no	.lg-check-hollow	answer_tick	
+part-multi-select	.lg-check-hollow	answer_tick	
+part-car	.lg-check-hollow	answer_tick	
+part-choice	.lg-check-badge	answer_tick	
+part-yes-no	.lg-check-badge	answer_tick	
+part-multi-select	.lg-check-badge	answer_tick	
+part-car	.lg-check-badge	answer_tick	
+part-choice	.lg-card-check	answer_tick	
+part-picture-answers	.lg-card-check	answer_tick	
+part-car	.lg-card-check	answer_tick	
+part-choice	[data-component-type][data-l2-look="list_circles"] > button[data-lg-choice]	answer_tick	
+part-picture-answers	[data-component-type][data-l2-look="list_circles"] > button[data-lg-choice]	answer_tick	
+part-multi-select	[data-component-type][data-l2-look="list_circles"] > button[data-lg-choice]	answer_tick	
+part-car	[data-component-type][data-l2-look="list_circles"] > button[data-lg-choice]	answer_tick	
+part-multi-select	[data-component-type][data-l2-look="list_ticks"] > button[data-lg-choice]	answer_tick	
+part-choice	[data-l2-picked="tick_draws"]:not([data-l2-look="list_ticks"]) [data-lg-choice].lg-selected[data-l2-play]:not(:has(> .lg-check-badge)):not(:has(> .lg-card-check))	answer_tick	
+part-picture-answers	[data-l2-picked="tick_draws"]:not([data-l2-look="list_ticks"]) [data-lg-choice].lg-selected[data-l2-play]:not(:has(> .lg-check-badge)):not(:has(> .lg-card-check))	answer_tick	
+part-multi-select	[data-l2-picked="tick_draws"]:not([data-l2-look="list_ticks"]) [data-lg-choice].lg-selected[data-l2-play]:not(:has(> .lg-check-badge)):not(:has(> .lg-card-check))	answer_tick	
+part-car	[data-l2-picked="tick_draws"]:not([data-l2-look="list_ticks"]) [data-lg-choice].lg-selected[data-l2-play]:not(:has(> .lg-check-badge)):not(:has(> .lg-card-check))	answer_tick	
+part-choice	[data-l2-picked="tick_draws"][data-l2-look="list_circles"] [data-lg-choice].lg-selected[data-l2-play]	answer_tick	
+part-picture-answers	[data-l2-picked="tick_draws"][data-l2-look="list_circles"] [data-lg-choice].lg-selected[data-l2-play]	answer_tick	
+part-multi-select	[data-l2-picked="tick_draws"][data-l2-look="list_circles"] [data-lg-choice].lg-selected[data-l2-play]	answer_tick	
+part-car	[data-l2-picked="tick_draws"][data-l2-look="list_circles"] [data-lg-choice].lg-selected[data-l2-play]	answer_tick	
+part-tick-box	[data-l2-tick]	answer_tick	
+part-tick-box	[data-l2-switch] [data-l2-tick]	answer_tick	
+part-tick-box	[data-l2-ticked="tick_draws"] [data-l2-tick]:checked[data-l2-play]	answer_tick	
+part-plan-cards	.l9-dot	answer_tick	
+part-checkout	.l9-dot	answer_tick	
+part-addon-offer	.l9-dot	answer_tick	
+part-plan-cards	.l9-dot	answer_tick	
+part-checkout	.l9-dot	answer_tick	
+part-addon-offer	.l9-dot	answer_tick	
+part-plan-cards	[data-l9-plan]	answer_tick	
+part-checkout	[data-l9-plan]	answer_tick	
+part-addon-offer	[data-l9-plan]	answer_tick	
+part-text	.lg-category	chip	
+part-plan-cards	[data-l9-badge]	chip	
+part-checkout	[data-l9-badge]	chip	
+part-addon-offer	.l9-ribbons > [data-l9-badge]	chip	
+part-button	.lg-btn.lg-continue	button	
+part-addon-offer	.lg-btn[data-l9-add]	button	
+part-get-app	.lg-get-app > .lg-get-app-badge	button	
+part-get-app	.lg-get-app > .lg-btn.lg-get-app-button	button	
+part-button	.lg-btn-label	button_text	
+part-dropdown	.lg-input	input	
+part-number	.lg-input	input	
+part-number	.lg-input:where([data-l2-proxy]:not([data-l2-proxy=ft],[data-l2-proxy=in]))	input	
+part-number	.lg-input:where([data-l2-proxy=ft],[data-l2-proxy=in])	input	
+part-email	.lg-input	input	
+part-date	.lg-input	input	
+part-free-text	.lg-input	input	
+part-phone	.lg-input	input	
+part-phone	.l1-phone-country	input	
+part-name	.lg-input	input	
+part-address	.lg-input	input	
+part-zip	.lg-input	input	
+part-amount	.lg-input	input	
+part-car	.lg-input	input	
+part-contact	.lg-input	input	
+part-slider	.lg-input	input	
+part-choice	.lg-input	input	
+part-picture-answers	.lg-input	input	
+part-number	[data-l2-units] > button	unit_switch	
+part-choice	[data-l2-units] > button	unit_switch	
+part-picture-answers	[data-l2-units] > button	unit_switch	
+part-multi-select	[data-l2-units] > button	unit_switch	
+part-slider	.lg-range-track	slider	
+part-slider	.lg-range-fill	slider_fill	
+part-slider	.lg-range-handle	slider_handle	
+part-card	.lg-card-panel	info_card	
+part-card	h2.lg-text-heading	info_card_text	
+part-card	p.lg-text-body	info_card_text	
+part-card	h1.lg-headline	info_card_text	
+part-card	p.lg-subheadline	info_card_text	
+part-card	div.lg-legal	info_card_text	
+part-group	.lg-stack[data-component-type="Stack"]:not([data-lg-show-as]):not([data-lg-stick]):not(:has(> [data-lg-scratch-cover]))	group_box	
+part-contact	.lg-stack[data-component-type="Stack"]:not([data-lg-show-as]):not([data-lg-stick]):not(:has(> [data-lg-scratch-cover]))	group_box	
+part-question-group	.lg-qgrid[data-component-type="QuestionGrid"]	group_box	
+part-foldout	[data-lg-fold-body]	group_box	
+part-reviews	[data-lg-dyn="Reviews"] > [data-lg-review-card]	review_card	
+part-reviews	.lg-grid-container > [data-lg-review-card]	review_card	
+part-reviews	[data-lg-slide-track] > [data-lg-review-card]	review_card	
+part-reviews	[data-lg-marquee] > [data-lg-review-card]	review_card	
+part-reviews	[data-lg-review-text]	review_text	
+part-picture	.lg-image-block	picture	
+part-picture	.lg-image-block-img	picture	
+part-picture	.lg-image-block-logo img.lg-logo-img	picture	
+part-beforeafter	.lg-image-block	picture	
+part-beforeafter	[data-lg-compare]	picture	
+part-beforeafter	.lg-image-block-img	picture	
+part-story	[data-lg-story-slide] > img:not([data-lg-story-logo])	picture	
+frame	.lg-frame-header img.lg-logo-img	picture	
+part-divider	.lg-spacer.lg-spacer-line	divider	
+part-divider	.lg-spacer.lg-spacer-line > span:not(.lg-divider-row)	divider	
+part-divider	.lg-spacer-line > .lg-divider-row > .lg-divider-stroke	divider	
+part-contact	.lg-el	slot	
+part-headline	.lg-el	slot	
+part-subheadline	.lg-el	slot	
+part-text	.lg-el	slot	
+part-iconlist	.lg-el	slot	
+part-trust	.lg-el	slot	
+part-legal	.lg-el	slot	
+part-highlight	.lg-el	slot	
+part-picture	.lg-el	slot	
+part-beforeafter	.lg-el	slot	
+part-table	.lg-el	slot	
+part-divider	.lg-el	slot	
+part-slides	.lg-el	slot	
+part-foldout	.lg-el	slot	
+part-sticky	.lg-el	slot	
+part-card	.lg-el	slot	
+part-group	.lg-el	slot	
+part-columns	.lg-el	slot	
+part-grid	.lg-el	slot	
+part-loading-steps	.lg-el	slot	
+part-ring-loader	.lg-el	slot	
+part-line-chart	.lg-el	slot	
+part-bars-chart	.lg-el	slot	
+part-cycle	.lg-el	slot	
+part-scale	.lg-el	slot	
+part-rating	.lg-el	slot	
+part-reviews	.lg-el	slot	
+part-timer	.lg-el	slot	
+part-scratch	.lg-el	slot	
+part-plan-stages	.lg-el	slot	
+part-story	.lg-el	slot	
+part-checkout	.lg-el	slot	
+part-plan-cards	.lg-el	slot	
+part-addon-offer	.lg-el	slot	
+part-get-app	.lg-el	slot	
+part-choice	.lg-el	slot	
+part-picture-answers	.lg-el	slot	
+part-multi-select	.lg-el	slot	
+part-yes-no	.lg-el	slot	
+part-tick-box	.lg-el	slot	
+part-dropdown	.lg-el	slot	
+part-number	.lg-el	slot	
+part-slider	.lg-el	slot	
+part-date	.lg-el	slot	
+part-email	.lg-el	slot	
+part-phone	.lg-el	slot	
+part-name	.lg-el	slot	
+part-address	.lg-el	slot	
+part-zip	.lg-el	slot	
+part-free-text	.lg-el	slot	
+part-amount	.lg-el	slot	
+part-question-group	.lg-el	slot	
+part-in-page-progress	.lg-el	slot	
+part-car	.lg-el	slot	
+part-button	.lg-el	slot	
+part-slider	.lg-range	slot	
+part-story	[data-lg-dyn="Story"]	slot	
+frame	.lg-frame-header-counter	header_counter	
+part-rating	[data-lg-rating-star]	rating_mark	
+part-rating	[data-lg-rating-avatar]	rating_avatar	
+part-reviews	[data-lg-review-name]	review_byline	
+part-slides	:is([data-lg-slide-next],[data-lg-slide-dot])	slide_control	
+part-beforeafter	[data-lg-compare-handle]	compare_handle	
+part-beforeafter	[data-lg-compare-label]	compare_label	
+frame	.lg-frame-image-img	frame_image	
+frame	.lg-frame-brand-logos	brand_strip	
+frame	[data-frame-region="logo"]	header_logo	
+frame	.lg-frame-brand-name	header_name	
+frame	.lg-frame-header-right	header_badge	
+part-legal	div.lg-legal a	link	
+part-legal	div.lg-legal .lg-legal-link	link	
+part-legal	div.lg-legal [data-l2-link]	link	
+part-iconlist	.lg-text-list > .lg-text-li > svg	list_icon	
+part-iconlist	.lg-text-list > .lg-text-li > .lg-l2-media	list_icon	
+part-iconlist	.lg-text-list[data-p05-marker] > .lg-text-li	list_icon	

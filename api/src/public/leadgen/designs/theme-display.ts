@@ -6,8 +6,7 @@ import {
   type Problem, type ThemeJson, type ThemeValidation,
 } from "./theme";
 
-// These paths are readable on an inline theme before they are writable. The inspector
-// and the storage routes use the same labels and refusal.
+// Inline controls use the same value checks as saved themes.
 export const INLINE_THEME_LABELS: Readonly<Record<string, string>> = {
   "controls.button_size": "Size",
   "controls.field_height": "Field height",
@@ -20,25 +19,10 @@ export const INLINE_THEME_LABELS: Readonly<Record<string, string>> = {
   "typography.small_labels": "Small labels",
 };
 
-export function inlineThemeRefusal(path: string): string {
-  return `To set ${INLINE_THEME_LABELS[path]}, give this funnel a saved theme first (Themes tab).`;
-}
-
-function inlineProblem(path: string): Problem {
-  return { path: "theme." + path, scope: "theme", severity: "error", message: inlineThemeRefusal(path) };
-}
-
-// Copies and frame edits carry an existing theme forward. Only the nine inline
-// settings are gated here. A saved theme can already have its own overrides.
 export function carriedThemeProblems(raw: unknown): Problem[] {
   if (!isRecord(raw) || "theme_id" in raw) return [];
-  const problems: Problem[] = [];
-  for (const path of Object.keys(INLINE_THEME_LABELS)) {
-    const [group, key] = path.split(".");
-    const fields = raw[group!];
-    if (isRecord(fields) && Object.hasOwn(fields, key!)) problems.push(inlineProblem(path));
-  }
-  return problems;
+  return validateThemeForSave(raw).problems.filter(p =>
+    p.severity === "error" && Object.hasOwn(INLINE_THEME_LABELS, p.path.replace(/^theme\./, "")));
 }
 
 /** What a theme sent for a preview would be refused for by its save. A setting the funnel already stores is sent back by the
@@ -60,7 +44,6 @@ function inlineTheme(raw: unknown, draw: boolean): ThemeValidation {
   if (!isRecord(raw) || "theme_id" in raw) return validateTheme(raw);
   const base = { ...raw };
   const picks: Record<string, Record<string, unknown>> = {};
-  const refused: Problem[] = [];
   if (draw) {
     for (const key of Object.keys(base)) if (!THEME_TOP_KEYS.has(key) && key !== "controls") delete base[key];
   }
@@ -73,8 +56,7 @@ function inlineTheme(raw: unknown, draw: boolean): ThemeValidation {
       if (checked && Object.hasOwn(INLINE_THEME_LABELS, path)) {
         if (checked[key] === undefined || checked[key] !== value) continue;
         delete kept[key];
-        if (draw) (picks[name] ??= {})[key] = value;
-        else refused.push(inlineProblem(path));
+        (picks[name] ??= {})[key] = value;
       } else if (draw && !known(key)) delete kept[key];
     }
     if (Object.keys(kept).length === 0 && (Object.keys(fields).length || (draw && name === "controls"))) delete base[name];
@@ -102,7 +84,6 @@ function inlineTheme(raw: unknown, draw: boolean): ThemeValidation {
     group("field_defaults", key => Object.hasOwn(THEME_FIELD_DEFAULT_FIELDS, key));
   }
   const result = validateTheme(base);
-  if (refused.length) return { theme: null, problems: [...result.problems, ...refused] };
   if (result.theme && Object.keys(picks).length) Object.defineProperty(result.theme, INLINE_PICKS, { value: picks });
   return result;
 }
