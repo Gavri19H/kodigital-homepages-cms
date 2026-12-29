@@ -19,6 +19,7 @@ import { getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs
 import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types";
 import { funnelColourCss } from "../../public/leadgen/designs/colour";
 import type { PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
+import { sheetFontCss } from "../../public/leadgen/dynamic/l7/sheet";
 import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
 import { screenBackgroundCss } from "./studio/screen-background";
 import {
@@ -3371,6 +3372,15 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }));
   }
 
+  // The canvas draws the pop-up's own sheet font from the draft, with the visitor page's rule. The edit canvas names no
+  // display mode: it sends popup_sheet for a pop-up only (ui-section-studio.ts).
+  const drawsDraft = body.studio_preview === true || body.picture_editor === true;
+  const sheet = drawsDraft && (body.display_mode === "popup" || (body.display_mode === undefined && body.picture_editor === true))
+    ? previewObject(body.dyn)?.["popup_sheet"] : undefined;
+  const sheetId = typeof body["section_public_id"] === "string" && body["section_public_id"] !== "" ? body["section_public_id"] : "lgs_preview";
+  const sheetCss = sheet ? sheetFontCss([{ section_public_id: sheetId, display_mode: "popup",
+    dyn: { popup_sheet: sheet } } as unknown as LeadgenPublicConfig["sections"][number]]) : "";
+
   // --- v2.5 13 §13.4 frame_context render (composed early-return) -----------
   // The CURRENT unit — sim/dependency markup included — rides ONE §3.2 section
   // wrapper (byte-exactly the renderVariantSectionsHtml shape, index 0
@@ -3461,7 +3471,15 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
           });
     // R6-INT3: the live page's own dyn-page check (serve.ts renderFunnelShell) over the live config, the theme
     // drawn and the frame's progress packs; a dyn page serves the touch-safe answer hover (W2-D).
-    const liveConfig = frame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig);
+    let liveConfig = frame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig);
+    // A pop-up in the page plan: its saved sheet font must not outlive a draft that went back to Theme.
+    if (drawsDraft && liveConfig.sections.some(section => section.section_public_id === sectionPublicId && section.dyn?.popup_sheet)) {
+      liveConfig = { ...liveConfig, sections: liveConfig.sections.map(section => {
+        if (section.section_public_id !== sectionPublicId) return section;
+        const { popup_sheet: _, ...dyn } = section.dyn ?? {};
+        return { ...section, dyn };
+      }) };
+    }
     // C-37: the funnel's own dyn group never makes a page dynamic by itself (serve.ts renderFunnelShell). dynPage and
     // framePacks: decided above (S2-B2), over the same inputs.
     // P15 A1: use the visitor's dynamic theme sheet, deferring part looks until after the draft packs.
@@ -3478,7 +3496,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       ...(canvasParts && { drawn_parts: canvasParts }),
       ...(drawing && { chart_answers: drawing.chartAnswers }),
       css: (wantsLookVersion(c) ? onDemandFonts(renderDesign, [theme, frame.frameSource, frame.stored, nodes]) : "") + // the theme manager asks
-        css + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel)) +
+        css + sheetCss + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel)) +
         (draftInHeader || (headerDraft && !dynPage) ? "" : previewDynRoleCss(nodes, canvasRoles, inspector, pageEngine,
           undefined, framePageDyn)) +
         // Write header and draft looks once, together, after the draft pack's pin rules.
@@ -3510,7 +3528,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   }
 
   const wrap = (wrapViewport: "desktop" | "mobile", maxWidth: string): string =>
-    `<div data-funnel-design="${design.id}" data-viewport="${wrapViewport}" class="lg-preview lg-preview-${wrapViewport}" style="max-width:${maxWidth};margin:0 auto"><div class="lg-content">${rendered}</div></div>`;
+    `<div data-funnel-design="${design.id}" data-viewport="${wrapViewport}" class="lg-preview lg-preview-${wrapViewport}" style="max-width:${maxWidth};margin:0 auto"><div class="lg-content"${sheetCss && ` data-lg-section-id="${escapeHtml(sheetId)}"`}>${rendered}</div></div>`;
 
   // The scoped chrome CSS is imported lazily so this handler stays free of the
   // styles module unless a preview is requested. The scope attribute value is
@@ -3527,7 +3545,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     ...(drawing && { chart_answers: drawing.chartAnswers }),
     ...(drawing && body.studio_play === true && hasCheckout &&
       { studio_offers: drawing.offers, studio_version: drawing.version }),
-    css: funnelChromeCss(unitDesign, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) +
+    css: funnelChromeCss(unitDesign, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + sheetCss +
       (inspector && rendered.includes('data-l2-wait="valid_answers"')
         ? DYN_DIMMED_BUTTON_CSS.replaceAll("#lg-funnel-root", "[data-funnel-design].lg-preview") : "") +
       answerMediaPreviewCss(renderNodes, !inspector && !dynPage, unitDesign, sectionCtx.preview.theme,

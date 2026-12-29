@@ -4881,6 +4881,11 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
           if (funnel) previewBody.studio_funnel = funnel.value;
           if (version) previewBody.studio_variant = version.value;
         }
+        // Only a pop-up draws its sheet's own font; a screen may still hold one from before.
+        var sheet = draft && draft.display_mode === 'popup' && draft.dyn && draft.dyn.popup_sheet;
+        if (previewBody.dyn || (sheet && sheet.font)) {
+          previewBody.dyn = Object.assign({}, previewBody.dyn, { popup_sheet: sheet || undefined });
+        }
         previewBody.picture_editor = true; previewBody.picture_quote = ${pictureQuote};
         previewBody.section_public_id = state.public_id;
         if (typeof canvasFrameContext === 'function') {

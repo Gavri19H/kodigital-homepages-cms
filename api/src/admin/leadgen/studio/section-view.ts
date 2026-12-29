@@ -61,6 +61,8 @@ export const timingBar = `<div class="studio-timing-bar" data-timing-bar hidden>
 
 const sectionPanel = "[data-builder-studio] [data-insp-entry=section-settings]";
 const screenPanel = "[data-builder-studio] [data-insp-entry=screen-settings]";
+// The three times of a sheet: the same small boxes here as in Section.
+const sheetTimes = `${screenPanel} :is([data-insp-control$="/backdrop-fade"],[data-insp-control*="/look/sheet-slides-"])`;
 const studioPartRoot = "[data-builder-studio] [data-insp-root]";
 const studioPanel = `${studioPartRoot} :is([data-insp-entry^=part-],[data-insp-entry=section-settings])`;
 const studioShowWhenTab = `${studioPartRoot} [data-insp-entry^=part-] [data-insp-tab="Show when"]`;
@@ -312,7 +314,7 @@ ${studioPanel} :is([data-look-control=switch],[data-look-control=object]){displa
 ${studioPanel} [data-look-control=colour]>[data-look-spot]{display:block;flex:0 0 16px;width:16px;height:16px;box-sizing:border-box;border:1px solid #E1E6EE;border-radius:5px;background:white}
 ${studioPanel} [data-look-input] [data-look-control=colour]>select:not([multiple]),${studioPanel} [data-studio-colour]>select:not([multiple]){flex:0 0 16px;color:transparent!important;width:16px;padding:0}
 ${studioPanel} [data-look-input] [data-look-control=colour]>input[type=text],${studioPanel} [data-studio-colour] input[data-insp-hex]{min-width:0;width:0;border:0;padding:0;flex:1 1 0;font:inherit}
-${studioPanel} [data-look-input] [data-look-control=number]>input[type=number],${studioPanel} input[type=number]{width:55px;min-width:0!important;font:700 11.5px/1.45 var(--insp-font);border-radius:5px}
+${studioPanel} [data-look-input] [data-look-control=number]>input[type=number],${studioPanel} input[type=number],${sheetTimes} input[type=number]{width:55px;min-width:0!important;font:700 11.5px/1.45 var(--insp-font);border-radius:5px}
 ${studioPanel} input[type=number]+span:not([hidden]),${studioPanel} [data-look-control=number]>span{font:400 10.5px/1.45 var(--insp-font);color:#8A93A3}
 ${studioShowWhenTab} [data-insp-control]:has([data-reqcond-wrap]:not([hidden]))>.form-label{display:none!important}
 ${studioShowWhenTab} fieldset[data-reqcond-wrap]>legend.form-label{display:block!important}
@@ -607,7 +609,7 @@ ${studioPartRoot} [data-insp-entry=part-contact] .studio-rules-always-row{backgr
 [data-builder-studio] .studio-cell-inspector:has([data-insp-entry]:not([hidden])){padding-block:10px}
 ${studioPanel} [data-insp-lock]:not([hidden]){display:block;margin-top:4px!important}
 ${studioPartRoot} [data-insp-entry=part-checkout] [data-insp-lock]>span+button{margin-left:6px!important}
-${studioPanel} [data-insp-tab] input[type=number]{width:55px!important;min-width:0!important;min-height:0!important;max-width:100%;padding:2px 4px!important;border-radius:5px!important;font-weight:700!important}
+${studioPanel} [data-insp-tab] input[type=number],${sheetTimes} input[type=number]{width:55px!important;min-width:0!important;min-height:0!important;max-width:100%;padding:2px 4px!important;border-radius:5px!important;font-weight:700!important}
 ${studioPanel} :is([data-l1-box-chips],[data-l1-box-chips] *,[data-l1-chip]){font-size:11.5px!important}
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour],[data-insp-own]){align-items:center}
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour],[data-insp-own])>*{margin-block:0!important}
