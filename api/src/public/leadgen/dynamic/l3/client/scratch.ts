@@ -1,3 +1,4 @@
+import { hand } from "../scratch-hand";
 import { ownColourHex, ownColourInk } from "../../../designs/colour";
 import { isDarkPage } from "../../../designs/theme";
 import type { LgComponentConfig } from "../../../runtime/state";
@@ -61,7 +62,7 @@ const css = "@keyframes lg-scratch-hint{0%,100%{transform:translateX(-70%) rotat
   + "@keyframes lg-scratch-bit{to{transform:translate(var(--x),var(--y)) rotate(540deg);opacity:0}}"
   + "[data-lg-confetti]>i{position:absolute;width:8px;height:12px;border-radius:2px;animation:lg-scratch-bit 1.2s cubic-bezier(.2,.7,.4,1) forwards}"
   + "@media " + reduced + "{[data-lg-scratch-hint]{animation:none}}";
-const hand = '<svg viewBox="0 0 24 24" width="100%" height="100%" fill="currentColor"><path d="M9 2.5a1.5 1.5 0 0 1 3 0V10l.5-.1V8.5a1.5 1.5 0 0 1 3 0v1.6a1.5 1.5 0 0 1 3 .4v1.1a1.5 1.5 0 0 1 3 .4V16c0 3.9-2.6 6.5-6.5 6.5h-1.3c-2 0-3.5-.9-4.6-2.4L4.6 15a1.6 1.6 0 0 1 2.5-2L9 15z"/></svg>';
+
 const confettiRoles = ["brand_primary", "accent", "success", "brand_secondary"];
 let styled = false;
 // L6a-23: CSS for "Tap to flip / Tap to open" and "Gift appears", added only

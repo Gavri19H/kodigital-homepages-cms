@@ -229,7 +229,11 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       // A stored write with a lost response is confirmed by a read alone.
       const beforeConfirm=replies.asked.length;
       await r.saveButton.click();
-      await line(p,"Saved.").waitFor({state:"visible"});
+      const confirm=p.getByRole("button",{name:"Save for all",exact:true}).filter({visible:true});
+      const saved=line(p,"Saved.");
+      await saved.or(confirm).first().waitFor({state:"visible"});
+      if(await confirm.count()) await confirm.click();
+      await saved.waitFor({state:"visible"});
       check(replies.asked.length===beforeConfirm,"no duplicate save after confirmation",replies.asked.slice(beforeConfirm));
       await state("saved","#lg-section-save");
       await r.press("Yes");
@@ -237,7 +241,6 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       replies.way="late";
       const count=replies.asked.length;
       await r.saveButton.click();
-      const confirm=p.getByRole("button",{name:"Save for all",exact:true}).filter({visible:true});
       for(let i=0;i<100 && replies.asked.length===count;i++){
         if(await confirm.count()) await confirm.click();
         await p.waitForTimeout(50);

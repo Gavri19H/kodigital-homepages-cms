@@ -13,6 +13,7 @@ import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 // changes its intrinsic height at rest. The script-free canvas needs that CSS.
 const canvasContentCss = listOpenCss() + "body{margin:0;overflow-wrap:anywhere}[data-lg-dyn-scale-ticks]>span{white-space:nowrap}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}" +
   // The name on a Card, Group or Columns lies over the page and takes no room (ui-section-studio.ts, decorateContainerChips).
+  '.lg-stack[data-lg-show-as="slides"]:not([hidden]){display:block;row-gap:0}' +
   '[data-lg-dyn="Reviews"]:has(>[data-lg-review-slides]){display:grid;grid-template-columns:minmax(0,1fr)}' +
   '[data-lg-dyn="Reviews"]:has(>[data-lg-review-slides])>[data-lg-review-card]{grid-area:1/1;min-width:0}' +
   '[data-lg-dyn="Reviews"]>[data-lg-review-slides]~[data-lg-review-card]{visibility:hidden}' +
@@ -107,7 +108,7 @@ export const module = {
   css: `.studio-preview-controls,.studio-preview-device{display:flex;align-items:center;flex-wrap:wrap;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;min-width:0;max-width:100%;box-sizing:border-box}
     .studio-preview-controls:has([data-preview-retry][hidden]){position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
     [data-awaiting-frame] #lg-studio-canvas-frame{visibility:hidden!important;opacity:0!important}
-    [data-builder-studio] [data-studio-canvas-preview-error]{color:#C0392B;font-size:11.5px;font-weight:600;margin-top:-12px;flex:none}
+    [data-builder-studio] [data-studio-canvas-preview-error]{color:#C0392B;font-size:11.5px;font-weight:600;margin-top:-20px;flex:none}
     @media(max-width:640px){
       [data-builder-studio] [data-studio-canvas-preview-error]{position:fixed;bottom:0;left:0;right:0;z-index:30;background:white;padding:6px;justify-content:center}
       [data-builder-studio]:has([data-studio-canvas-preview-error]) .studio-cell-inspector{padding-bottom:56px}

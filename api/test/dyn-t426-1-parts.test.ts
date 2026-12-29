@@ -172,8 +172,14 @@ describe("piece 6",()=>{
   const email=compare({part:"email",edit:(p,x)=>{
     p.dyn??={};p.dyn.field_appearance={border_width:3,border_colour:"accent",border_opacity:3,label_size:22};
     p.label_for_input=true;
+  },after:async(p,inside)=>{
+    // A required blank field can show the validation border on blur.
+    const input=(inside?p.frameLocator(phone):p).locator("input[type=email]").first();
+    await input.fill("reader@example.com");
+    await input.blur();
+    await frames(p);
   },read:`
-    const input=first(field);input?.blur();const label=first("label")||part.closest(".lg-el")?.querySelector("label");
+    const input=first(field);const label=first("label")||part.closest(".lg-el")?.querySelector("label");
     return {label:label&&css(label).fontSize,border:input&&css(input).borderTopColor,width:input&&css(input).borderTopWidth}`},width);
   match(18,width,"Email label 22 and translucent border",email,["label","border","width"],s=>s.label==="22px"&&s.width==="3px"&&/rgba| \/ /.test(s.border));
   const heading=compare({part:"text",edit:(p,x)=>{p.role="heading";x.look={body_text:{"text.size":33}};},read:`
@@ -312,7 +318,7 @@ describe("piece 9",()=>{
     await change(w,one,p=>{for(const slide of p.slides)slide.picture="allparts/right.webp";p.logo_photo_slides="shown";});
     const p=await openEditor(w.s,one,width),v=await openVisitor(w,width);
     await visit(v,one,width);await canvas(p,one,modeOf(width));
-    const logo='const e=first("[data-lg-story-logo]");return {size:box(e),source:(e?.querySelector("img")||e)?.getAttribute("src")}';
+    const logo='const e=first("[data-lg-story-logo]");return {size:box(e),source:(e?.querySelector("img")||e)?.getAttribute("src")?.replace(/^[/]cdn-cgi[/]image[/][^/]+(?=[/]media[/])/,"")}';
     const a=await inspect(p,one,true,logo),b=await inspect(v,one,false,logo);
     if(!b.size.length||!b.source?.includes("right.webp")||N(a)!==N(b))throw Error("canvas "+N(a)+" expected visible visitor logo "+N(b));
   }));
@@ -326,8 +332,8 @@ describe("piece 9",()=>{
       if(root.lastWords!==root.textContent){root.lastWords=root.textContent;root.lastChange=performance.now()}
       return performance.now()-root.lastChange>350
     })()`,undefined,{timeout:4000});
-  },edit:p=>{p.dyn.chart.ring_caption="Your progress";},read:'return {caption:words(first("[data-lg-ring-caption]")),value:words(part)}'},width);
-  match(21,width,"Ring words and value",ring,["caption","value"],s=>s.caption==="Your progress");
+  },edit:p=>{p.dyn.chart.ring_repeat="once";p.dyn.chart.ring_caption="Your progress";},read:'return {caption:words(first("[data-lg-ring-caption]")),value:words(part)}'},width);
+  match(21,width,"Ring words and value",ring,["caption","value"],s=>s.caption==="Your progress"&&s.value.includes("100"));
   const reviews=compare({part:"reviews",edit:p=>{p.layout="carousel";p.dyn.show_as={mode:"slides",scroll_s:20};},read:`
     const reel=first("[data-lg-marquee]");return {reviews:reel?[...new Set(all("figure",reel).map(words))]:[]}`},width);
   match(21,width,"Reviews marquee",reviews,["reviews"],s=>s.reviews.length===2);

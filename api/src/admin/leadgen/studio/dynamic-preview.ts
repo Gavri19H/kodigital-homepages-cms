@@ -241,6 +241,7 @@ export function maskStudioInputs(html: string): string {
   return html.replace(/<input [^>]*data-l2-secret-pending=""[^>]*>/g, tag => {
     if (!tag.includes('type="text"')) return tag;
     return tag.replace('type="text"', 'type="password" autocomplete="off" readonly')
+      .replace(/ data-lg-input(?:="")?(?=[ >])/, "")
       .replace(' data-l2-secret-pending=""', "").replace("visibility:hidden", "");
   });
 }

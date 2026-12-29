@@ -20,7 +20,7 @@ export const bindChartCanvas = `(function () {
       if (!parts || !/"(slider_look|input_look|group_look|scratch|show_as|divider_look|logo_photo_slides)"/.test(JSON.stringify(parts))) return null;
       return region.querySelector(stillHost);
     }
-    var chartPacks = new Set(['l1-text','l1-slider','l1-inputs','l3','reviews','l3-containers','l3-fold','l3-scratch','story','l1', 'l1-calc', 'l6-text', 'l6-bars', 'l6-charts', 'l6-cycle', 'l6', 'l6-rating', 'r6-p10', 'inpage-progress']);
+    var chartPacks = new Set(['l1-text','l1-slider','l1-inputs','l3','reviews','l3-containers','l3-fold','r6-p07','l3-scratch','story','l1', 'l1-calc', 'l6-text', 'l6-bars', 'l6-charts', 'l6-cycle', 'l6', 'l6-rating', 'r6-p10', 'inpage-progress']);
     function answers() {
       if (preview) return frame.chartAnswers || {};
       var input = document.getElementById('lg-dependency-answers');
