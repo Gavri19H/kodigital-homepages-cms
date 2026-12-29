@@ -3,7 +3,7 @@ import { editor, visitor } from "./helpers/t41-stage";
 import { world, phone, type World, type Obj } from "./helpers/dyn-t226-page";
 import { Row, setup } from "./helpers/dyn-t309-table";
 import { answers, line, pressAndHear, settle } from "./helpers/dyn-t247-pieces";
-import { area, show, unfoldAll } from "./helpers/dyn-t239";
+import { area, nodeFor, show, unfoldAll } from "./helpers/dyn-t239";
 import { undo } from "./helpers/dyn-t304-rows";
 import { report, title, widths } from "./helpers/dyn-t321-cases";
 import { positions } from "./helpers/dyn-t321-panel";
@@ -84,7 +84,10 @@ async function stress(r:Row,id:number) {
     report("Save in window A",/another window|changed elsewhere|conflict|newer version/i.test(words)?[]:["expected conflict warning, saw "+words]);
     return still();
   } else if(id===19) {
-    await Promise.all([p.waitForResponse(x=>r.mine(x.request().method(),new URL(x.url()).pathname)),r.saveButton.dblclick()]);
+    await Promise.all([p.waitForResponse(x=>r.mine(x.request().method(),new URL(x.url()).pathname)),r.saveButton.evaluate((button:any)=>{
+      if(button.disabled) throw Error("Save disabled before double press");
+      button.click(); button.click();
+    })]);
     await line(p,"Saved.").waitFor();await settle(p);
     verify("Pressed Save twice",replies.asked.length,1);
   } else if(id===20) {
@@ -110,7 +113,9 @@ async function painted(r:Row,where:"canvas"|"visitor",axis:"x"|"y") {
     const node=root.locator('[data-question-id="'+r.f.q+'"],[data-lg-dyn-id="'+r.f.q+'"]').filter({visible:true}).first();
     return await node.evaluate((e:any,axis)=>{
       const w=e.ownerDocument.defaultView;
-      return [e,...e.querySelectorAll("*")].flatMap(n=>{
+      // Part placement can be on the outer look wrapper.
+      const scope=e.closest("[data-lg-look]") ?? e;
+      return [scope,...scope.querySelectorAll("*")].flatMap(n=>{
         const s=w.getComputedStyle(n);
         const t=s.translate.split(" ");
         return [parseFloat(t[axis==="x"?0:1]||"0")||0,s.transform==="none"?0:new w.DOMMatrix(s.transform)[axis==="x"?"m41":"m42"]];
@@ -132,7 +137,7 @@ async function position(r:Row,k:string,val:string|boolean|number) {
   const set=async()=>{
     if(typeof val==="number") {await box.fill(String(val));await box.press("Tab")}
     else if(await list.count()) await list.selectOption({value:String(val)});
-    else await row.getByText(new RegExp("^"+(val===true?"Yes":val===false?"No":val)+"$","i")).click();
+    else await row.getByText(new RegExp("^"+(val===true?"Yes":val===false?"No":val)+"$","i")).filter({visible:true}).click();
     await settle(p);
   };
   await set();
@@ -190,16 +195,20 @@ let piece=18;
 for (const width of widths) for(const batch of ["choices","horizontal","vertical","failure","repeat"]) {
   describe("piece "+(++piece),()=>{
     let w:World;
+    // setup reads the current section. Keep the original seed across adjacent edits.
+    const fixtures=new Map<string,Awaited<ReturnType<typeof setup>>>();
     beforeAll(async()=>{w=await world(batch==="choices"?["part-text","part-card","part-choice"]:["part-text"])},120000);
     afterAll(async()=>{await w?.close()},30000);
     const test=(id:number,part:string,action:string,run:(r:Row)=>Promise<void>)=>{
       it(title(id,action,width),async()=>{
-        const f=await setup(w,part);
+        const f=fixtures.get(part) ?? await setup(w,part);
+        fixtures.set(part,f);
         const p=await editor(w.s,width);
         const r=new Row(w,part,{task:"T321",name:action,parts:[part],slug:"",keepToastPosition:true,async run(){},
           prepare(_,body){
             const c=me(body);delete c.look;
-            if(part==="text") {delete c.props.dyn.text_look;delete c.props.dyn.highlight}
+            if(part==="text") {delete c.props.dyn?.text_look;delete c.props.dyn?.highlight}
+            if(action==="Show when payment condition") body.content_json.components.splice(2,0,nodeFor("part-checkout"));
             if(part==="card") {delete c.props.width;delete c.props.dyn.card_detail.width_px}
             if(part==="choice") c.props.dyn.after_answer={then:"message_stay",messages:{[c.choices[0].value]:{text:"Nice"}}};
           }},f,p);

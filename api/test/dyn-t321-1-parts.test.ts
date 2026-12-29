@@ -97,11 +97,13 @@ for (const width of widths) describe("piece "+(++piece),()=>{
     try {
       await selectPart(p,"part-timer",timer.question_id);
       await show(p,"Content"); await unfoldAll(p);
-      const box=area(p).locator('select[aria-label=Timer]').filter({visible:true}).first();
+      const box=area(p).locator('[data-insp-control$="/timer-from-funnel-values"] select[data-insp-input]');
+      // A stored timer ID adds a second (unavailable) option. Short lists become a bar.
+      await area(p).getByText("Add one in Logic › Variables.",{exact:true}).waitFor();
       await box.locator("option").filter({hasText:/Pick a timer|No timers|Could not load/}).first().waitFor({state:"attached"});
       const choices=await box.locator("option").allTextContents();
       const note=area(p).getByText("Add one in Logic › Variables.",{exact:true}).filter({visible:true});
-      report("Picked Timer",choices.includes("Pick a timer") && await note.count()===1?[]:
+      report("Picked Timer",choices.includes("Pick a timer") && (await box.isVisible() || await area(p).getByText("Pick a timer",{exact:true}).filter({visible:true}).count()>0) && await note.count()===1?[]:
         ["expected Pick a timer and separate Add one in Logic › Variables. saw "+choices+" "+await area(p).innerText()]);
     } finally { await p.context().close(); }
   },60000);
@@ -109,10 +111,10 @@ for (const width of widths) describe("piece "+(++piece),()=>{
   for (const id of [14,15]) it(title(id,"Choice More and Answer message",width),async()=>{
     const c=nodeFor("part-choice");
     if(id===15) c.props.dyn.after_answer={then:"message_move",delay_ms:1700};
-    for (const x of c.choices) delete x.analytics_id;
+    c.choices.forEach((x:{analytics_id?:string},i:number)=>{x.analytics_id ||= "answer_"+(i+1)});
     const sec=await room.s.section("Older answers",[c,next()],{activity:"Sample",vertical:"Sample"});
     const p=await openAt(room.s,editSection(sec,room.ids.quote),width,ready,async page=>{
-      // The section creator can fill missing IDs. Serve an older record, as read before that default.
+      // Creation requires IDs. Serve an older record, as read before that default.
       if(id===14) await page.route("**/sections/"+sec+"*",async route=>{
         if(route.request().method()!=="GET" || !route.request().url().includes("/api/")) return route.fallback();
         const response=await route.fetch();

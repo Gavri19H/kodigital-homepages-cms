@@ -117,6 +117,9 @@ ${goneScript}${choiceBarScript}    function tidy() { form.querySelectorAll('${of
   }`;
 
 export const inspectorLayoutStyles = `
+[data-builder-studio] [data-field-name]:not(:has(+ :is(input,select,textarea))),
+[data-builder-studio] [data-field-name]:has(+ :is([hidden],[style*="display: none"])):not(:has(+ select + [data-choice-bar])) { display:none!important; }
+
 [data-insp-root] .studio-map-part { display: flex; gap: 4px; margin: 8px 0 4px; white-space: nowrap; text-transform: none; letter-spacing: normal; font-size: 11.5px; font-weight: 600; color: var(--a-ink); }
 [data-insp-root] .studio-map-part > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--a-muted); }
 [data-insp-root] :is([data-insp-empty]:not(:has(input, select, textarea, button, dialog, [role="dialog"])), [data-insp-off]) { display: none !important; }
@@ -224,6 +227,25 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       if (select.selectedIndex !== picked) select.selectedIndex = picked;
     }
     var listNames = {
+      'Add a part inside': 'Add inner part',
+      'End of this year': 'Year end',
+      'kg shown in lbs': 'kg to lbs', 'lbs shown in kg': 'lbs to kg',
+      'cm shown in inches': 'cm to inches', 'cm shown in ft + in': 'cm to ft/in',
+      "In the visitor's unit": "Visitor’s unit", 'A, B and C': 'A, B & C',
+      'Add picture for an answer': 'Add answer picture',
+      '+ Add logo (Upload · Library)': '+ Add logo',
+      'Paste question / answer pairs': 'Paste Q&A pairs',
+      'Same as bar colour': 'Match bar colour',
+      'Device (mobile or desktop)': 'Device type',
+      'Seconds on this screen': 'Seconds here', 'Seconds in the funnel': 'Funnel seconds',
+      'Label set by an answer': 'Answer label',
+      'Position in ranked list': 'Rank', 'Items shown in ranked list': 'Ranked items shown',
+      'Plan length in days': 'Plan days',
+      'First letter of a value': 'Value’s first letter',
+      '+ Open a pop-up when it ends': '+ Pop-up at end',
+      '+ Value for another offer': '+ Another offer value',
+      'From a button, linked words or a revealed scratch card': 'Button, link, scratch',
+
       'Send a fixed value': 'Fixed value', 'Send a calculated date': 'Calculated date', 'Send mixed types of values': 'Mixed values',
       'No funnel uses this pop-up yet': 'No linked funnel',
       'Show a message, then move on': 'Message, then on',
@@ -422,6 +444,13 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       'part-checkout/animation/when-the-total-changes': { 'Count to the new price':'Count' }
     };
     function shortChoice(item, word) {
+      if (item.tagName === 'OPTION') {
+        // The destination belongs to the operator. Only shorten the action around it.
+        if (item.closest('[data-insp-entry=part-exit-offer]') && word.startsWith('Apply price, go to: '))
+          return word.replace('Apply price, go to: ', 'Apply price → ');
+        if (item.closest('[data-insp-entry=part-create-account]') && word.startsWith('Go to: '))
+          return word.endsWith(' (next screen)') && !item.value ? 'Next: ' + word.slice('Go to: '.length, -' (next screen)'.length) : word;
+      }
       if (item.closest('[data-m06-answer],[data-entry-list],[data-studio-user-name]')) return word;
       if (item.closest('[data-look-key="size.width"],[data-look-key="size.max_width"],[data-insp-control="part-card/style/width"],[data-look-preset="part-card/style/width"]')) {
         if (word === 'L') return 'Large';
@@ -797,6 +826,44 @@ ${choiceBarScript}    function shape(group) {
       });
     }
     var fieldNameIndex = 0;
+    // Some widgets supply only accessible names for the fields of a compound row.
+    // Keep the widget's own nodes, order, ids and edit handlers intact.
+    function labelFields(entry) {
+      var names = {
+        'Exact card height':'Card height', 'Minimum answer height':'Minimum answer height',
+        'Country code':'Country code', 'Typing pattern':'Typing pattern',
+        'First name answer key':'First name key', 'Last name answer key':'Last name key',
+        'How to highlight the selected words':'Highlight style',
+        'Use a value':'Saved value', 'Required when field':'Field',
+        'Required-when operator':'Comparison', 'Required-when value':'Value',
+        'Required-when choice value':'Choice', 'Required-when boolean value':'Value',
+        'Picture link':'Picture link', 'Emoji':'Emoji', 'Title':'Title'
+      };
+      entry.querySelectorAll('input[aria-label],select[aria-label],textarea[aria-label]').forEach(function (field) {
+        var text = field.getAttribute('aria-label');
+        var name = Object.hasOwn(names, text) ? names[text] :
+          field.closest('div[data-insp-list]') && /^(Text|Picture|Title|Tab|Stays|Icon) [0-9]+$/.test(text) ? text : '';
+        if (!name || field.closest('label') || field.closest('[data-studio-colour],[data-look-control=colour]')) return;
+        var label = field.studioFieldName;
+        if (label && label.isConnected) {
+          if (label.textContent !== name) label.textContent = name;
+          return;
+        }
+        if (field.labels?.length || field.hasAttribute('aria-labelledby')) return;
+        var row = field.closest('[data-insp-control]');
+        var caption = row && row.querySelector(':scope > .form-label');
+        if (caption && caption.textContent.trim() === text) return;
+        label = document.createElement('label');
+        label.setAttribute('data-insp-label', '');
+        label.setAttribute('data-field-name', '');
+        label.className = 'form-label';
+        if (!field.id) field.id = 'studio-field-' + (++fieldNameIndex);
+        label.htmlFor = field.id;
+        label.textContent = name;
+        field.before(label);
+        field.studioFieldName = label;
+      });
+    }
     function studioWords(entry) {
       var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
       var state = studio && studio.state && studio.state();
@@ -844,6 +911,16 @@ ${choiceBarScript}    function shape(group) {
         });
       });
       entry.querySelectorAll('option,.m07-head>span,[data-part-caption],.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
+        // Offer and destination pickers mix generated actions with editable names.
+        if (el.tagName === 'OPTION' && el.closest('[data-insp-entry=part-checkout],[data-insp-entry=part-addon-offer],[data-insp-entry=part-exit-offer],[data-insp-entry=part-create-account]')) {
+          var original = el.text.trim();
+          var action = original;
+          if (original === 'Choose an offer or auction' && !el.value ||
+              original === 'Same offer the visitor just paid with' && el.value === 'follow_payment' ||
+              original === 'Apply price, next pop-up') action = listNames[original];
+          else if (/^(Apply price, go to: |Go to: )/.test(original)) action = shortChoice(el, original);
+          if (action !== original && el.label !== action) el.label = action;
+        }
         if (el.closest(entryLists + ',select[data-insp-list],[data-m06-answer],[data-plan-key] button[aria-pressed],[data-addon-switches],[data-m07-answer],[data-studio-user-name]')) return;
         if (el.closest('[data-studio-activity],[data-studio-vertical],[data-studio-colour],[data-look-control=colour],[data-choice-bar],[data-insp-row-elsewhere]')) return;
         Array.from(el.childNodes).forEach(function (node) {
@@ -856,6 +933,8 @@ ${choiceBarScript}    function shape(group) {
           if (text === 'Source' && el.closest('[data-insp-control$="/answers-come-from"]') && !el.children.length) el.toggleAttribute('data-studio-explanation',true);
           if (/^(em|rem|x|number|custom)$/.test(text) && !el.closest('[data-look-control]')) return;
           var short = Object.hasOwn(wordsFor,text) ? wordsFor[text] : text;
+          if (el.tagName === 'BUTTON' && /^Provider values: [0-9]+[/][0-9]+ Offers$/.test(text))
+            short = text.replace('Provider values: ', 'Mapped: ');
           if (text === 'disabled' && el.querySelector('[data-choice-disabled]')) short = 'Disabled';
           if (entry.dataset.inspEntry === 'part-trust' && (text === 'Box colour' || el.closest('[data-look-key="box.fill.colour"]') && text === 'Fill colour')) short = 'Background colour';
           if (el.matches('.form-label') && text === 'Overlay colour' && el.closest('[data-insp-control="part-beforeafter/style/overlay-colour"]')) short = 'Label colour';
@@ -978,6 +1057,7 @@ ${choiceBarScript}    function shape(group) {
         row.after(picker.parentElement);
       }
       studioWords(entry);
+      labelFields(entry);
       compactRows(entry);
       entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
         var heading = group.firstElementChild.textContent.trim().replace(/ [(][0-9]+[)]$/, '');

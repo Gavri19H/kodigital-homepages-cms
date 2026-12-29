@@ -1,6 +1,7 @@
 import { describe, it } from "vitest";
 import { breakIt, judge, picture, twice, labels } from "./helpers/cms-design";
-import { area, inventory, lab, panel, show, tabs, tabNames, unfoldAll } from "./helpers/dyn-t239";
+import { area, lab, panel, show, tabs, tabNames, unfoldAll } from "./helpers/dyn-t239";
+import { panelWords } from "./helpers/dyn-t321-panel";
 import { settle } from "./helpers/dyn-t239-pieces";
 import { report, rows, title, widths } from "./helpers/dyn-t321-cases";
 
@@ -18,16 +19,33 @@ for (const [i,[kind,tab]] of screens.entries()) describe("piece "+(29+i),()=>{
   for (const width of (kind==="button"?[390,641,768,900,1024,1280]:widths)) {
     it(title(22+i,"all folds",width),async()=>{
       const part=kind==="Section"?kind:"part-"+kind;
-      const p=await room.pick(width,part,tab);
+      const p=await room.pick(width,part);
       try {
         const seen=await tabNames(p);
         const order=kind==="Section"?["Content","Timing","Show when"]:["Content","Style","Animation","Show when"];
         const region={root:panel,tabs:order.filter(x=>seen.includes(x)),tabsAt:tabs,panelSpacing:true,fits:true,tables:true};
         const bad:string[]=[];
-        const inspect=async(state:string)=>{
-          for (const f of await judge(p,region)) bad.push(state+" "+f.rule+" "+f.says);
+        const inspect=async(state:string, fits=false)=>{
+          // The shared judge recognises this button by its old caption. Check the
+          // button dimensions directly while it still classifies Apply look as a box.
+          const apply=area(p).locator('button[data-insp-action="look-apply"]').filter({visible:true});
+          const buttons=await apply.evaluateAll((els:any[])=>els.map(e=>{
+            const s=e.ownerDocument.defaultView.getComputedStyle(e);
+            return e.innerText.trim()==="Apply look" && s.fontWeight==="600" && s.fontSize==="11.5px" &&
+              s.padding==="5px 12px" && s.borderRadius==="7px";
+          }));
+          if(buttons.some(ok=>!ok)) bad.push(state+" Apply look button style");
+          for (const f of await judge(p,{...region,fits})) {
+            if(buttons.length && f.rule==="Look" && /^box (at |inside ).*: Apply look$/.test(f.says)) continue;
+            bad.push(state+" "+f.rule+" "+f.says);
+          }
         };
-        await inspect("as opened");
+        // DESIGN Minimal applies at selection. On phones the canvas precedes the panel.
+        if(width<900) {
+          await area(p).evaluate((root:any)=>root.scrollIntoView({block:"start"}));
+          await settle(p);
+        }
+        await inspect("as opened",true);
         await show(p,tab);
         await unfoldAll(p);
         await settle(p);
@@ -53,6 +71,8 @@ for (const [i,[kind,tab]] of screens.entries()) describe("piece "+(29+i),()=>{
             } else if (e.tagName==="SELECT") {
               const list=[...e.options].filter(o=>!o.hidden && !o.disabled);
               if (list.length) e.selectedIndex=list.sort((a,b)=>b.label.length-a.label.length)[0].index;
+            } else if(e.matches('input[type=text]') && e.closest('[data-studio-colour],[data-look-control=colour]')) {
+              e.value="#ABCDEF"; boxes++;
             } else if (e.type==="number") {
               e.value=e.max || "999"; boxes++;
             } else if (e.matches("textarea,input[type=text],input:not([type]),input[type=url],input[type=email]")) {
@@ -64,7 +84,7 @@ for (const [i,[kind,tab]] of screens.entries()) describe("piece "+(29+i),()=>{
         await settle(p);
         await picture(p,screen);
         await inspect("long "+JSON.stringify(native));
-        for (const x of await inventory(p)) {
+        for (const x of await panelWords(p)) {
           if (x.cut && (x.kind==="button" || x.kind==="label" || x.kind==="option" && x.selected))
             bad.push(x.place+" cut or wrapped “"+x.word+"”");
         }

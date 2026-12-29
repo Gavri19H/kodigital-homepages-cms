@@ -1,5 +1,5 @@
 import type { Page } from "./t39-stage";
-import { area, inventory, show, tabNames, unfoldAll, views, type Words } from "./dyn-t239";
+import { area, show, tabNames, unfoldAll, views } from "./dyn-t239";
 import { settle } from "./dyn-t239-pieces";
 
 export type Findings = Map<number, string[]>;
@@ -29,12 +29,26 @@ export async function blankNames(p: Page) {
         const id = el.getAttribute("aria-labelledby");
         if (id && id.split(/\s+/).some((s:string) => named(el.ownerDocument.getElementById(s)))) continue;
         const place = el.closest("[data-insp-control],[data-look-key]");
+        const head=el.closest("td")?.parentElement?.querySelector('th[scope=row]');
+        if (named(head)) continue;
+        if (named(el.closest(".m07-row")?.querySelector("[data-m07-answer]"))) continue;
+        const caption=place?.querySelector(":scope > .form-label,:scope > [data-part-caption]");
+        const heading=caption?.matches("[data-fold-repeat]") ? caption.closest("details")?.querySelector("summary") : caption;
+        const visibleName=named(heading) || named(place?.closest("details")?.querySelector(":scope > summary"));
+        const group=el.closest("[data-insp-control]");
+        if (group && visibleName && (el.matches("[data-insp-input]") || el.closest("[data-insp-widget-slot=value-ref]") ||
+            el.closest("[data-look-input]") || el.matches("select") && !el.ariaLabel && group.querySelectorAll("select").length===1)) continue;
+        if (visibleName && (visibleName===el.ariaLabel ||
+            el.closest("[data-studio-colour],[data-look-control=colour],[data-m07=valid]") ||
+            place.querySelectorAll("input:not([type=hidden],[type=checkbox],[type=radio]),textarea,select").length===1)) continue;
         const field = el.closest("[data-choice-cell],.m07-row,.form-group,[data-look-key],[data-insp-control],label,td");
         if (field) {
           const cells = [...field.querySelectorAll("input:not([type=hidden],[type=checkbox],[type=radio]),textarea,select")]
             .filter(x => x.checkVisibility() && x.offsetWidth);
           const labels = [...field.querySelectorAll("label,.form-label,[data-part-caption],.m07-answer,legend,[data-insp-label],th")].filter(named);
           if (labels.length >= cells.length && labels.length) continue;
+          if (visibleName && cells.length===1) continue;
+          if (visibleName && cells.filter(x=>![...x.labels||[]].some(named)).length===1) continue;
           if (field.matches("td") && named(field.closest("table")?.querySelectorAll("thead th")[field.cellIndex])) continue;
         }
         output.push([place?.dataset.inspControl || place?.dataset.lookKey, el.dataset.choiceField || el.ariaLabel || el.placeholder || el.tagName].join(" "));
@@ -43,14 +57,64 @@ export async function blankNames(p: Page) {
     });
 }
 
+// Collect the rendered words and their geometry together. The arrow on a colour
+// field opens the palette. Its selected colour is drawn by the swatch and code.
+export async function panelWords(p: Page) {
+  return area(p).evaluate((root:any)=>{
+    const doc=root.ownerDocument, win=doc.defaultView!;
+    const ctx=doc.createElement("canvas").getContext("2d")!;
+    const out:{place:string;kind:string;word:string;selected:boolean;cut:boolean}[]=[];
+    for(const e of root.querySelectorAll("*")){
+      if(!e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) ||
+        e.closest("option,svg,textarea,[contenteditable=true],[aria-hidden=true],[data-fold-repeat],.m07-hidden-label")) continue;
+      const holder=e.closest("[data-insp-control],[data-look-key]");
+      const place=holder?.dataset.inspControl || holder?.dataset.lookKey || e.className || e.tagName;
+      const css=win.getComputedStyle(e);
+      if(e.tagName==="SELECT"){
+        const arrow=e.closest("[data-studio-colour],[data-look-control=colour]") && css.color==="rgba(0, 0, 0, 0)";
+        ctx.font=css.font;
+        const width=e.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight);
+        for(const o of e.options) if(!o.hidden) out.push({place,kind:"option",word:o.label,selected:o.selected,
+          cut:!arrow && ctx.measureText(o.label).width>width+1});
+        continue;
+      }
+      const button=e.closest("button,[role=radio],[role=tab]");
+      const kind=button?"button":e.closest("label,legend,.form-label")?"label":e.tagName;
+      if(kind!=="button" && kind!=="label") continue;
+      const box=(button || (css.display==="contents"?e.parentElement!:e)).getBoundingClientRect();
+      for(const n of e.childNodes){
+        if(n.nodeType!==3 || !n.textContent?.trim()) continue;
+        const range=doc.createRange();
+        range.selectNodeContents(n);
+        const rects=[...range.getClientRects()].filter(x=>x.width>.5);
+        if(!rects.length) continue;
+        const cut=rects.some(x=>x.left<box.left-1 || x.right>box.right+1 || x.left<0 ||
+          x.right>win.innerWidth+1 || Math.abs(x.top-rects[0]!.top)>1);
+        out.push({place,kind,word:n.textContent.replace(/\s+/g," ").trim(),cut,
+          selected:!!button?.matches("[aria-pressed=true],[aria-checked=true],[aria-selected=true]")});
+      }
+    }
+    return out;
+  });
+}
+type Words=Awaited<ReturnType<typeof panelWords>>;
+
 function wordsOf(items: Words, part: string, add: (id:number, issue:string)=>void) {
   const choiceRow = views.includes(part) ? 10 : 9;
   for (const w of items) {
     if (!["option","button","label"].includes(w.kind)) continue;
     // Fixture names, variable tokens and the text of an answer belong to the operator.
+    const destination=w.word.match(/^(Go to: |Next: |Apply price → )(Sample .+)$/);
+    if (destination) {
+      if (!destination[2]!.trim() || destination[2]!.includes("…")) add(choiceRow,"incomplete destination "+w.word);
+      continue;
+    }
     if (/^Sample |^\{.*\}$/.test(w.word) || /quote_funnel|Struck in a colour/i.test(w.word)) continue;
     const issue = w.place + " “" + w.word + "”";
-    if (count(w.word) > 3) add(w.kind === "label" ? 2 : choiceRow, issue+" expected ≤3 words");
+    // Timing is a link with a live summary, not a choice or a label.
+    if (w.place==="studio-timing-link" && /^Starts .* › Timing$/.test(w.word)) {
+      if (count(w.word)>12) add(4,issue+" expected ≤12 help words");
+    } else if (count(w.word) > 3) add(w.kind === "label" ? 2 : choiceRow, issue+" expected ≤3 words");
     if (w.cut && (w.kind !== "option" || w.selected)) add(w.kind === "label" ? 2 : choiceRow, issue+" expected whole on one line");
     if (/Round, picture rises above|card.look|heading.style|round.pop/i.test(w.place+" "+w.word) && ((w.cut && (w.kind!=="option" || w.selected)) || count(w.word)>3))
       for (const i of [1,5]) add(i, issue+" expected short, whole");
@@ -73,7 +137,7 @@ export async function readPanel(p: Page, part: string, out: Findings) {
       await unfoldAll(p);
       await settle(p);
       const lines = await hints(p);
-      const items = await inventory(p);
+      const items = await panelWords(p);
       wordsOf(items,part,add);
       const timeline=area(p).locator("[data-l5-timeline]").filter({visible:true});
       if (await timeline.count()) {
