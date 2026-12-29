@@ -167,7 +167,7 @@ it.each(layouts)("%s %s displays the stored choice, changes one prop and removes
     expect(JSON.stringify(saved.record)).toBe(JSON.stringify(withValue(value)));
     valid(saved.record);
     // A tablet count of 3 is explicit. Reset restores inheritance from desktop.
-    const cleared = pick(saved.record, entries[type] + "/style/" + suffix, prop === "dyn.tablet_columns" ? undefined : reset);
+    const cleared = pick(saved.record, entries[type] + "/style/" + suffix, prop === "dyn.tablet_columns" ? "" : reset);
     expect(cleared).toEqual({ changed: true, paths: ["props." + prop], record: original });
     valid(cleared.record);
   });

@@ -229,7 +229,9 @@ ${studioPanel} :is([data-studio-colour],[data-look-control=colour]) output:empty
 ${sectionPanel} [data-insp-group$="/colours"] table{width:100%;table-layout:fixed;border-collapse:collapse}
 ${sectionPanel} [data-insp-group$="/colours"] :is(td,th){padding:3px 0;text-align:left;font:400 11.5px/1.45 var(--insp-font)}
 ${sectionPanel} [data-insp-group$="/colours"] th:first-child{width:38%}
-${studioPanel} :is([data-studio-explanation],[data-studio-blank],[data-insp-drawing]){display:none!important}
+${studioPanel} :is([data-studio-explanation]:not([data-insp-unavailable-reason]),[data-studio-blank],[data-insp-drawing]){display:none!important}
+${studioPanel} [data-switch-row]:has(>[data-insp-unavailable-reason]){flex-wrap:wrap}
+${studioPanel} [data-switch-row]>[data-insp-unavailable-reason]{flex-basis:100%}
 ${studioPanel} [data-insp-form=joined]>[data-insp-list]{display:none}
 ${studioPanel} [data-insp-form=list]{display:block;min-width:0}
 ${studioPanel} [data-insp-form=joined]>button[aria-pressed=true] *{color:inherit}

@@ -194,8 +194,8 @@ function listFaults(t: Tab, width: number): string[] {
 }
 
 /** A piece of the window as it is painted: the colour of one CSS pixel, counted from the piece's corner. */
-async function painted(l: Lead, clip: { x: number; y: number; width: number; height: number }): Promise<(x: number, y: number) => number[]> {
-  const b64 = (await l.page.screenshot({ clip, scale: "css" })).toString("base64");
+async function painted(l: Lead, clip: { x: number; y: number; width: number; height: number }, style?: string): Promise<(x: number, y: number) => number[]> {
+  const b64 = (await l.page.screenshot({ clip, scale: "css", style })).toString("base64");
   const pic = await l.page.evaluate(`(async () => { const img = await createImageBitmap(new Blob([Uint8Array.from(atob(${q(b64)}), x => x.charCodeAt(0))])), c = new OffscreenCanvas(img.width, img.height).getContext('2d'); c.drawImage(img, 0, 0);
     return { w: img.width, h: img.height, d: [...c.getImageData(0, 0, img.width, img.height).data] }; })()`) as { w: number; h: number; d: number[] };
   if (pic.w !== clip.width || pic.h !== clip.height) throw new Error(`SET-UP: a picture of ${pic.w} x ${pic.h}, wanted ${q(clip)}`);
@@ -219,7 +219,14 @@ async function lineFaults(l: Lead, which: string, name: string, kind: "ring" | "
   const x0 = Math.max(0, r.box.left - 3), y0 = Math.max(0, r.box.top - 3), x1 = Math.min(r.view.w, r.box.right + 3), y1 = Math.min(r.view.h, r.box.bottom + 3);
   if (x1 - x0 < 8 || y1 - y0 < 8) return [`${what}: the control is not in the window ${q(r.box)}`];
   const clip = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, color = await painted(l, clip), goal = rgb(want.color);
-  const is = (x: number, y: number) => x >= x0 && x < x1 && y >= y0 && y < y1 && color(x - x0, y - y0).every((c, i) => Math.abs(c - goal[i]!) <= 12);
+  // T266's navy outline can match pixels inside the letters. Recolour just the
+  // focused outline to identify its footprint, even over identically coloured text.
+  const probe = kind === "ring" && hit?.how.startsWith("outline")
+    ? await painted(l, clip, "[data-t292]:focus-visible { outline-color: #ff00ff !important }")
+    : undefined;
+  const is = (x: number, y: number) => x >= x0 && x < x1 && y >= y0 && y < y1 &&
+    color(x - x0, y - y0).every((c, i) => Math.abs(c - goal[i]!) <= 12) &&
+    (!probe || probe(x - x0, y - y0)[0]! > goal[0]! + 12);
   const side = (label: string, from: number, to: number, place: (along: number, deep: number) => [number, number]) => {
     let all = 0, gone = 0, out = 0;
     for (let a = from + 8; a < to - 7; a += 4) { all++; if (![-1, 0, 1, 2, 3].some(d => is(...place(a, d)))) gone++; if (is(...place(a, -2)) || is(...place(a, -3))) out++; }

@@ -192,7 +192,8 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
   async function useForFunnel(entry: string) {
     const box = row(entry + "/style/look-for-the-whole-funnel");
     await revealSetting(box);
-    await box.locator('[data-insp-action="look-funnel-default"]:visible').click();
+    // The toast widget dispatches by caption. Both buttons keep this accessible name in Studio.
+    await box.getByRole("button", { name: "Use for whole funnel", exact: true }).click();
     const dialog = editor.page.locator("dialog.studio-confirm:visible");
     expect(await dialog.locator("b").innerText()).toMatch(/^Use this look for every /);
     await dialog.getByRole("button", { name: "Use", exact: true }).click();

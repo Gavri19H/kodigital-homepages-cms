@@ -25,7 +25,7 @@ it("keeps a late new-rule refusal visible during Duplicate", async () => {
   expect(showTopError).not.toHaveBeenCalled();
 });
 
-it("overrides the saved offer's general card spacing only for the currency grid", () => {
+it("gives every name in the saved offer's cards one distance, the currency grid included", () => {
   const margins: string[] = [];
   parse(builderStyles).walkRules('[data-builder] #l8-offer [data-insp-native=product-offer]', scope => {
     scope.walkDecls("margin-top", decl => {
@@ -35,10 +35,8 @@ it("overrides the saved offer's general card spacing only for the currency grid"
       }
     });
   });
-  expect(margins).toEqual([
-    "& .l8-header~* 9px",
-    '& [data-l8-issue-path="settings.currency"] .l8-header+.l8-grid 6px',
-  ]);
+  // T342 line 3: one distance above every name, the currency grid included.
+  expect(margins).toEqual(["& .l8-header~* 9px"]);
 });
 
 // The mini DOM stores data attributes but does not expose dataset or insertBefore.
