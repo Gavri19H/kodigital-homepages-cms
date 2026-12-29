@@ -15,6 +15,7 @@
 //
 // BROWSER module (fetch/IntersectionObserver INSIDE functions only).
 
+import { isArray, isStr, qs } from "./short";
 import type { LgAnswerSource } from "./state";
 
 export const LG_AUCTION_URL = "/lg/auction";
@@ -59,13 +60,13 @@ export type LgAuctionOutcome =
   | { ok: false; kind: "network" | "http" | "tampered" | "malformed"; status?: number };
 
 function stringOrEmpty(value: unknown): string {
-  return typeof value === "string" ? value : "";
+  return isStr(value) ? value : "";
 }
 
 function coerceResponse(raw: unknown): LgAuctionResponse | null {
   if (raw === null || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const impressionsRaw = Array.isArray(r["impressions"]) ? r["impressions"] : [];
+  const impressionsRaw = isArray(r["impressions"]) ? r["impressions"] : [];
   const impressions: LgAuctionImpression[] = [];
   for (const item of impressionsRaw) {
     if (item === null || typeof item !== "object") continue;
@@ -75,7 +76,7 @@ function coerceResponse(raw: unknown): LgAuctionResponse | null {
       event_type: i["event_type"],
       offer_id: stringOrEmpty(i["offer_id"]),
       placement_id: stringOrEmpty(i["placement_id"]),
-      ...(typeof i["carrier_key"] === "string" ? { carrier_key: i["carrier_key"] } : {}),
+      ...(isStr(i["carrier_key"]) ? { carrier_key: i["carrier_key"] } : {}),
       slot_index: typeof i["slot_index"] === "number" ? i["slot_index"] : 0,
       auction_result_id: stringOrEmpty(i["auction_result_id"]),
       banner_render_id: stringOrEmpty(i["banner_render_id"]),
@@ -146,8 +147,8 @@ export function impressionFireKey(
 // silently zeroing R7 impressions — caught by the 11 §11.2 live suite.
 export function slotTarget(mount: Element, slotIndex: number): Element | null {
   const explicit =
-    mount.querySelector(`[data-lg-slot="${String(slotIndex)}"]`) ??
-    mount.querySelector(`[data-slot="${String(slotIndex)}"]`);
+    qs(mount, `[data-lg-slot="${String(slotIndex)}"]`) ??
+    qs(mount, `[data-slot="${String(slotIndex)}"]`);
   if (explicit !== null) return explicit;
   const children = mount.children;
   return slotIndex >= 0 && slotIndex < children.length ? (children[slotIndex] ?? null) : null;

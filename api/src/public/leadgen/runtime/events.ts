@@ -170,23 +170,30 @@ interface PendingRetry {
 // ---------------------------------------------------------------------------
 
 export class LgBeaconClient {
-  private readonly adapters: LgBeaconAdapters;
-  private readonly url: string;
-  private readonly maxBatch: number;
-  private readonly flushDelayMs: number;
-  private readonly retryDelaysMs: number[];
+  declare private readonly adapters: LgBeaconAdapters;
+  declare private readonly url: string;
+  declare private readonly maxBatch: number;
+  declare private readonly flushDelayMs: number;
+  declare private readonly retryDelaysMs: number[];
 
-  private base: LgEnvelopeBase = emptyEnvelopeBase();
-  private queue: LgBeaconEvent[] = [];
-  private flushHandle: unknown = null;
-  private retries: PendingRetry[] = [];
+  declare private base: LgEnvelopeBase;
+  declare private queue: LgBeaconEvent[];
+  declare private flushHandle: unknown;
+  declare private retries: PendingRetry[];
 
   // Introspection for tests + __LG_ENGINE__ state getters.
-  sentBatches = 0;
-  sentEvents = 0;
-  droppedEvents = 0;
+  declare sentBatches: number;
+  declare sentEvents: number;
+  declare droppedEvents: number;
 
   constructor(adapters: LgBeaconAdapters, options: LgBeaconOptions = {}) {
+    this.base = emptyEnvelopeBase();
+    this.queue = [];
+    this.flushHandle = null;
+    this.retries = [];
+    this.sentBatches = 0;
+    this.sentEvents = 0;
+    this.droppedEvents = 0;
     this.adapters = adapters;
     this.url = options.url ?? LG_TRACK_URL;
     this.maxBatch = Math.min(options.maxBatch ?? LG_MAX_BATCH, LG_MAX_BATCH);

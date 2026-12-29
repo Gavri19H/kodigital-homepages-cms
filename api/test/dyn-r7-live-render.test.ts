@@ -1,4 +1,4 @@
-import { withNumber23, withoutNameInk } from "./helpers/recorded-page";
+import { withNumber23, withoutFirstMoment, withoutNameInk } from "./helpers/recorded-page";
 import { withLogoChip } from "./helpers/no-logo-chip";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -43,11 +43,11 @@ const liveAssets = {
   "l6-progress.2559b91a.js": "l6-progress.a88a3096.js",
   "l6-text.e79c99b7.js": "l6-text.92081353.js",
   "l11-pixels.a397028c.js": "l11-pixels.285069c6.js",
-  "engine.ed399dee.js": "engine.bbd5ca1c.js",
+  "engine.48d1f6ca.js": "engine.bbd5ca1c.js",
   "engine.8b6e790a.js": "engine.bbd5ca1c.js",
   "engine.5a30f6b1.js": "engine.bbd5ca1c.js",
   "engine.104b4b6f.js": "engine.bbd5ca1c.js",
-  "l4.ec286f7e.js": "l4.ac8e0270.js",
+  "l4.75182564.js": "l4.ac8e0270.js",
   "l4.9f73633f.js": "l4.ac8e0270.js",
   "engine.fd5d3bb2.js": "engine.bbd5ca1c.js",
   "highlight.4b0ab627.js": "highlight.971d2bc7.js",
@@ -95,11 +95,11 @@ const liveAssets = {
   "l1.508d2c73.js": "l1.6caa1ef8.js",
   "l1-inputs.3da4c751.js": "l1-inputs.c2cff0db.js",
   "l1-inputs.1136e84f.js": "l1-inputs.c2cff0db.js",
-  "l1-slider.66982077.js": "l1-slider.a6411cc7.js",
+  "l1-slider.37458f7e.js": "l1-slider.a6411cc7.js",
   "l1-stepper.fe44c21d.js": "l1-stepper.e520a419.js",
   "l11-account.dd817580.js": "l11-account.420fa1c2.js",
-  "l11-account.823adc79.js": "l11-account.420fa1c2.js",
-  "l11.293d4c58.js": "l11.ba3beb0e.js",
+  "l11-account.cf2f1d27.js": "l11-account.420fa1c2.js",
+  "l11.299cd5c4.js": "l11.ba3beb0e.js",
   "l11-pixels.08178313.js": "l11-pixels.285069c6.js",
   "l2.8a275b2e.js": "l2.0022179c.js",
   "l2-units.a5df5460.js": "l2-units.4c5edb83.js",
@@ -233,8 +233,8 @@ const liveAssets = {
   "l10-paypro.34006800.js": "l10-paypro.058b39ff.js",
   "l10-paypro-addons.40f6eb90.js": "l10-paypro-addons.00ef608b.js",
   "l10-stripe.84ef0a85.js": "l10-stripe.2fb68a21.js",
-  "l9-guards.221132dc.js": "l9-guards.38ce3464.js",
-  "l9-memory.6d034d5b.js": "l9-memory.857d4f5c.js",
+  "l9-guards.7ff6e92c.js": "l9-guards.38ce3464.js",
+  "l9-memory.17c59524.js": "l9-memory.857d4f5c.js",
   "l9-payment.d0dd45a1.js": "l9-payment.b1946cb7.js",
   "l10.38659f0e.js": "l10.9e27b8c8.js",
   "l10.c12d9bb8.js": "l10.9e27b8c8.js",
@@ -244,7 +244,7 @@ const liveAssets = {
   "l10-form.4c016d6e.js": "l10-form.6bbc4825.js",
   "highlight.06266355.js": "highlight.9f8691e8.js",
   "inpage-progress.9e434156.js": "inpage-progress.46b4a809.js",
-  "l12.ce950319.js": "l12.4c617857.js",
+  "l12.3be3b11f.js": "l12.4c617857.js",
   "l2-units.7ec92b5e.js": "l2-units.4c5edb83.js",
   "l3-compare.6f9619ef.js": "l3-compare.f77816ec.js",
   "l3-containers.66131a84.js": "l3-containers.afabc8dd.js",
@@ -268,9 +268,10 @@ const liveAssets = {
   "r6-p10.8dfe693c.js": "r6-p10.11584b32.js",
   "r6-p11.87822c84.js": "r6-p11.cdfc46ce.js",
   "r6-p13.f824bfc4.js": "r6-p13.923c4776.js",
-  "r6-p14.29024eab.js": "r6-p14.0a830eaf.js",
+  "r6-p14.da24981b.js": "r6-p14.0a830eaf.js",
   "story.af7fdfa7.js": "story.8935c182.js",
   "timer.dad99700.js": "timer.41c23ad7.js",
+  "f-history.c1d084ae.js": "f-history.8c8ad29d.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private
@@ -451,7 +452,7 @@ function checkHashes(pages: Rendered, current = false) {
   let stored = 0, total = 0;
   for (const [label, { html: today, ids, themed }] of pages) {
     const recorded = current ? outlineMarkup(today, label, false) : today;
-    const html = withoutNameInk(withNumber23(themed ? recorded : withLogoChip(recorded))); // a page with a saved theme never had the chip
+    const html = withoutFirstMoment(withoutNameInk(withNumber23(themed ? recorded : withLogoChip(recorded)))); // a page with a saved theme never had the chip
     const starts = [...html.matchAll(/<section data-lg-section /g)].map(match => match.index);
     expect(starts, label).toHaveLength(ids.length);
     total += ids.length;
