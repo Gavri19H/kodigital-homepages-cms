@@ -380,7 +380,7 @@ describe.skipIf(!hasSqlite)("T19: one press on the funnel page stores what stood
     const warning = t.page.locator("#lg-quote-error");
     c.note(`sent [${list(t).join(", ")}]; refused was the ${s.name}; the page says ${lastSaid(t)}`);
     c.ok(`the refused ${s.name} was not reported`, await warning.isVisible());
-    c.is("500 warning", await warning.innerText(), "Save not confirmed. Try again.");
+    c.is("500 warning", await warning.innerText(), "Unsaved changes in Templates. Save not confirmed. Try again.");
     c.ok("refused request carries the edit", !!refused && carries(s, s === NAME ? "Name one" : "Label one", refused));
     c.is("stored before retry", await afterReload(t.at, NAME, LABEL),
       s === NAME ? [t.at.name, "Label one"] : ["Name one", "Back"]);

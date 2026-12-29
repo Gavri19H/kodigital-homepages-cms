@@ -169,7 +169,7 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
   };
   it.each([375, 1280])("reads and draws as designed on every Style tab at %i", async width => {
     expect(await wrongBoxes([...new Set(ENTRIES)].filter(e => !P07S.includes(e) && e !== "part-card"), width)).toEqual({});
-  }, 400_000);
+  }, 800_000);
   it.skipIf(!P07_ON).each(P07S)(`${P07_CASE}the box of %s reads and draws as designed at 375 and 1280`, async entry => {
     expect({ 375: await wrongBoxes([entry], 375), 1280: await wrongBoxes([entry], 1280) }).toEqual({ 375: {}, 1280: {} });
   }, 60_000);

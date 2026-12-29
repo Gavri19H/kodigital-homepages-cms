@@ -285,6 +285,6 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
   }), T);
   it("more, refused: answer 1 gets another ID and answer 2 is newly set to its deleted screen", () => run("T03.3 more E refused beside a new ID", async c => {
     const at = await several({ only: true, idIsValue: true }), before = JSON.stringify(row(at)), r = await patch(at, [[S, at.x, "another_id"], at.answers[1]!, [B, at.x, at.answers[2]![2]]]);
-    c.note(`${r.status} "${r.said}"`); c.is("status", r.status, 400); c.ok("no sentence", /screen/i.test(r.said) && /exist/i.test(r.said), r.said); c.is("the store changed", JSON.stringify(row(at)) === before, true);
+    c.note(`${r.status} "${r.said}"`); c.is("status", r.status, 400); c.ok("no sentence", /screen/i.test(r.said) && /exist|deleted/i.test(r.said), r.said); c.is("the store changed", JSON.stringify(row(at)) === before, true);
   }), T);
 });

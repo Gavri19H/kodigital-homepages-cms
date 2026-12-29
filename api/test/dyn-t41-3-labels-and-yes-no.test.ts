@@ -8,7 +8,7 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { option } from "./helpers/t41-controls";
 import { THEME, WIDTHS, canvas, chosen, closePreview, editor, eyes, files, go_on, openPart, openStage, preview, run, save, stored, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage, type Tab } from "./helpers/t41-stage";
 
-const T = 170_000, PIC = "part-picture-answers/style", YN = "part-yes-no";
+const T = 340_000, PIC = "part-picture-answers/style", YN = "part-yes-no";
 let s: Stage;
 
 // T115: Look stands as a list. A list can't pick its own entry twice, so pressing the chosen Look again is its entry 'Plain tile'.

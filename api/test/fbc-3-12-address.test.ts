@@ -98,6 +98,7 @@ function openStudio(content: LeadgenSectionContent) {
     studioCode("  function mapsConfigOf(", "  // --- validity-ready node factory"),
     studioCode("  function renderMapsBanner(", "  function renderMapsJobRiskBanner("),
     studioCode("  function ensureObj(", "  function showRenameWarning("),
+    studioCode("  function nodeRowId(", "  function countRowMembersInList("), // the save cleans single row marks
     studioCode("  function mapsConfigEnabledOf(", "  // --- §8.5/§8.5b Style tab"),
     studioCode("  var ADDRESS_FIELD_KINDS =", "  function collectChoices("),
     studioCode("  var mapsToggleEl =", "  var mapsJobRiskBtn ="),

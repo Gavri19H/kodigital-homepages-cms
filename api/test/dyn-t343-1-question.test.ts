@@ -53,7 +53,7 @@ for (const width of [390, 1280]) describe(`T343.1 ${width}px`, () => {
   it("5 a button to a deleted screen", async () => {
     const { p, s } = await open("5", { before: H.deadButton }); await s("change", () => H.change(p)); const WARN = /delet|no longer|missing|gone|exist/i; let clean = "";
     await s("After 4, the warning in the window", async () => { const q = await H.askSave(p); w!.note("warning " + N(q.texts.map(t => t.says)) + " outside " + N(q.lines)); return clean = H.judge(q, 1, [], [WARN]); }); await H.photo(w!, "5-warning");
-    await s("plant 4", async () => { await p.evaluate(`(() => { const q = document.querySelector("[data-t343-w]"), t = [...q.querySelectorAll("*")].filter(e => !e.closest("button") && e.checkVisibility() && /no longer/.test(e.innerText || "")).at(-1); t.style.cssText += ";display:block;width:40px;white-space:nowrap;overflow:hidden"; })()`); heard("T343.1 After 4", H.judge((await H.look(p))!, 1, [], [WARN]), /[^;]*its words are cut at the side/, clean); });
+    await s("plant 4", async () => { await p.evaluate(`(() => { const q = document.querySelector("[data-t343-w]"), t = [...q.querySelectorAll("*")].filter(e => !e.closest("button") && e.checkVisibility() && /deleted/.test(e.innerText || "")).at(-1); t.style.cssText += ";display:block;width:40px;white-space:nowrap;overflow:hidden"; })()`); heard("T343.1 After 4", H.judge((await H.look(p))!, 1, [], [WARN]), /[^;]*its words are cut at the side/, clean); });
     end();
   }, T);
   it("6 two live funnels, every width", async () => {

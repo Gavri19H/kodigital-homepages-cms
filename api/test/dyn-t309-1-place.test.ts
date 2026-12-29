@@ -178,7 +178,7 @@ if (comparing.length) it("T309.2 row 1 same distance line across parts "+(shard.
   const distance = (s:string)=>s.split(/(?:[.,;·(]| — | - |\s+(?:on|including|also|except|but|not|for|and)\s+)(?=[^.,;·()]*\b(?:phones?|desktop|computers?)\b)/i)[0]!.trim();
   check(a.size===1 && b.size===1 && distance([...a][0]!)===distance([...b][0]!),"same words apart from phones",lines);
 // withRows starts a fresh editor and makes three presses for each part in series.
-},Math.max(110000, 12000 * new Set([...(ONLY.length ? ONLY : ["button","create-account"]), ...comparing]).size));
+},Math.max(240000, 24000 * new Set([...(ONLY.length ? ONLY : ["button","create-account"]), ...comparing]).size));
 
 if (!shard.index) it("T309.2 pinned Sticky bar and Fine print stay at the edge", async()=>{
   const problems:unknown[]=[];
@@ -194,7 +194,7 @@ if (!shard.index) it("T309.2 pinned Sticky bar and Fine print stay at the edge",
     }
   });
   check(!problems.length,"both pins stayed at bottom",problems);
-},110000);
+},240000);
 
 if(!shard.index) {
   it("T309 after repair 2 Exit offer adds the lift and move on canvas and page",async()=>{

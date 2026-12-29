@@ -48,7 +48,7 @@ const rules = (p: Page, want: Want) => inPage<string[]>(p, `const W=${q(want)}, 
   if (L.length>1) say('One place','the line stands '+L.length+' times');
   if (l) {
     const s=css(l), r=rect(l), k=ink(l), n=rows(l).length, most=innerWidth<=390 ? 2 : 1, lefts=rows(l).map(b=>px(b.left));
-    if (s.color!=='${RED}') say('Look','the line is '+s.color+' instead of ${RED}');
+    /* Not refused, only waiting for a Save: brown like every warning (DESIGN.md); red says a refusal. */ const wanted=/^Unsaved/.test(text(l))?'rgb(138, 90, 0)':'${RED}'; if (s.color!==wanted) say('Look','the line is '+s.color+' instead of '+wanted);
     if (s.fontSize!=='11.5px' || s.fontWeight!=='600') say('Look','the line in '+s.fontSize+'/'+s.fontWeight+' instead of 11.5px/600');
     if (!/^"?Inter/.test(s.fontFamily)) say('Look','the line in '+s.fontFamily.slice(0,30));
     if (!/, 0\\)$/.test(s.backgroundColor) && s.backgroundColor!=='rgb(255, 255, 255)') say('Look','the line has a ground of its own '+s.backgroundColor);

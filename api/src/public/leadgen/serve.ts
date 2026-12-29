@@ -132,10 +132,7 @@ import type { LeadgenComponentNode } from "./components/content-schema";
 // F18 Vehicle database: the live vehicle list for "Vehicle database" questions
 // (read on the cold path only; nothing is read for a funnel without one).
 import { hasVehicleQuestions, loadVehicleRenderData, type VehicleRenderData } from "../../leadgen/vehicles/store";
-import { embedFn } from "../../admin/leadgen/embed-fn";
-import { personalRule } from "./personal-address";
-import { googleWithoutPersonalData } from "./google-address";
-import { protectGoogleViews } from "./google-views";
+import { GOOGLE_WITHOUT_PERSONAL_DATA_JS, PERSONAL_RULE_JS, PROTECT_GOOGLE_VIEWS_JS } from "./google-head.generated";
 import { personalLinkParameters } from "./personal-answers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 import { metaKeyForFieldName } from "../../leadgen/meta-hash";
@@ -422,9 +419,9 @@ export function ga4HeadSnippet(measurementId: string | null, filled: readonly st
     "<script>window.dataLayer=window.dataLayer||[];" +
     "function gtag(){dataLayer.push(arguments);}" +
     "(function(w,d){var script;" +
-    `var clean=(${embedFn(personalRule)})(${JSON.stringify(filled)}).clean;` +
-    `(${embedFn(protectGoogleViews)})(w,clean);` +
-    `gtag("js",new Date());(${embedFn(googleWithoutPersonalData)})(w,clean,gtag);` +
+    `var clean=(${PERSONAL_RULE_JS})(${JSON.stringify(filled)}).clean;` +
+    `(${PROTECT_GOOGLE_VIEWS_JS})(w,clean);` +
+    `gtag("js",new Date());(${GOOGLE_WITHOUT_PERSONAL_DATA_JS})(w,clean,gtag);` +
     `gtag("config",${jsStringLiteral(id)});` +
     "function insert(){if(script)return;" +
     "script=d.createElement('script');script.async=true;" +

@@ -84,7 +84,10 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     const plans = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes);
     // Everything in the panel but the row's dot and Reset (S0 4151), with its status line. A closed tab's hover text
     // (look-panel/shell.ts summary) draws nothing: it names the typed value, checked below.
-    const drawn = () => panel().evaluate((el: any) => { const copy = el.cloneNode(true); copy.querySelectorAll("[data-here-dot],[data-look-reset]").forEach((x: any) => x.remove()); copy.querySelectorAll("[data-look-tab-toggle][title]").forEach((x: any) => x.removeAttribute("title")); return copy.innerHTML as string; });
+    // The typed row's own choices tell the same as its dot: 12 is none of them, so "Theme" goes with the dot's coming. Read below.
+    const choice = `[data-look-key="${KEY}"] [data-look-control="chips"] > button`;
+    const drawn = () => panel().evaluate((el: any, choice) => { const copy = el.cloneNode(true); copy.querySelectorAll("[data-here-dot],[data-look-reset]").forEach((x: any) => x.remove()); copy.querySelectorAll("[data-look-tab-toggle][title]").forEach((x: any) => x.removeAttribute("title"));
+      copy.querySelectorAll(choice).forEach((x: any) => x.removeAttribute("aria-pressed")); return copy.innerHTML as string; }, choice);
     const before = await drawn(), said = await panel().locator("[data-look-status]").textContent();
     expect(await save.isEnabled(), "the first press must reach Save").toBe(true);
     await editor.page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
@@ -94,6 +97,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     expect([await save.boundingBox(), await under(), plans().length]).toEqual([at, "lg-section-save", 0]);
     expect([await save.isEnabled(), patches().length]).toEqual([true, 0]);
     expect(await drawn() === before, "nothing but the dot and Reset changed under the pointer").toBe(true);
+    expect(await panel().locator(choice).evaluateAll((all: any[]) => [all.length > 1, all.filter(b => b.getAttribute("aria-pressed") !== "false").map(b => b.textContent)])).toEqual([true, []]);
     expect(await panel().locator("[data-look-tab-toggle][title]").evaluateAll((all: any[]) => all.map(e => e.title).join(" "))).toMatch(/\bSize 12 px\b/);
     expect([await panel().locator("[data-look-status]").textContent(), await editor.page.evaluate(() => (globalThis as any).document.activeElement?.id)]).toEqual([said, "lg-section-save"]);
     const loaded = waitForSectionSaved(editor.page), all = editor.page.locator("[data-insp-save-all]");
@@ -388,7 +392,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
 
   it("half a colour is named beside the field, kept, stops Save and is asked about when leaving", async () => {
     await open();
-    const hex = panel().locator('[data-look-key="text.colour"] input[aria-label="Hex colour"]').first();
+    const hex = panel().locator('[data-look-key="text.colour"] [data-look-input] input[type="text"]').first();
     const half = async () => {
       await revealSetting(panel().locator('[data-look-key="text.colour"]').first());
       await hex.click();

@@ -12,6 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { Hono } from "hono";
 import type { Dialog } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { VEHICLE_LIVE_KEY, vehicleMakesKey } from "../src/leadgen/vehicles/format";
 import { withFunnelOwnValues } from "../src/public/leadgen/designs/theme";
 import { checkoutOfferHandler } from "../src/public/leadgen/dynamic/l8/public-route";
 import type { Looks } from "../src/public/leadgen/look/index";
@@ -95,6 +96,13 @@ const GROUPS = [
   { entry: "part-car", group: "props.dyn.choice_look", stored: { card_colour: "accent", car_look: "buttons", label: "hidden", subtitles: true }, carried: { card_colour: "surface_wash" },
     look: { "box.fill.colour": "surface_wash" }, role: "answer_card" },
 ] as const;
+
+/** The live car list as the store reads it: two makes. */
+const carList = { get: async (key: string) => {
+  const snapshot = "2026-01-01", file = key === VEHICLE_LIVE_KEY ? { snapshot } : key === vehicleMakesKey(snapshot) ? { snapshot, makes: [
+    { make_id: 448, name: "Toyota", slug: "toyota" }, { make_id: 474, name: "Honda", slug: "honda" }] } : null;
+  return file && { httpEtag: key, text: async () => JSON.stringify(file) };
+} };
 
 it("planted: a lost value, a group deleted whole and a wrong element kind are each found", () => {
   expect(lost(SAMPLE, { [`${FA}.icon_colour`]: "accent", ...(unmapped && { [unmapped.binding.path!]: 22 }) }, [BORDER])).toEqual([]);
@@ -302,7 +310,10 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
 
   P01_WRITE.it.each(GROUPS)(P01_WRITE.name("a group with several values, $entry: the pressed ones lie over it, the others stay and draw"), async ({ entry, group, stored, carried }) => {
     old({ [entry]: { [group]: stored } });
-    const plain = part(entry, 1), before = await draw(first, [plain]);
+    const plain = part(entry, 1);
+    // The sample car question is a dropdown, without a car list a typed box: a card colour is drawn only where its answers are cards.
+    if (entry === "part-car") { plain.type = "ButtonAnswerGroup"; Object.assign((await setup()).env.MEDIA, carList); }
+    const before = await draw(first, [plain]);
     only(entry, { [group]: carried });
     await press(entry, first);
     for (const [key, value] of Object.entries(carried)) expect(held(defaults(first)[entry], `${group}.${key}`), `${key} on the funnel`).toBe(value);

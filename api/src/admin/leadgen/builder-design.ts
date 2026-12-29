@@ -1323,7 +1323,11 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   &>.lg-qpanel.active{display:flex;flex-direction:column;flex-shrink:1;min-height:0;
     &>*,& .l11-rows>*,& .event-plan>*{flex-shrink:0}
     &>.l11-rows{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
-    & .l11-rows>[data-l11-list]{flex-shrink:1;min-height:0;overflow:auto}
+    /* The connections are a table, and a table can't scroll itself: the card scrolls, between its heads and its foot. Both cover the card's own 10px edge. */
+    &[data-fo-hosting=scr-connections]>.l11-rows{display:block;overflow:auto;
+      &>[data-l11-list]>thead>tr>th{position:sticky;top:0;&::before{content:"";position:absolute;inset:-10px 0 100%;background:#fff}}
+      &>[data-l11-foot]{position:sticky;bottom:-10px;z-index:4;background:#fff}
+    }
     &[data-fo-hosting=scr-event-plan]{
       & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
       & .event-plan>.table-wrapper{flex-shrink:1;border-bottom:1px solid #E1E6EE}
@@ -1885,6 +1889,8 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   &:has(>tbody:not([hidden])>tr:not([hidden])){position:relative;padding-bottom:1px;&::after{content:"";position:absolute;z-index:2;inset:auto 0 0;height:1px;background:#EEF1F6;pointer-events:none}}
   &>:is(thead,tbody)>tr>:is(td,th){padding:6px;border:0;background:white;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);letter-spacing:normal;text-align:left;text-transform:none;vertical-align:middle;white-space:normal}
   &>tbody>tr>:is(td,th){box-shadow:inset 0 1px #EEF1F6}
+  /* The heads draw the line over the first row: a second one stands beside it where the table starts between two pixels. */
+  &>tbody:nth-child(1 of tbody:not([hidden]))>:nth-child(1 of :not([hidden]))>:is(td,th){box-shadow:none}
   &>tbody>tr>:first-child:not([colspan]){font-weight:600}
   &>thead>tr>th{position:relative;z-index:3;padding:5px 6px;box-shadow:0 1px var(--a-line);color:var(--a-faint);font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-transform:uppercase}
   &>tbody>tr>td>.one-arrow{float:right;color:#6B7688;font-size:10px}

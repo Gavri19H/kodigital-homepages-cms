@@ -5,11 +5,12 @@ import { judge as cms, type Region } from "./cms-design";
 // uses the round navigation style instead of a joined setting.
 export async function judge(page: Page, region: Region) {
   const findings = await cms(page, region);
-  const links = page.locator(region.root).locator('.lg-qpanel[data-panel="dyn-connectors"] .lg-insp-screens > [data-insp-screen]:visible');
-  const row = await links.evaluateAll(items => items.map((item: any) => ({
+  // The region may itself stand inside the panel, so the panel is looked for from the page, not from the region.
+  const links = page.locator('.lg-qpanel[data-panel="dyn-connectors"] .lg-insp-screens > [data-insp-screen]:visible');
+  const row = await links.evaluateAll((items, root) => items.filter((item: any) => item.closest(root)).map((item: any) => ({
     id: item.getAttribute("data-insp-screen"), name: item.textContent!.trim(),
     radius: item.ownerDocument.defaultView.getComputedStyle(item).borderTopLeftRadius, active: item.getAttribute("aria-pressed"),
-  })));
+  })), region.root);
   if (!row.length) return findings;
   if (row.map(item => item.id).join("|") !== "scr-connections|scr-event-plan" ||
       row.map(item => item.name).join("|") !== "Funnel connections|Event plan" ||

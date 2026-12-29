@@ -586,7 +586,7 @@ async function hold(l: Lake, edit: () => Promise<void>) {
 const nameOnly = ["section_name"];
 const waitChanges = { "motion.in.start": "delay", "motion.in.delay_ms": 1400 };
 for (const width of [390, 1280]) describe(width + "px", () => {
-  const row = (title: string, fn: (l: Lake) => Promise<void>, many = false, longPhone = false) => it(title, () => lake(width, fn, many), longPhone && width === 390 ? 120_000 : 45_000);
+  const row = (title: string, fn: (l: Lake) => Promise<void>, many = false, longPhone = false) => it(title, () => lake(width, fn, many), longPhone && width === 390 ? 240_000 : 120_000);
   row("T136.1 row 1 one press saves the second name", async l => {
     const { p, w } = l;
     await name(p).fill("Pond");

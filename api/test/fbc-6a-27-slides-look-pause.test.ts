@@ -183,6 +183,8 @@ describe("K6a-22 … K6a-25 on the page (real slides hook)", () => {
     vi.advanceTimersByTime(1);
     expect(ui.active()).toBe(1);
     // Keyboard focus inside the deck holds it too.
+    // The test page knows no :focus-visible; a real browser says yes for keyboard focus.
+    ui.host.matches = selector => selector === ":focus-visible";
     ui.host.fire("focusin");
     vi.advanceTimersByTime(5000);
     expect(ui.active()).toBe(1);
