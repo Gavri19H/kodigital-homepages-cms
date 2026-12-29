@@ -106,8 +106,9 @@ function changes(before:Obj,after:Obj) {
 // The same observations run in the two page documents. No editor coordinates.
 async function legalLinks(doc:Awaited<ReturnType<typeof canvasFrame>>|Parameters<typeof pictures>[0],where:string){
   // The canvas page allows no script of its own (script-src 'none'): ask again and again from outside instead of waitForFunction.
-  const drawn='!!([...(window.__part()?.querySelectorAll("a")??[])].some(a=>a.checkVisibility()&&a.getBoundingClientRect().width>0))';
-  for(const end=Date.now()+15_000;!await doc.evaluate(drawn);){
+  for(const end=Date.now()+15_000;;){
+    const links=await see(doc,'Q("a").filter(a=>a.getBoundingClientRect().width>0).length').catch(()=>0);
+    if(links)break;
     if(Date.now()>end)throw Error(where+" legal link not drawn within 15 s");
     await new Promise(r=>setTimeout(r,100));
   }
@@ -247,7 +248,15 @@ async function walk(route:Route,width:Width) {
         return (await container.says(p,setting)).word;
       }
       if(starts){const r=await readRow(p);return {picked:r.picked,wait:r.value};}
-      if(fields)return shows(p,owner,field());
+      if(fields)try{return await shows(p,owner,field());}catch(e){
+        const seen=await p.evaluate((id:string)=>{const see=(e:any)=>e.checkVisibility()&&e.getBoundingClientRect().height>0;
+          return JSON.stringify({entries:[...document.querySelectorAll("[data-insp-entry]")].map((e:any)=>e.getAttribute("data-insp-entry")+(see(e)?"*":"")),
+            tab:[...document.querySelectorAll("[data-insp-tab-btn]")].filter(see).map((e:any)=>e.getAttribute("data-insp-tab-btn")+(e.getAttribute("aria-selected")==="true"?"*":"")),
+            wanted:[...document.querySelectorAll('[data-insp-control$="/'+id.split("/").pop()+'"]')].map((e:any)=>e.getAttribute("data-insp-control")+(see(e)?"*":"")+" folds:"+(()=>{const f=[];for(let a=e;a;a=a.parentElement)if(a.tagName==="DETAILS"||a.hidden)f.push((a.hidden?"hidden ":"")+(a.open?"open ":"closed ")+(a.querySelector("summary")?.textContent??"").trim().slice(0,30));return f.join(">")})()),
+            hiddenBy:(()=>{const e=document.querySelector('[data-insp-control="'+id+'"]');const o=[];for(let x:any=e;x;x=x.parentElement){const c=getComputedStyle(x);if(c.display==="none"||c.visibility!=="visible"||x.getBoundingClientRect().height===0||x.hidden)o.push(x.tagName+"."+String(x.className).slice(0,40)+" "+[...x.attributes].map((a:any)=>a.name+"="+a.value.slice(0,30)).join(",").slice(0,160)+" d:"+c.display);}return o.slice(0,5);})(),
+            shown:[...document.querySelectorAll("[data-insp-control]")].filter(see).map((e:any)=>e.getAttribute("data-insp-control")).slice(0,40)});},field());
+        throw Error("DIAG "+seen+" || "+String(e).slice(0,120));
+      }
       await tab(p,row());
       const value=await here(p,row());
       if(setting==="Several numbers" && typeof value==="boolean")return value?"Count one after another":"Count together";

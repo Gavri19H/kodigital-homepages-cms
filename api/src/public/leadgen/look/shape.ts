@@ -444,6 +444,8 @@ export function lookKeyCount(): number {
  *  allowed. `custom_styling` (text, at most 20000 characters) is allowed for a theme or a funnel, never on a part. */
 /** Whether `key` is offered on `role` (a known key not excluded by its `not_on`); the panel and check 7 skip the rest. */
 export function lookKeyOffered(role: string, key: string): boolean {
+  // Only answer cards declare a tick selector. Keep historical tick values valid on read.
+  if (/^state\.[^.]+\.tick(?:@|$)/.test(key) && role !== "answer_card") return false;
   const spec = SHIPPED.resolve(key)?.spec;
   return LOOK_ROLES.includes(role) && spec !== undefined && lookSpecOn(spec, role) !== null;
 }

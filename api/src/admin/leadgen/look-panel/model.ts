@@ -195,7 +195,7 @@ export function lookHeldControls(kinds: Iterable<string>, rows: readonly MapRow[
   const held = new Map<string, { role: RoleId; label: string }>();
   for (const role of new Set(kinds)) {
     const kind = offered.get(role);
-    if (kind) for (const row of lookKindRows(role, rows)) if (row.kind !== "look" && !held.has(row.control)) held.set(row.control, kind);
+    if (kind) for (const row of lookKindRows(role, rows)) if (row.kind && row.kind !== "look" && !held.has(row.control)) held.set(row.control, kind);
   }
   return held;
 }

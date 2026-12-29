@@ -1070,15 +1070,13 @@ describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look ro
 // ---- S2-B5 / R-b (CONTRACT §6 rule 2 + S0 X20; state/S2/spec-fix1.md R-b): a behaviour row changes no look property ----
 // Each existing control's row has a kind; `behaviour` = it stays as it is, outside the look shape (e.g. "Stuck to the
 // bottom"). X20: a visual control the v1 shape cannot draw yet is a look, not behaviour. So no `behaviour` row of the
-// G1 map files may change anything a look-shape value draws. Per behaviour row, each option value the row carries is
+// map files may change anything a look-shape value draws. Per behaviour row, each option value the row carries is
 // written through its binding into the check-7 harness's newer-engine fixture funnel, the visitor page is redrawn, and
 // in Chromium the computed styles of every element the part type draws (look/roles/*.ts declareElements) are compared
 // with the page drawn without the write, using the Chromium longhands of LOOK_CSS_TABLE and the v2 writers
 // (test/helpers/dyn-look-behaviour-probe.ts). Any change = the row is visual and must be
 // `look` (X20: `look` + unmapped when no role element draws it yet). A row the probe cannot write is printed as not
-// probed, with why. Chromium runs under the browser lock (tools/heavy.sh run); no Chromium → these cases fail. The other
-// files' behaviour rows are drawn by test/dyn-look-p05-refile.test.ts.
-const RB_FILES: readonly string[] = ["part-choice", "part-headline", "theme-frame", "theme-progress", "screen-settings"];
+// probed, with why. Chromium runs under the browser lock (tools/heavy.sh run); no Chromium → these cases fail.
 const RB_TIMEOUT = 900_000;
 // S0 ruling, fix round 1: R-b allows named exceptions. X20: "Truly behavioural rows, such as
 // sticky-only, stay behaviour"; §6 rule 2's behaviour example is "Stuck to the bottom". "Stays on top while scrolling"
@@ -1241,9 +1239,9 @@ describe("R-b: a behaviour row changes no look property (CONTRACT §6 rule 2, X2
     await (await import("./helpers/dyn-look-check7-pages")).teardown();
   }, RB_TIMEOUT);
 
-  it("every behaviour row of the guarded map files: its option values written and drawn change no look property", async () => {
+  it("every behaviour row of the map files: its option values written and drawn change no look property", async () => {
     const probe = await open();
-    const rows = MAP_ROWS.filter(r => r.kind === "behaviour" && RB_FILES.includes(r.entry));
+    const rows = MAP_ROWS.filter(r => r.kind === "behaviour");
     const result = await probe.probe(rows);
     const probed = result.rows.filter(r => r.unprobed === undefined);
     const flagged = rbFlagged({ ...result, rows: result.rows.filter(r =>
@@ -1271,7 +1269,7 @@ describe("R-b: a behaviour row changes no look property (CONTRACT §6 rule 2, X2
     // A real behaviour row whose writes draw nothing (it first passes as it is); its drawings planted to pin the
     // progress row to the bottom (position sticky, bottom 0: no shape property) stay green, and the pin reaches the
     // page (the non-shape properties change); the same plant with a padding (a shape property) is flagged.
-    const quiet = MAP_ROWS.find(r => RB_FILES.includes(r.entry) && r.kind === "behaviour" && r.binding.owner === "frame"
+    const quiet = MAP_ROWS.find(r => r.kind === "behaviour" && r.binding.owner === "frame"
       && r.binding.path === "back.history_fallback")!;
     expect(rbFlagged(await probe.probe([quiet]))).toEqual([]);
     const plant = (decls: string) => (html: string) =>

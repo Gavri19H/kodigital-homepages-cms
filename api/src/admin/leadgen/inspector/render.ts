@@ -109,6 +109,9 @@ function choiceOptions(control: CatalogueControl, binding: Binding | undefined):
   if (binding?.kind === "swap") {
     return orderedChoices(options, [...binding.options.map(entry => entry.option), ...binding.unavailable ?? []]);
   }
+  if (control.id === "part-card/style/corners" && binding?.kind === "scalar") {
+    return orderedChoices(options, [binding.absentOption!, ...binding.valueMap!.map(item => item.option)]);
+  }
   const fixed = fixedChoicesInRecordPickers.get(control.id);
   if (!fixed) return options;
   if (binding?.kind === "scalar") {
