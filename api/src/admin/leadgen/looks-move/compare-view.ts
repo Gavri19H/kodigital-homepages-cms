@@ -221,25 +221,27 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
     var move = el('button', { type: 'button', 'data-lg-looks-move-confirm': '' }, ${JSON.stringify(LOOKS_MOVE_CONFIRM_BUTTON)});
     var result = el('p', { role: 'status', 'data-lg-looks-move-result': '' });
     move.addEventListener('click', function () {
-      if (!window.confirm('Move ' + (funnelName || 'this funnel') + ' to the new engine? Live pages will use the new engine.')) return;
-      move.disabled = true;
-      result.textContent = 'Moving…';
-      request('POST', '/dyn/looks-move/' + encodeURIComponent(id), { token: shownToken }).then(function (reply) {
-        if (reply.ok) {
-          move.hidden = true;
-          var all = reply.body && reply.body.versions;
-          result.textContent = all ? "Moved. All " + all + " versions of this funnel now use the new engine." : ${JSON.stringify(LOOKS_MOVE_MOVED_TEXT)};
-          var reload = el('button', { type: 'button', 'data-lg-looks-move-reload': '' }, ${JSON.stringify(LOOKS_MOVE_RELOAD)});
-          reload.addEventListener('click', function () { window.location.reload(); });
-          area.appendChild(reload);
-          if (typeof onMoved === 'function') onMoved();
-          return;
-        }
-        result.textContent = failText(reply, 'The move failed');
-        if (reply.status === 409) { move.hidden = true; againButton(area); } else move.disabled = false;
-      }).catch(function (error) {
-        result.textContent = (error && error.message) || 'The move failed.';
-        move.disabled = false;
+      return window.__studio.messages.confirmStep({ title: 'Move to the new engine?', body: 'Live pages will use the new engine.', confirm: 'Move', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        move.disabled = true;
+        result.textContent = 'Moving…';
+        request('POST', '/dyn/looks-move/' + encodeURIComponent(id), { token: shownToken }).then(function (reply) {
+          if (reply.ok) {
+            move.hidden = true;
+            var all = reply.body && reply.body.versions;
+            result.textContent = all ? "Moved. All " + all + " versions of this funnel now use the new engine." : ${JSON.stringify(LOOKS_MOVE_MOVED_TEXT)};
+            var reload = el('button', { type: 'button', 'data-lg-looks-move-reload': '' }, ${JSON.stringify(LOOKS_MOVE_RELOAD)});
+            reload.addEventListener('click', function () { window.location.reload(); });
+            area.appendChild(reload);
+            if (typeof onMoved === 'function') onMoved();
+            return;
+          }
+          result.textContent = failText(reply, 'The move failed');
+          if (reply.status === 409) { move.hidden = true; againButton(area); } else move.disabled = false;
+        }).catch(function (error) {
+          result.textContent = (error && error.message) || 'The move failed.';
+          move.disabled = false;
+        });
       });
     });
     area.appendChild(move);

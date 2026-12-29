@@ -65,6 +65,7 @@ export function panelNote(el: any, note: PanelNote): any {
 /** Asks before something is stored. Gives true for the confirm button only; Cancel and Esc give false. */
 export function confirmStep(step: { title: string; body: string; confirm: string; cancel: string }): Promise<boolean> {
   return new Promise(function (resolve) {
+    if (document.querySelector && document.querySelector("dialog.studio-confirm[open]")) { resolve(false); return; }
     const dialog = document.createElement("dialog");
     dialog.className = "studio-confirm";
     dialog.setAttribute("aria-label", step.title);
@@ -78,6 +79,7 @@ export function confirmStep(step: { title: string; body: string; confirm: string
       const button = document.createElement("button");
       button.type = "button";
       button.className = "studio-message-button" + (yes ? " is-main" : "");
+      if (yes && /^(Delete|Remove)/.test(step.confirm)) button.className += " is-danger";
       button.textContent = yes ? step.confirm : step.cancel;
       // The second half of a double click on the button that asked is not an answer.
       button.addEventListener("click", function (event: any) { if (!yes || !(event.detail > 1)) dialog.close(yes ? "yes" : ""); });
@@ -89,15 +91,21 @@ export function confirmStep(step: { title: string; body: string; confirm: string
   });
 }
 
+export const DIALOG_SHADE = "rgba(26,31,54,.42)";
 export const messagesCss = `
+    [data-builder] [data-insp-tab] [data-rules-remove-condition]{color:#C0392B!important}
+    [data-builder] [data-insp-tab] :is(div,section,fieldset):has([aria-label="Condition operator"]){border:0!important;box-shadow:none!important}
+    [data-builder] [data-insp-tab] :is(div,section,fieldset):has(>label [aria-label="Condition operator"]){border:1px solid #E4E8EF!important;border-radius:8px}
     .studio-reason,.studio-confirm{font-family:"Inter",ui-sans-serif,system-ui,sans-serif}
     .studio-reason{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px;padding:6px 10px;border-radius:8px;background:#EAF0F6;color:#1A1F36;font-size:12px;line-height:1.45}
     .studio-reason>span{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}
     .studio-confirm{box-sizing:border-box;margin:auto;width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid #E4E8EF;border-radius:12px;background:#fff;color:#1A1F36;font-size:13px;line-height:1.45}
-    .studio-confirm::backdrop{background:rgba(26,31,54,.35)}
+    .studio-confirm::backdrop{background:${DIALOG_SHADE}}
+    .studio-confirm>b,.studio-confirm>p{overflow-wrap:anywhere;white-space:pre-line}
     .studio-confirm>p{margin:6px 0 14px}.studio-confirm>button{margin-inline-end:8px}
     :is(.studio-reason,.studio-confirm)>.studio-message-button.studio-message-button{display:inline-block;min-height:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:#1B3A5C;font:600 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;cursor:pointer}
     :is(.studio-reason,.studio-confirm)>.studio-message-button.is-main.is-main{border-color:#1B3A5C;background:#1B3A5C;color:#fff}
+    dialog.studio-confirm>.studio-message-button.is-main.is-danger.is-danger{color:#C0392B;background:white;border-color:#C0392B}
     [data-builder] .studio-note.studio-note:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;margin:0 0 6px;padding:0;border:0;border-radius:0;background:#fff;color:#8A93A3;font:400 10.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;white-space:pre-line}
     [data-builder] .studio-note.is-plain:not([hidden],:has(+.studio-note.is-plain)){padding-bottom:8px;border-bottom:1px solid #EEF1F6}
     [data-builder] .studio-note.is-warning:not([hidden]){padding:8px;border-radius:8px;background:#FBF1DC;color:#8A5A00;font-size:11.5px}
@@ -116,8 +124,8 @@ export const confirmEs5 = embedFn(confirmStep).replace(/\bconst /g, "var ");
 
 // Every newer page loads this first, the section editor a second time with its outline: the listeners stand once.
 // While a question is open no key reaches the page behind it (Escape, Undo); the browser's own work goes on. After an
-// answer the second press of a double click does nothing on the page that comes back under the pointer; a frame (the
-// canvas) hears its own presses, so for that time it takes none and they fall on this page.
+// answer the second press of a double click does nothing on the page that comes back under the pointer; the canvas
+// hears its own presses, so check the repeat there too.
 export const messagesScript = `window.__studio = window.__studio || {};
 if (!window.__studio.messages && window.addEventListener) {
   window.addEventListener('keydown', function (event) {
@@ -130,17 +138,30 @@ if (!window.__studio.messages && window.addEventListener) {
         if (event.target.closest && event.target.closest('body>dialog.studio-confirm')) {
           if (press !== 'click') { return; }
           answered = Date.now();
-          var still = document.createElement('style');
-          still.textContent = 'iframe{pointer-events:none!important}';
-          document.head.appendChild(still);
-          setTimeout(function () { still.remove(); }, 700);
+          function stopRepeat(next) {
+            if (Date.now() - answered < 700 && next.detail > 1 &&
+                Math.abs(next.screenX - event.screenX) < 5 && Math.abs(next.screenY - event.screenY) < 5) {
+              next.preventDefault();
+              next.stopImmediatePropagation();
+            }
+          }
+          Array.prototype.forEach.call(document.querySelectorAll('iframe'), function (frame) {
+            var doc = frame.contentDocument;
+            if (!doc) return;
+            ['mousedown','mouseup','click','dblclick'].forEach(function (type) {
+              doc.addEventListener(type, stopRepeat, true);
+              setTimeout(function () { doc.removeEventListener(type, stopRepeat, true); }, 700);
+            });
+          });
         }
         else if (event.detail > 1 && Date.now() - answered < 700) { event.preventDefault(); event.stopImmediatePropagation(); }
       }, true);
     });
   }());
 }
-window.__studio.messages = { reasonLine: ${embedFn(reasonLine)}, confirmStep: ${embedFn(confirmStep)}, panelNote: ${embedFn(panelNote)} };
+window.__studio.messages = { editRaw: function () {
+  return this.confirmStep({ title: 'Edit raw data?', body: 'Save checks your changes.', confirm: 'Edit', cancel: 'Cancel' });
+}, reasonLine: ${embedFn(reasonLine)}, confirmStep: ${embedFn(confirmStep)}, panelNote: ${embedFn(panelNote)} };
 `.replace(/\bconst /g, "var ");
 
 /** Both elements at work on a made-up record, for the developer page. Nothing is sent. Needs messagesCss and messagesScript. */

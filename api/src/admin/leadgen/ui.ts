@@ -1,7 +1,7 @@
 import { listScript, listStyles } from "./builder-list";
 import { formStyles } from "./builder-form";
 import { builderContent, builderStyles, editorFontFaces } from "./builder-design";
-import { messagesScript } from "./studio/messages";
+import { messagesScript, messagesCss } from "./studio/messages";
 // LeadGen admin UI shell routes (contract 01 §5 / 03 §9).
 //
 // Registered on `leadgenUi` and mounted from src/admin/router.ts right next
@@ -268,7 +268,7 @@ export function leadgenPageShell(options: {
     conversionsUiEnabled: options.conversionsUiEnabled,
     ownTopRow,
     content: options.builder ? `<div data-builder>${menuFirst(builderContent(options.content))}</div>` : options.content,
-    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : "") + ((list || (options.builder && (options.form || ownTopRow))) && !options.styles?.includes(editorFontFaces) ? editorFontFaces : "") + (options.builder && options.form ? formStyles : ""),
+    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles + messagesCss : "") + (list ? listStyles : "") + ((list || (options.builder && (options.form || ownTopRow))) && !options.styles?.includes(editorFontFaces) ? editorFontFaces : "") + (options.builder && options.form ? formStyles : ""),
     scripts: (options.builder ? messagesScript : "") + LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (list ? listScript : "") + (options.scripts ?? ""),
   });
 }
@@ -294,7 +294,7 @@ export function leadgenStandalonePageShell(options: {
   return adminStandalonePage({
     title: "LeadGen",
     content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
-    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? editorFontFaces + builderStyles : ""),
+    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? editorFontFaces + builderStyles + messagesCss : ""),
     scripts: (options.builder ? messagesScript : "") + LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (options.scripts ?? ""),
   });
 }

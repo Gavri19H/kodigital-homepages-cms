@@ -749,13 +749,7 @@ export const module: StudioModule = {
     function finishCard(accept) {
       var pending = pendingCard;
       pendingCard = null;
-      dialog.close();
       if (accept && pending && pending.section === currentSection()) pending.add();
-    }
-    if (dialog) {
-      dialog.querySelector('[data-part-card-accept]').addEventListener('click', function () { finishCard(true); });
-      dialog.querySelector('[data-part-card-cancel]').addEventListener('click', function () { finishCard(false); });
-      dialog.addEventListener('cancel', function () { pendingCard = null; });
     }
     function approveCard(check, add, drag) {
       if (cardUsage !== check || (check.fromPalette && !palette.open)) return;
@@ -764,14 +758,11 @@ export const module: StudioModule = {
       if (check.count === 0) { add(); return; }
       var message = 'Live in ' + check.count +
         (check.count === 1 ? ' funnel.' : ' funnels.') + ' Visitors see it once you save.';
-      if (!dialog || typeof dialog.showModal !== 'function') {
-        if (window.confirm(message)) add();
-        return;
-      }
       pendingCard = { section: check.section, add: add };
-      dialog.querySelector('#lg-add-card-notice').textContent = message;
-      dialog.querySelector('[data-part-card-accept]').textContent = drag ? 'Allow drag' : 'Add card';
-      dialog.showModal();
+      window.__studio.messages.confirmStep({
+        title: drag ? 'Allow drag?' : 'Add this card?', body: message,
+        confirm: drag ? 'Allow drag' : 'Add card', cancel: 'Cancel'
+      }).then(finishCard);
     }
     var pressedCard;
     function addCard(add, button) {

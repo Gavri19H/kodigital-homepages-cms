@@ -547,7 +547,7 @@ function toStudioView(section: SectionDetail | null): StudioSectionView {
 function renderSectionEditorChrome(isNew: boolean): string {
   return `${isNew ? `<span class="lg-editor-pubid">New Section</span>` : ""}
   <p id="lg-section-error" class="alert alert-error" hidden role="alert"></p>
-  <div class="alert alert-warning" data-studio-save-problems hidden role="status" aria-live="polite"></div>`;
+  <div class="studio-note is-warning" data-studio-save-problems hidden role="status" aria-live="polite"></div>`;
 }
 
 async function studioRuleQuoteId(c: UiContext): Promise<number> {
@@ -678,7 +678,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
       live = count > 0;
     } else {
       live = true;
-      usageNotice = '<p id="lg-section-usage-warning" class="alert alert-warning" role="alert">Could not check where this section is used — keys stay locked.</p>';
+      usageNotice = '<p id="lg-section-usage-warning" class="studio-note is-warning" role="alert">Could not check usage. Keys stay locked.</p>';
     }
   }
   // R5-REV-B: opened from the Sections list, the section's only quote picks the start theme too (preview only).

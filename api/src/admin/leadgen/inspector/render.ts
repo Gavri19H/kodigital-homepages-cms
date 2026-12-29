@@ -544,7 +544,11 @@ const displayScript = `
         return field + ' ' + (op === 'eq' || op === 'neq' ? '' : 'is ') + operator + ' ' + valueLabel(leaf.value);
       }
       var clauses = (Array.isArray(cond.conditions) ? cond.conditions : [cond]).map(clause).filter(Boolean);
-      return clauses.length ? 'Show this question when ' + clauses.join(cond.match === 'any' ? ' OR ' : ' AND ') : 'Always';
+      var selected = studio.selected();
+      var subject = selected && /Button/.test(selected.type) ? 'button' :
+        selected && selected.type === 'TextBlock' ? 'text' :
+        selected && /Group/.test(selected.type) ? 'group' : 'question';
+      return clauses.length ? 'Show this ' + subject + ' when ' + clauses.join(cond.match === 'any' ? ' OR ' : ' AND ') : 'Always';
     }
     function refresh(selection) {
       var record = studio.selected();

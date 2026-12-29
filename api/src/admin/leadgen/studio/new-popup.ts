@@ -319,8 +319,8 @@ export const newPopupScript = String.raw`
     function ask() {
       return window.__studio.messages.confirmStep({
         title: 'Remove “' + popup.name + '”?',
-        body: 'Somebody changed it since it was made. It goes to the archived sections, and no button can open it any more.',
-        confirm: 'Remove', cancel: 'Keep it'
+        body: 'Buttons can no longer open it.',
+        confirm: 'Remove', cancel: 'Cancel'
       }).then(function (yes) {
         if (yes) takeAway(true);
         else say(host, popup.name + ' stays.');

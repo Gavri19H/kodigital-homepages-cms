@@ -107,7 +107,7 @@ function skipQuestion(cleared: Cleared): void {
     // Restored visits can have a stored answer and a still-blank control.
     if (input.value !== draft) input.value = draft;
   }
-  notice("There isn't another screen to skip to.");
+  notice("Please answer this question.");
 }
 
 // "Then go to" (after an action that stays on the page) leaves a visitor who is

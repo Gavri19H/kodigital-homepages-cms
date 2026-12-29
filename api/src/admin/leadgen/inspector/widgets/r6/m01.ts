@@ -197,28 +197,26 @@ registerInspectorWidget({
         say('Saving…');
         load().catch(function () { return []; }).then(function (list) {
           var taken = list.filter(function (look) { return look && look.name === title; })[0];
-          if (taken && !window.confirm('A saved look named “' + title + '” already exists'
-              + (taken.component_type === record.type ? '' : ' for another kind of part') + '. Replace it?')) {
-            say('Not saved.');
-            return;
-          }
-          return fetch(url, {
-            method: 'POST', credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify(payload)
-          }).then(function (response) {
-            return response.json().then(function (body) { return { ok: response.ok, body: body }; });
-          }).then(function (result) {
-            if (!result.ok) {
-              var fields = (result.body && result.body.fields) || {};
-              var reasons = Object.keys(fields).map(function (key) { return fields[key]; });
-              say('The look was not saved. ' + (reasons.length ? reasons.join(' ') : (result.body && result.body.error) || ''));
-              return;
-            }
-            if (result.body && Array.isArray(result.body.items)) looks = result.body.items;
-            name.value = '';
-            closePanels();
-            say('Saved “' + title + '” (' + plural(settingCount(payload)) + '). It is listed under “Apply a saved look” for this kind of part.');
+          return (taken ? window.__studio.messages.confirmStep({ title: 'Replace the saved look “' + title + '”?', body: taken.component_type === record.type ? 'The old one is gone for good.' : 'The old one is for another kind of part.', confirm: 'Replace', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+            if (!yes) { say('Not saved.'); return; }
+            return fetch(url, {
+              method: 'POST', credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+              body: JSON.stringify(payload)
+            }).then(function (response) {
+              return response.json().then(function (body) { return { ok: response.ok, body: body }; });
+            }).then(function (result) {
+              if (!result.ok) {
+                var fields = (result.body && result.body.fields) || {};
+                var reasons = Object.keys(fields).map(function (key) { return fields[key]; });
+                say('The look was not saved. ' + (reasons.length ? reasons.join(' ') : (result.body && result.body.error) || ''));
+                return;
+              }
+              if (result.body && Array.isArray(result.body.items)) looks = result.body.items;
+              name.value = '';
+              closePanels();
+              say('Saved “' + title + '” (' + plural(settingCount(payload)) + '). It is listed under “Apply a saved look” for this kind of part.');
+            });
           });
         }).catch(function () { say('The look was not saved. Check the connection and try again.'); });
       });

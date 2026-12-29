@@ -189,8 +189,7 @@ ${full ? ROWS_SHELL.slice(1) + "\n  " + SAVE_FETCH + "\n" : ""}  var list = find
     if (!added && (populated(savedArea) || !populated(next))) return true;
     var publish = document.querySelector('#lg-publish-status');
     return !publish || publish.getAttribute('data-effective-status') !== 'active' ||
-      window.confirm('Cancel leaves your changes unsaved. OK saves with the funnel’s Facebook pixel switched ' +
-        (populated(next) ? 'off.' : 'on.'));
+      confirmStep({ title: 'Move Facebook tracking?', body: populated(next) ? 'The funnel pixel switches off.' : 'The funnel pixel switches on.', confirm: 'Move', cancel: 'Cancel' });
   }` : ""}
   var fieldNumber = 0;
   var applyEditor;
@@ -945,7 +944,8 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
     }
     ${full ? String.raw`var body = JSON.stringify(submitted);
     var repeat = unconfirmed && unconfirmed.body === body;
-    if (!repeat && !confirmFacebookMove(submitted)) {
+    return Promise.resolve(repeat || confirmFacebookMove(submitted)).then(function (yes) {
+    if (!yes) {
       showStatus('Unsaved changes');
       return;
     }
@@ -994,6 +994,7 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
           : 'Unsaved changes');
       });`}
     });
+    ${full ? "});" : ""}
   }
 
   save.addEventListener('click', function () {

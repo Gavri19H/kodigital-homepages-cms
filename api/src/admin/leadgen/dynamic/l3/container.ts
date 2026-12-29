@@ -279,11 +279,14 @@ const showAs: DynInspectorGroup = {
           var current = foldNode(root, node);
           if (!current || foldNode(root, root.lgFoldNode) !== current) return;
           var at = (current.children || []).indexOf(foldNode(root, item));
-          if (at < 0 || !window.confirm('Remove this Fold-out item and its parts?')) return;
-          current.children.splice(at, 1);
-          drawFoldItems(current, root);
-          if (root.getAttribute('data-insp-covers') !== itemsControl) showFoldWarning(current, root, 'collapsible');
-          foldChanged(root);
+          if (at < 0) return;
+          return window.__studio.messages.confirmStep({ title: 'Remove this item?', body: 'Its parts go too.', confirm: 'Remove', cancel: 'Cancel' }).then(function (yes) {
+            if (!yes) { return; }
+            current.children.splice(at, 1);
+            drawFoldItems(current, root);
+            if (root.getAttribute('data-insp-covers') !== itemsControl) showFoldWarning(current, root, 'collapsible');
+            foldChanged(root);
+          });
         });
         actions.appendChild(remove);
         row.appendChild(actions);

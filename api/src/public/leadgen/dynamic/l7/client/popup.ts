@@ -316,7 +316,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   if (active?.section === section && isOpen()) return false;
   const el = section ? engine.sectionEl(index) as LgDynSectionHost | null : null;
   if (!section || !el?.parentNode || el.getAttribute("data-lg-section-id") !== sectionPublicId) {
-    if (rule === undefined) console.warn(`Pop-up section "${sectionPublicId}" was not delivered.`);
+    console.warn(`Pop-up section "${sectionPublicId}" was not delivered.`);
     return false;
   }
   if (stack && isOpen() && !under) {

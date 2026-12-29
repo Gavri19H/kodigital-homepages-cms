@@ -1,3 +1,4 @@
+import { CHANGED_ELSEWHERE } from "../../save-fetch";
 import { FLOW_MESSAGE } from "./flow-editor";
 import { SAVE_FETCH } from "../../save-fetch";
 import { escapeHtml } from "../../../templates/layout";
@@ -110,7 +111,7 @@ const EDITOR_SAVE = `    var pending;
         if (check.some(function (key) {
           var now = JSON.stringify(fresh[key]);
           return now !== JSON.stringify(settings[key]) && now !== JSON.stringify(edited[key]);
-        })) throw new FlowError('Changed in another window. Copy your change, reload, then save again.');
+        })) throw new FlowError(${JSON.stringify(CHANGED_ELSEWHERE)});
         if (!changed.length) return accept(sent);
         changed.forEach(function (key) {
           if (edited[key] === undefined) delete fresh[key];

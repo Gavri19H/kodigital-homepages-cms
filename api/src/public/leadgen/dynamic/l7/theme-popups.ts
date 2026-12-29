@@ -29,7 +29,7 @@ const messages = {
   page_behind: "Choose Dims or Dims and blurs for the page behind the pop-up.",
   close_button: "Choose None or × top right for the close button.",
   tap_outside_closes: "Choose whether tapping outside closes the pop-up.",
-  width_desktop: "Enter a whole number between 280 and 720 pixels for the desktop width.",
+  width_desktop: "Enter a desktop width of 280 to 960 pixels.",
 };
 
 export function popupThemeValues(value: Record<string, unknown> = {}) {
@@ -54,7 +54,7 @@ export function popupThemeValues(value: Record<string, unknown> = {}) {
     ...((close_button === "none" || close_button === "top_right") && { close_button }),
     ...(typeof tap_outside_closes === "boolean" && { tap_outside_closes }),
     ...(typeof width_desktop === "number" && Number.isInteger(width_desktop) &&
-      width_desktop >= 280 && width_desktop <= 720 && { width_desktop }),
+      width_desktop >= 280 && width_desktop <= 960 && { width_desktop }),
   };
 }
 

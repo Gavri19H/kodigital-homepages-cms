@@ -89,7 +89,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
       <div class="l8-controls"><label><span class="form-label">Product offer</span>
         <select class="form-select" aria-label="Product offer" id="l8-product-offer">${available.map(o => option(o.id, o.label)).join("")}</select>
       </label><button type="button" class="btn btn-secondary" id="l8-add"${available.length ? "" : " disabled"}>Add</button></div>
-      <div id="l8-price-list-gaps" class="alert alert-warning" role="status"${auction.price_list_gaps.length ? "" : " hidden"}>${auction.price_list_gaps.map(
+      <div id="l8-price-list-gaps" class="studio-note is-warning" role="status"${auction.price_list_gaps.length ? "" : " hidden"}>${auction.price_list_gaps.map(
         gap => `<div>${escapeHtml(priceListWarning(gap))}</div>`,
       ).join("")}</div>
       <div class="table-wrapper"><table class="table"><thead><tr><th>Product offer</th><th>Provider</th><th>Mode</th><th>Share %</th><th></th></tr></thead>
@@ -344,11 +344,13 @@ ${asks ? "    savedShares = shares();\n" : ""}    message.textContent = 'Saved';
   rules.addEventListener('click', function (e) {
     if (!e.target.hasAttribute('data-l8-remove-rule')) { return; }
     var row = e.target.closest('[data-l8-rule]');
-    if (!window.confirm('Remove this rule for good?\\n\\n' + row.querySelector('span').textContent)) { return; }
-    request('/rules/' + encodeURIComponent(row.getAttribute('data-l8-rule')), 'DELETE', undefined, function () {
-      rules.removeChild(row);
-      byId('l8-no-rules').hidden = !!rules.querySelector('[data-l8-rule]');
-      message.textContent = 'Rule removed.';
+    return window.__studio.messages.confirmStep({ title: 'Delete this rule?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+      if (!yes) { return; }
+      request('/rules/' + encodeURIComponent(row.getAttribute('data-l8-rule')), 'DELETE', undefined, function () {
+        rules.removeChild(row);
+        byId('l8-no-rules').hidden = !!rules.querySelector('[data-l8-rule]');
+        message.textContent = 'Rule removed.';
+      });
     });
   });
   byId('l8-try-form').addEventListener('submit', function (e) {

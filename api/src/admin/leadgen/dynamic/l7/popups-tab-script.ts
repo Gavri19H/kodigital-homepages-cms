@@ -587,7 +587,9 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   }).then(function (settings) {
     data = settings;
     function warnPlaced(name) {
-      append(warnings, 'p', name + ' is also placed on a page. Remove it from the page; pop-ups open from these rules.').className = 'alert alert-warning';
+      window.__studio.messages.panelNote(append(warnings, 'div', ''), {
+        kind: 'warning', text: name + ' is on a page. Check the first page too.'
+      });
     }
     data.popups.forEach(function (p) {
       if (p.placed) warnPlaced(p.name);

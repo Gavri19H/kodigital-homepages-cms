@@ -438,13 +438,15 @@ registerInspectorWidget({
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).some(function (key) {
         return key !== 'after_answer' && key !== 'answer_toast';
       })) { tSay(view, 'Raw data holds only after_answer and answer_toast.'); return; }
-      if (!window.confirm('Replace this toast\\'s settings with the raw data? Save checks it before writing.')) return;
-      view.afterAnswer = parsed.after_answer;
-      view.rawAfterAnswer = true;
-      view.toast = parsed.answer_toast && typeof parsed.answer_toast === 'object' ? parsed.answer_toast : {};
-      toastShow(view);
-      tSay(view, 'Raw data applied. Save to keep it.');
-      toastEdit(view);
+      return window.__studio.messages.editRaw().then(function (yes) {
+        if (!yes) { return; }
+        view.afterAnswer = parsed.after_answer;
+        view.rawAfterAnswer = true;
+        view.toast = parsed.answer_toast && typeof parsed.answer_toast === 'object' ? parsed.answer_toast : {};
+        toastShow(view);
+        tSay(view, 'Raw data applied. Save to keep it.');
+        toastEdit(view);
+      });
     });
   }
   function toastShow(view) {

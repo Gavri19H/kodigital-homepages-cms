@@ -70,7 +70,7 @@ const runtime: LgDynRuntime = {
   loadPack(url) {
     return new Promise((resolve, reject) => {
       document.head.append(Object.assign(document.createElement("script"), {
-        src: url, defer: true, async: false, onload: () => resolve(), onerror: reject,
+        src: url, defer: true, async: false, onload: () => resolve(), onerror: () => reject(new Error("Failed to load script " + url)),
       }));
     });
   },

@@ -676,6 +676,8 @@ const fieldScript = String.raw`
         if (!status || row.p17KeyAsk !== ask) return;
         var own = byName[row.getAttribute('data-l8-key')];
         var shared = byName[row.getAttribute('data-p17-key-shared')];
+        var remove = row.querySelector('[data-l8-action="remove-key"]');
+        if (remove) remove.hidden = !own;
         p17KeySetShow(status, own, shared);
       });
     }, function () {}).then(function () { keys.p17KeyRefresh = false; });

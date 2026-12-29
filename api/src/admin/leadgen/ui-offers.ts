@@ -1282,8 +1282,10 @@ function offerModalScript(native = false): string {
     if (first) { first.focus(); }
   }
   function requestCloseModal() {
-    if (dirty && !window.confirm('Discard unsaved offer changes?')) { return; }
-    closeModal();
+    return (dirty ? window.__studio.messages.confirmStep({ title: 'Discard unsaved changes?', body: '', confirm: 'Discard', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+      if (!yes) { return; }
+      closeModal();
+    });
   }
   if (cancelBtn) { cancelBtn.addEventListener('click', requestCloseModal); }
   modal.addEventListener('click', function (e) { if (e.target === modal) { requestCloseModal(); } });
@@ -1532,15 +1534,17 @@ const LG_OFFERS_LIST_ACTIONS_SCRIPT = `
 
   // §9.6 archive — reversible status flip (the default DELETE archives).
   function onArchive(id, name) {
-    if (!window.confirm('Archive offer "' + name + '"? It can be re-activated from the editor.')) { return; }
-    getJson('DELETE', API + encodeURIComponent(id)).then(function (res) {
-      if (res.ok) {
-        window.showToast('Offer archived', 'success');
-        window.setTimeout(function () { window.location.reload(); }, 600);
-        return;
-      }
-      window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
-    }).catch(function () { window.showToast('Failed to archive offer', 'error'); });
+    return window.__studio.messages.confirmStep({ title: 'Archive this offer?', body: 'You can reactivate it later.', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
+      if (!yes) { return; }
+      getJson('DELETE', API + encodeURIComponent(id)).then(function (res) {
+        if (res.ok) {
+          window.showToast('Offer archived', 'success');
+          window.setTimeout(function () { window.location.reload(); }, 600);
+          return;
+        }
+        window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
+      }).catch(function () { window.showToast('Failed to archive offer', 'error'); });
+    });
   }
 
   // §7.1 Usage row action — the full §7.4 report (read-only "where is this used").
@@ -2633,9 +2637,9 @@ function renderEligibilityBanner(o: OfferDetail): string {
   const verdict = o.eligibility ?? null;
   if (verdict === null) return "";
   if (verdict.eligible) {
-    return `<div class="lg-eligibility-banner lg-eligible" data-eligibility-banner="eligible" role="status" data-old-label="Eligible for live auction">Ready for the live auction</div>`;
+    return `<div class="studio-note is-plain" data-eligibility-banner="eligible" role="status" data-old-label="Eligible for live auction">Ready for the live auction</div>`;
   }
-  return `<div class="lg-eligibility-banner lg-blocked" data-eligibility-banner="blocked" role="alert">
+  return `<div class="studio-note is-warning" data-eligibility-banner="blocked" role="alert">
   <strong data-old-label="Blocked from live auction:">Blocked from the live auction:</strong>
   ${renderEligibilityReasons(verdict.reasons, o)}
   <div class="lg-eligibility-links">
@@ -2688,7 +2692,7 @@ function renderDuplicatedBanner(info: DuplicatedInfo | null): string {
     info.pending !== null && info.pending > 0
       ? `<li data-dup-pending="${info.pending}">${info.pending} additional placement${info.pending === 1 ? "" : "s"} copied blank &mdash; set a value before going live</li>`
       : "";
-  return `<div class="lg-dup-banner" data-dup-banner role="status">
+  return `<div class="studio-note is-plain" data-dup-banner role="status">
   <strong>Duplicated from ${escapeHtml(info.from)}</strong> &mdash; a new draft (test status untested; blocked from live auction until tested).
   <ul>${items}${pending}</ul>
 </div>`;
@@ -3509,25 +3513,27 @@ ${builder ? "        return notStored('Save not confirmed. Try again.');\n" : ` 
   if (archiveBtn) {
     archiveBtn.addEventListener('click', function () {
       var name = root.getAttribute('data-offer-name') || 'this offer';
-      if (!window.confirm('Archive offer "' + name + '"? It can be re-activated from the Partner tab.')) { return; }
-      ${builder ? `var sent = saveBtn.lgArchiveSent();
-      fetch(apiUrl, { method: 'DELETE', credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json' }, ${JSON.stringify(LOOK_VERSION)}) }).then(function (r) {
-        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
-      })` : "getJson('DELETE', apiUrl)"}.then(function (res) {
-        if (res.ok) {
-          dirty = false;
-${builder ? `          saveBtn.lgTook(res.body, sent);
-          saveBtn.lgArchived();
-          // The menu closed under the focus: back to its button, as at Escape.
-          var opener = document.querySelector('.offer-head .builder-context>summary');
-          if (opener && (!document.activeElement || document.activeElement === document.body)) { opener.focus({ preventScroll: true }); }
-` : ""}          window.showToast('Offer archived', 'success');
-          window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
-          return;
-        }
-${builder ? "        if (res.status >= 500) { saveBtn.lgArchiveLost(sent); window.showToast('Save not confirmed. Try again.', 'error'); return; }\n" : ""}        window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
-      }).catch(function () {
-${builder ? "        saveBtn.lgArchiveLost(sent);\n" : ""}        window.showToast('${builder ? "Save not confirmed. Try again." : "Failed to archive offer"}', 'error');
+      return window.__studio.messages.confirmStep({ title: 'Archive this offer?', body: 'You can reactivate it later.', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        ${builder ? `var sent = saveBtn.lgArchiveSent();
+        fetch(apiUrl, { method: 'DELETE', credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json' }, ${JSON.stringify(LOOK_VERSION)}) }).then(function (r) {
+          return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+        })` : "getJson('DELETE', apiUrl)"}.then(function (res) {
+          if (res.ok) {
+            dirty = false;
+  ${builder ? `          saveBtn.lgTook(res.body, sent);
+            saveBtn.lgArchived();
+            // The menu closed under the focus: back to its button, as at Escape.
+            var opener = document.querySelector('.offer-head .builder-context>summary');
+            if (opener && (!document.activeElement || document.activeElement === document.body)) { opener.focus({ preventScroll: true }); }
+  ` : ""}          window.showToast('Offer archived', 'success');
+            window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
+            return;
+          }
+  ${builder ? "        if (res.status >= 500) { saveBtn.lgArchiveLost(sent); window.showToast('Save not confirmed. Try again.', 'error'); return; }\n" : ""}        window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
+        }).catch(function () {
+  ${builder ? "        saveBtn.lgArchiveLost(sent);\n" : ""}        window.showToast('${builder ? "Save not confirmed. Try again." : "Failed to archive offer"}', 'error');
+        });
       });
     });
   }

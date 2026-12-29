@@ -597,7 +597,8 @@ const partsWidgetScript = String.raw`
     slot.appendChild(directions);
     slot.appendChild(button('Delete (asks first on live screens)', 'data-p06-outline', 'delete', function () {
       if (!locate()) return;
-      if (!ctx.live || window.confirm('Delete this part from the screen?')) inspector.studio.remove(copy);
+      if (!ctx.live) inspector.studio.remove(copy);
+      else window.__studio.messages.confirmStep({ title: 'Delete this part?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) { if (yes) inspector.studio.remove(copy); });
     }));
   }
   inspector.widget('r6-p06-3', {

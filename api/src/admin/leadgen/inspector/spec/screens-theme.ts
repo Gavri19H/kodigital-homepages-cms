@@ -249,7 +249,7 @@ const themeDetailBindings: Record<string, Binding> = {
   [popupTab + "backdrop-darkness"]: savedField("dyn.popups.backdrop", { absentOption: "", pruneEmpty: true, number: { min: 0, max: 90, step: 1 } }),
   [popupTab + "close-button"]: savedKey("K7b-27", { valueMap: choices({ None: "none", "× top right": "top_right" }) }),
   ...switchBindings,
-  [popupTab + "width-on-desktop"]: savedKey("K7b-29", { absentOption: "", pruneEmpty: true, number: { min: 280, max: 720, step: 1 } }),
+  [popupTab + "width-on-desktop"]: savedKey("K7b-29", { absentOption: "", pruneEmpty: true, number: { min: 280, max: 960, step: 1 } }),
   [popupTab + "sheet-font"]: savedField("dyn.popups.font", {
     absentOption: "Theme", pruneEmpty: true, valueMap: choices({ Lexend: "lexend", Roboto: "roboto", Poppins: "poppins" }),
   }),

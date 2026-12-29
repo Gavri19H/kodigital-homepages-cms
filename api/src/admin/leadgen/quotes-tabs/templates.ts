@@ -1,3 +1,4 @@
+import { CHANGED_ELSEWHERE } from "../save-fetch";
 // LeadGen admin UI — Quotes editor, TEMPLATES tab module (LEADGEN-REWORK-03
 // §12 P4, contract §8.3 — rebuilt per docs/leadgen/rework/design-pack/
 // templates.html). Layout: elements list LEFT (292px, A–H existing box
@@ -1684,7 +1685,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     var body = res.body || {}, fields = body.fields || {};
     if (res.status === 409 && !body.in_use && (body.fix_url || body.funnels)) { return 'Not applied. Move this funnel to the new engine first.'; }
     if (res.status === 409 && body.starting_template) { return 'Starting templates stay. Make a copy.'; }
-    if (res.status === 412) { return 'Changed in another window. Copy your change, reload, then save again.'; }
+    if (res.status === 412) { return ${JSON.stringify(CHANGED_ELSEWHERE)}; }
     if (res.status === 404 || fields.template_id || fields.default_template_id) { return GONE; }
     return last || NOT_SAVED;
   }

@@ -684,34 +684,38 @@ const AUCTION_LIST_SCRIPT = `
     var archiveId = el.getAttribute('data-auction-archive');
     if (archiveId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Archive this Auction?')) { return; }
-      fetch('/api/admin/leadgen/auctions/' + encodeURIComponent(archiveId), {
-        method: 'PATCH', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ status: 'archived' })
-      }).then(function (r) {
-        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
-      }).then(function (res) {
-        if (!res.ok) { window.alert((res.body && res.body.error) || 'Archive failed'); return; }
-        window.location.reload();
-      }).catch(function () { window.alert('Archive request failed'); });
-      return;
+      return window.__studio.messages.confirmStep({ title: 'Archive this auction?', body: '', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        fetch('/api/admin/leadgen/auctions/' + encodeURIComponent(archiveId), {
+          method: 'PATCH', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ status: 'archived' })
+        }).then(function (r) {
+          return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
+        }).then(function (res) {
+          if (!res.ok) { window.alert((res.body && res.body.error) || 'Archive failed'); return; }
+          window.location.reload();
+        }).catch(function () { window.alert('Archive request failed'); });
+        return;
+      });
     }
     var reactivateId = el.getAttribute('data-auction-reactivate');
     if (reactivateId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Reactivate this Auction?')) { return; }
-      fetch('/api/admin/leadgen/auctions/' + encodeURIComponent(reactivateId), {
-        method: 'PATCH', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ status: 'active' })
-      }).then(function (r) {
-        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
-      }).then(function (res) {
-        if (!res.ok) { window.alert((res.body && res.body.error) || 'Reactivate failed'); return; }
-        window.location.reload();
-      }).catch(function () { window.alert('Reactivate request failed'); });
-      return;
+      return window.__studio.messages.confirmStep({ title: 'Reactivate this auction?', body: '', confirm: 'Reactivate', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        fetch('/api/admin/leadgen/auctions/' + encodeURIComponent(reactivateId), {
+          method: 'PATCH', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ status: 'active' })
+        }).then(function (r) {
+          return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
+        }).then(function (res) {
+          if (!res.ok) { window.alert((res.body && res.body.error) || 'Reactivate failed'); return; }
+          window.location.reload();
+        }).catch(function () { window.alert('Reactivate request failed'); });
+        return;
+      });
     }
     var deleteId = el.getAttribute('data-auction-delete');
     if (deleteId) {
@@ -1412,7 +1416,7 @@ function renderBucketRow(
 // state (mockup 4) or a load error. Not shown while a share's rules are open.
 function renderBucketsCard(view: BucketsView, fields: readonly RuleBuilderField[]): string {
   const missing = view.shareMissing
-    ? `<p class="alert alert-warning" data-share-missing>That share wasn't found. It may have been deleted. Here are the Buckets.</p>`
+    ? `<p class="studio-note is-warning" data-share-missing>That share wasn't found. It may have been deleted. Here are the Buckets.</p>`
     : "";
   const msg = `<p id="lg-bk-msg" class="lg-bk-err" role="alert" hidden></p>`;
   if (!view.loaded) {
@@ -1542,7 +1546,7 @@ function renderShareSettingsCard(view: BucketsView, participating: Participating
   const fillShown = st.multi_offer === "enabled_unique" && st.backfill === "enabled" ? "enabled_unique" : st.backfill;
   const payoutTypes = mixedPayoutWarning(st.mixed_payout_warn === 1, participating);
   const warn = payoutTypes.length > 0
-    ? `<div class="lg-warn" data-mixed-payout-warn>Mixed payouts · ${escapeHtml(payoutTypes.join(", "))} · Prefer a fixed amount for the lowest accepted bid</div>`
+    ? `<div class="studio-note is-warning" data-mixed-payout-warn>Mixed payouts · ${escapeHtml(payoutTypes.join(", "))} · Prefer a fixed amount for the lowest accepted bid</div>`
     : "";
   const shares = bucket.shares.map((s) => ({ public_id: s.public_id, name: s.name, share_pct: s.share_pct }));
   const blob = JSON.stringify({ bucket: bucket.public_id, share: share.public_id, shares }).replace(/</g, "\\u003c");
@@ -3000,8 +3004,8 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     if (missing.length > 0) {
       var note = byId('lg-a-rule-msg');
       if (note) {
-        note.textContent = 'Offer ' + missing.join(', ') + ' no longer runs in this auction, so it is left out. Saving removes it from this rule.';
-        note.className = 'alert alert-warning';
+        note.textContent = 'Saving removes inactive offers from this rule.';
+        note.className = 'studio-note is-warning';
         note.hidden = false;
       }
     }
@@ -3050,23 +3054,25 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     }
     // F27: a rule added in a share's rules is saved in that share.
     if (shareId !== '' && !editing) { payload.share_id = shareId; }
-    if (editing && editingMissing.length > 0 && !window.confirm('Offer ' + editingMissing.join(', ') + ' no longer runs in this auction. Save without it?')) { return; }
-    var url = editing ? apiBase + '/rules/' + encodeURIComponent(editingRuleId) : apiBase + '/rules';
-    if (ruleAddBtn) { ruleAddBtn.disabled = true; }
-    ${builder ? "sendTagged(editing ? 'rule:' + editingRuleId : 'rule', " : "fetch("}url, {
-      method: editing ? 'PATCH' : 'POST', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify(payload)
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
-      .then(function (res) {
-        if (res.ok) { dirty = false; window.location.reload(); return; }
-        if (ruleAddBtn) { ruleAddBtn.disabled = false; }
-        var msg = errorText(res.body, editing ? 'Save failed.' : 'Add failed.');
-        showMsg('lg-a-rule-msg', (res.status === 409 ? 'Conflict: ' : '') + msg, false);
-      }, function () {
-        if (ruleAddBtn) { ruleAddBtn.disabled = false; }
-        showMsg('lg-a-rule-msg', editing ? 'Save failed. Check your connection and try again.' : 'Add failed. Check your connection and try again.', false);
-      });
+    return (editing && editingMissing.length > 0 ? window.__studio.messages.confirmStep({ title: 'Save without inactive offers?', body: 'These offers no longer run here.', confirm: 'Save', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+      if (!yes) { return; }
+      var url = editing ? apiBase + '/rules/' + encodeURIComponent(editingRuleId) : apiBase + '/rules';
+      if (ruleAddBtn) { ruleAddBtn.disabled = true; }
+      ${builder ? "sendTagged(editing ? 'rule:' + editingRuleId : 'rule', " : "fetch("}url, {
+        method: editing ? 'PATCH' : 'POST', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify(payload)
+      }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
+        .then(function (res) {
+          if (res.ok) { dirty = false; window.location.reload(); return; }
+          if (ruleAddBtn) { ruleAddBtn.disabled = false; }
+          var msg = errorText(res.body, editing ? 'Save failed.' : 'Add failed.');
+          showMsg('lg-a-rule-msg', (res.status === 409 ? 'Conflict: ' : '') + msg, false);
+        }, function () {
+          if (ruleAddBtn) { ruleAddBtn.disabled = false; }
+          showMsg('lg-a-rule-msg', editing ? 'Save failed. Check your connection and try again.' : 'Add failed. Check your connection and try again.', false);
+        });
+    });
   }
   if (ruleAddBtn) { ruleAddBtn.addEventListener('click', saveRule); }
   if (ruleCancelBtn) { ruleCancelBtn.addEventListener('click', function () { resetRuleForm(false); }); }
@@ -3096,13 +3102,15 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     }
     var delId = el.getAttribute('data-delete-rule');
     if (delId) {
-      if (!window.confirm('Delete this rule?')) { return; }
-      ${builder ? "sendTagged('rule:' + delId, " : "fetch("}apiBase + '/rules/' + encodeURIComponent(delId), {
-        method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
-      }).then(${builder ? `function (r) {
-        if (r.status === 412) { return r.json().then(function (j) { showMsg('lg-a-rules-msg', errorText(j, ''), false); }); }
-        dirty = false; window.location.reload();
-      }` : "function () { dirty = false; window.location.reload(); }"});
+      return window.__studio.messages.confirmStep({ title: 'Delete this rule?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        ${builder ? "sendTagged('rule:' + delId, " : "fetch("}apiBase + '/rules/' + encodeURIComponent(delId), {
+          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+        }).then(${builder ? `function (r) {
+          if (r.status === 412) { return r.json().then(function (j) { showMsg('lg-a-rules-msg', errorText(j, ''), false); }); }
+          dirty = false; window.location.reload();
+        }` : "function () { dirty = false; window.location.reload(); }"});
+      });
     }
   });
 
@@ -3528,8 +3536,10 @@ ${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucke
     }
     var del = closestWith(t, 'data-bucket-delete');
     if (del) {
-      if (!window.confirm('Delete the Bucket "' + (del.getAttribute('data-bucket-name') || '') + '"? Its shares and their rules stop running. The rules stay saved, but no visitor gets them.')) { return; }
-      bkAction(del, 'DELETE', '/buckets/' + encodeURIComponent(del.getAttribute('data-bucket-delete') || ''), undefined, "Couldn't delete the Bucket. Nothing was changed. Try again.");
+      return window.__studio.messages.confirmStep({ title: 'Delete this bucket?', body: 'Its shares and rules stop running.', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        bkAction(del, 'DELETE', '/buckets/' + encodeURIComponent(del.getAttribute('data-bucket-delete') || ''), undefined, "Couldn't delete the Bucket. Nothing was changed. Try again.");
+      });
     }
   });
 

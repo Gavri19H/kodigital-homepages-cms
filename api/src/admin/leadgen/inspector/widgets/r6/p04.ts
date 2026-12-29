@@ -269,10 +269,12 @@ registerInspectorWidget({
         nameReferences(node, names).then(function (feeds) {
           if (row.inspectorLock !== permission) return;
           var message = feeds.length ? feeds.join('\\n') : 'No offer fields or routing rules use these answer keys.';
-          if (!window.confirm(message + '\\n\\nUnlock both name keys?')) return;
-          permission.unlocked = true;
-          inputs.forEach(function (input) { input.removeAttribute('disabled'); });
-          unlock.hidden = true;
+          return window.__studio.messages.confirmStep({ title: 'Unlock both name keys?', body: 'Changing keys can break saved connections.', confirm: 'Unlock', cancel: 'Cancel' }).then(function (yes) {
+            if (!yes) { return; }
+            permission.unlocked = true;
+            inputs.forEach(function (input) { input.removeAttribute('disabled'); });
+            unlock.hidden = true;
+          });
         }).catch(function () { status.textContent = 'Could not check where these answer keys are used. Try again.'; })
           .then(function () { unlock.disabled = false; });
       });

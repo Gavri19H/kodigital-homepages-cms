@@ -978,8 +978,15 @@ const sharesSaveScript = `var sharesSent = '', sharesTag = saveAllocBtn ? saveAl
       return true;
     }
     function send() {
-      if (!allocationRunning && before && after && before.id !== after.id &&
-          !window.confirm('Switch all visitors from version ' + before.label + ' to version ' + after.label + '?')) return false;
+      if (!allocationRunning && before && after && before.id !== after.id) {
+        return window.__studio.messages.confirmStep({
+          title: 'Switch all visitors to version ' + after.label + '?',
+          body: 'Version ' + before.label + ' gets none.', confirm: 'Switch', cancel: 'Cancel'
+        }).then(function (yes) { return yes && writeShares(); });
+      }
+      return writeShares();
+    }
+    function writeShares() {
       sharesSent = JSON.stringify(shares);
       return saveSharesReq(shares, sharesTag).then(function (res) {
         if (res.ok && res.body && res.body.ok === true && res.body.shares_tag) return stored(res.body.shares_tag, res.body.running_revision);
@@ -2419,7 +2426,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         if (JSON.stringify(current) === JSON.stringify(before)) return JSON.stringify(current) !== JSON.stringify(draft);
         if (sameStored(current, draft)) return false;
         if (sameStored(current, getPath(unansweredFrame, path))) return true;
-        throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
+        throw new Error(${JSON.stringify(CHANGED_ELSEWHERE)});
       });
       acceptPageFrame(target, fresh);
       unansweredFrame = null;
@@ -2437,7 +2444,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       if (target !== saveTargetFunnelPublicId()) throw new Error('The selected funnel changed. Review your changes and save again.');
       return putFrame(funnelBase, put);
     });
-    ${inspectorHost ? `if (listClash) return Promise.reject(new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.'));
+    ${inspectorHost ? `if (listClash) return Promise.reject(new Error(${JSON.stringify(CHANGED_ELSEWHERE)}));
     if (unansweredFrame) return afterUnanswered(url, opened, target, function () { return putFrame(funnelBase, put); });
     ` : ""}// A theme write advances the pair tag. Never adopt a different frame.
     if (renewFrame) return ${inspectorHost ? "saveFetch" : "fetch"}(url, { credentials: 'same-origin' }).then(function (reply) {
@@ -2474,7 +2481,7 @@ ${inspectorHost ? `          // Changed here since the press: it goes on top of 
 ` : ""}          else overlap = true;
         });
         if (overlap) {
-          throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
+          throw new Error(${JSON.stringify(CHANGED_ELSEWHERE)});
         }
         reverted.forEach(function (path) { ${inspectorHost ? "if (takenBack(path)) " : ""}frameDirtyPaths.delete(path); });
         acceptPageFrame(target, fresh);
@@ -7386,6 +7393,11 @@ ${inspectorHost ? `  // Escape returns keyboard focus to the opener. Let a fresh
   // With "remove" the dialog is a question: the safe answer has the focus, so Enter keeps the funnel.
   function renderGuard(blockers, title, remove${inspectorHost ? ", again" : ""}) {
     var guard = document.querySelector('[data-board-guard]');
+    ${inspectorHost ? `if (remove) {
+      window.__studio.messages.confirmStep({ title: title, body: blockers.join('\\n'), confirm: again || 'Delete', cancel: 'Cancel' })
+        .then(function (yes) { if (yes) remove(); });
+      return;
+    }` : ""}
     var bodyEl = document.querySelector('[data-board-guard-body]');
     if (!guard || !bodyEl) { return; }
     while (bodyEl.firstChild) { bodyEl.removeChild(bodyEl.firstChild); }
@@ -9583,8 +9595,15 @@ ${inspectorHost ? "    hideMsg('lg-quote-error');\n" : ""}    card.hidden = fals
 
   function makePublishDraft(liveSites) {
     var names = liveSites.map(function (site) { return site.name; });
-    if (${inspectorHost ? "liveSites.length && " : ""}!window.confirm('Make this funnel a draft? It will turn off on ' + names.join(', ') + '.')) return;
-    publishWrite(function () {
+${inspectorHost ? `    if (names.length) {
+      var where = names.length > 1 ? names.length + ' sites' : names[0] && names[0].length <= 24 ? names[0] : 'one site';
+      return window.__studio.messages.confirmStep({ title: 'Make this funnel a draft?', body: 'It turns off on ' + where + '.', confirm: 'Make draft', cancel: 'Cancel' })
+        .then(function (yes) { if (yes) writeDraft(); });
+    }
+    writeDraft();
+    function writeDraft() {
+` : `    if (!window.confirm('Make this funnel a draft? It will turn off on ' + names.join(', ') + '.')) return;
+`}    publishWrite(function () {
       var path = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation';
       // PUT replaces the whole activation. Read its saved slug and overrides,
       // and never include unsaved edits from a Sites or Per site control.
@@ -9662,7 +9681,7 @@ ${inspectorHost ? `              // A site refused before keeps its old tag unti
         })` : ""};
       });
     }${inspectorHost ? ", 'draft'" : ""});
-  }
+${inspectorHost ? "    }\n" : ""}  }
 
   function choosePublishStatus(target${inspectorHost ? ", pressed" : ""}) {
 ${inspectorHost ? `    // Only a person's press speaks, not the check that calls again. A second press of the running status is silent.
