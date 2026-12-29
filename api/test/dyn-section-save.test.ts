@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { animation, openEditor, reload, save, world } from "./helpers/dyn-t226-page";
+import { saveSection } from "./helpers/dyn-look-section-save";
 import { pickIn, readLists } from "./helpers/dyn-t235-pieces";
 
 for (const width of [390, 1280]) {
@@ -14,7 +15,7 @@ for (const width of [390, 1280]) {
         contentType: "text/html",
         body: '<button id="lg-section-save">Save</button><p data-insp-save-status>Not confirmed</p>',
       }));
-      await expect(save(p)).rejects.toThrow(/expected visible Saved\..*Not confirmed/);
+      await expect(saveSection(p, { timeout: 6000, everyone: true })).rejects.toThrow(/expected visible Saved\..*Not confirmed/);
       expect(p.sent.filter(r => r.method === "PATCH").map(r => r.status)).toEqual([200]);
     } finally { await w.close(); }
   }, 60_000);

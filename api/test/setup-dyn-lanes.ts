@@ -1,4 +1,4 @@
-import { afterAll, expect } from "vitest";
+import { expect } from "vitest";
 import { chromium, type BrowserContext, type Page } from "playwright";
 import { chromium as core } from "playwright-core";
 import { installReady, watchRequests } from "./helpers/page-ready";
