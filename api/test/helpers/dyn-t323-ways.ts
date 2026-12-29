@@ -124,12 +124,14 @@ export async function previewed(f: Funnel): Promise<Record<string, string>> {
   }
   await f.press(seen(p, "[data-overlay-close]").first()); return out;
 }
-/** A pop-up of this funnel's kind, its row in the funnel's screens beside the middle screen's. Seeds only. */
+/** A pop-up that a rule of this funnel opens over the middle screen, and its row in the funnel's screens. Seeds only.
+ *  The store takes a screen row for a pop-up only while a rule of the funnel opens it. */
 export async function popup(f: Funnel, row: Obj): Promise<string> {
   const made = await f.kit.send("POST", "/sections", { section_name: `Pop-up of ${f.q.funnel}`, activity: "quote_funnel", vertical: "life", headline_text: "A pop-up", status: "active", display_mode: "popup", continue_mode: "button",
     content_json: { components: [{ type: "QuestionHeadline", question_id: "title", bind: "section_headline" }, { type: "TextBlock", question_id: "words", props: { role: "body", text: "Words of the pop-up" } }, { type: "ContinueButton", question_id: "next", props: { label: "Continue" } }] } });
-  const id = String(made.public_id);
-  await f.kit.send("PUT", `/dyn/l12/flow?quote_id=${f.q.id}`, { v: 1, screens: [{ section: f.middle, ...f.mine() }, ...(Object.keys(row).length ? [{ section: id, ...row }] : [])] });
+  const id = String(made.public_id), rules = [{ id: "rule_1", popup: id, trigger: { kind: "time_on_screen", seconds: 600 }, where: [f.middle], once: false }];
+  f.kit.database.prepare("INSERT OR REPLACE INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at) VALUES (?, 'popups', ?, datetime('now'))").run(f.number, JSON.stringify({ rules }));
+  await f.kit.send("PUT", `/dyn/l12/flow?quote_id=${f.q.id}`, { v: 1, screens: [{ section: f.middle, ...f.mine() }, { section: id, ...row }] });
   return id;
 }
 /** The look a saw screen has once these draws lie over it. */

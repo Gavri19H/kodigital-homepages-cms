@@ -2,14 +2,14 @@
 // two quick presses, nothing stored without a Save, a pop-up's Preview. Written blind, from the batch page alone.
 // RUN (from api): npx vitest run test/dyn-t323-7-ways.test.ts -t "ways: opened" (or "another", "half filled", "quick|stored|pop-up").
 import { afterEach, describe, it } from "vitest";
-import { openKit } from "./helpers/t02-nothing-lost";
+import { openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { BESIDE, Funnel, Lines, N, ROLE, WIDTHS, drawn, fits, setting, wanted, type Choice, type Key, type Kit, type Seen } from "./helpers/dyn-t323-screens";
 import { ADDRESS, HIDE, bytes, chooseFunnel, holdNext, kept, openAt, otherScreen, over, panel, popup, previewed } from "./helpers/dyn-t323-ways";
 
 const TIME = 220_000;
 let kit: Kit | null = null;
 afterEach(async () => { await kit?.close(); kit = null; }, 60_000);
-const start = async (width: number) => { kit = await openKit({ hasTouch: width === 390 }); return Funnel.make(kit, width, {}); };
+const start = async (width: number, screen: Obj = {}) => { kit = await openKit({ hasTouch: width === 390 }); return Funnel.make(kit, width, screen); };
 const choice = (key: Key, name: string): Choice => setting(key).choices.find(c => c.name === name)!;
 const sorted = (o: object) => N(Object.entries(o).sort());
 
@@ -34,9 +34,20 @@ async function agree(say: Lines, f: Funnel, what: string) {
   if (no) return say.note(what, `the canvas ${s.header ? "draws" : "hides"} the header; Header: ${no}`);
   say.is(`${what}: panel and canvas say the same`, `panel '${says}', canvas ${hidden ? "hides" : "draws"} the header`, `panel '${says}', canvas ${s.header ? "draws" : "hides"} the header`);
 }
+/** Background 'A theme colour' pressed, no colour picked. Gives the list of colours. */
+async function halfFilled(say: Lines, f: Funnel) {
+  const row = f.row("background");
+  await f.press(row.getByRole("button", { name: "A theme colour", exact: true }).filter({ visible: true }).first()); await f.editor!.waitForTimeout(900);
+  const list = row.locator('select[name="background_role"]').filter({ visible: true }).first(), there = await list.count() > 0;
+  say.is("'A theme colour' shows its list", true, there);
+  say.note("the colour that stands there before one is picked", there && await list.inputValue() || "none");
+  return there ? list : null;
+}
 /** A second funnel, of a second quote, that shows the same middle screen with its logo on the right. */
 async function second(f: Funnel): Promise<Funnel> {
   const g = await Funnel.make(kit!, f.width, null); g.q.sections[1] = f.middle;
+  // On, as the real database has them. openKit's fixture leaves them off; the old screens' rows then outlive their pages and a second save of the pages meets them (500).
+  kit!.database.exec("PRAGMA foreign_keys = ON");
   await kit!.send("PUT", `/variants/${g.q.variant}`, { pages: g.q.sections.map((section_id, i) => ({ name: `Page ${i + 1}`, slots: [{ kind: "fixed", section_id }] })) });
   await g.seed({ logo_align: "right" }); return g;
 }
@@ -93,22 +104,30 @@ for (const width of WIDTHS) describe(`${width}`, () => {
   for (const [key, name, title] of [["header", HIDE, "half filled"], ["back-button", "Arrow only", "half filled, Arrow only first"]] as [Key, string, string][]) it(`T323 ways: ${title} ${width}`, async () => {
     const say = new Lines(title, width), f = await start(width), was = await bytes(kit!, f), from = kit!.sent.length;
     await f.open(); const before = await begin(say, f); await f.settings();
-    const first = await follows(say, f, before, key, choice(key, name)), p = f.editor!, row = f.row("background");
-    await f.press(row.getByRole("button", { name: "A theme colour", exact: true }).filter({ visible: true }).first()); await p.waitForTimeout(900);
-    const list = row.locator('select[name="background_role"]').filter({ visible: true }).first();
-    say.is("'A theme colour' shows its list", 1, await list.count());
-    const picked = await list.count() ? await list.inputValue() : "";
-    say.note("the colour that stands there before one is picked", picked || "none");
+    const first = await follows(say, f, before, key, choice(key, name)), p = f.editor!, list = await halfFilled(say, f);
     const { header, logo, side, back } = over(before, choice(key, name).draws), half = { header, logo, side: logo ? side : "none", back, words: before.words };
     drawn(say, `'A theme colour' with no colour picked: the canvas keeps ${setting(key).name} '${name}'`, await f.canvas(x => fits(x, half)), half);
     say.is(`'A theme colour' with no colour picked: the panel keeps ${setting(key).name}`, name, await f.says(key));
-    if (await list.count()) {
+    if (list) {
       await list.selectOption(ROLE); await p.waitForTimeout(400);
       const w = wanted(over(first, half), choice("background", "A theme colour"), await f.themeColour("canvas"));
       drawn(say, `a colour picked: the canvas draws both`, await f.canvas(x => fits(x, w)), w);
       say.is("a colour picked: another colour than before", "not " + before.colour, w.colour, !!w.colour && w.colour !== before.colour);
       say.is("a colour picked: the panel says both", [name, `A theme colour ${ROLE}`], [await f.says(key), await f.says("background")]);
     }
+    await kept(say, kit!, was, from, f); say.end();
+  }, TIME);
+
+  it(`T323 ways: half filled, the colour row first ${width}`, async () => {
+    const say = new Lines("half filled, the colour row first", width), f = await start(width), was = await bytes(kit!, f), from = kit!.sent.length;
+    await f.open(); const before = await begin(say, f); await f.settings(); await halfFilled(say, f);
+    const { header, logo, side, back, words } = before, stands = { header, logo, side, back, words }, hides = { header: false, logo: false, side: "none", back, words };
+    drawn(say, "'A theme colour' with no colour picked: the canvas keeps its header", await f.canvas(x => fits(x, stands)), stands);
+    if (await f.pick(say, "header", choice("header", HIDE))) {
+      say.is("then Header: the panel says", HIDE, await f.says("header"));
+      drawn(say, "then Header 'Hide on this screen': the canvas hides it", await f.canvas(x => fits(x, hides)), hides);
+    }
+    if (await f.pick(say, "header", "Theme")) drawn(say, "Header back to Theme: it stands again on the canvas", await f.canvas(x => fits(x, stands)), stands);
     await kept(say, kit!, was, from, f); say.end();
   }, TIME);
 
@@ -170,6 +189,27 @@ for (const width of WIDTHS) describe(`${width}`, () => {
       const old = BEFORE[`${page} ${width}`];
       if (old) say.is(`Preview, ${page}: as on the start version`, old, saw.replaceAll(id, "ID")); else say.note(`BEFORE ${page}`, N(saw));
     }
+    await kept(say, kit!, was, from, f); say.end();
+  }, TIME);
+
+  it(`T323 ways: a pop-up not saved yet ${width}`, async () => {
+    const say = new Lines("a pop-up not saved yet", width), f = await start(width, { header: "hide" }), was = await bytes(kit!, f), from = kit!.sent.length;
+    await f.open(); await f.settings();
+    const saved: Partial<Seen> = { header: false, logo: false, back: "words" }; drawn(say, "to begin with, the canvas as saved", await f.canvas(x => fits(x, saved)), saved);
+    await f.press(f.row("show-as").getByRole("button", { name: "A pop-up", exact: true }).filter({ visible: true }).first()); await f.editor!.waitForTimeout(900);
+    say.is("Show as: the panel says", "A pop-up", await f.says("show-as"));
+    const both: Partial<Seen> = { header: true, logo: true }, before = await f.canvas(x => fits(x, both));
+    drawn(say, "'A pop-up' not saved: the canvas draws header and logo", before, both);
+    const no = await panel(f, "background"), c = choice("background", "A theme colour");
+    if (no) say.note("NOT HERE", `Background on a pop-up: ${no}`);
+    else if (await f.pick(say, "background", c)) {
+      const colour = await f.themeColour("canvas"), w: Partial<Seen> = { ...both, colour };
+      say.is("Background: the panel says", `${c.name} ${ROLE}`, await f.says("background"));
+      drawn(say, "Background 'A theme colour', not saved: the canvas follows", await f.canvas(x => fits(x, w)), w);
+      say.is("Background: another colour than before", "not " + before.colour, colour, !!colour && colour !== before.colour);
+    }
+    const mode = (kit!.database.prepare("SELECT display_mode FROM leadgen_sections WHERE public_id = ?").get(f.middle) as Obj).display_mode;
+    say.is("the section is still stored as a screen", "screen", mode ?? "screen");
     await kept(say, kit!, was, from, f); say.end();
   }, TIME);
 });
