@@ -1988,17 +1988,20 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
   }
 
   // The frame response includes the funnel's own looks in frame_config.
+  // The previous frame stays in boot while a target read is pending or fails.
+  var frameFunnel;
   // Only effective_frame includes a width inherited from the saved theme.
   function paintContentWidth() {
     var field = q(panelRoot(), '[data-frame-key="section_slot.max_width_px"]');
     if (!field) return;
-    var frame = boot && boot.frame, path = 'section_slot.max_width_px';
+    var target = targetFunnelPublicId();
+    var frame = boot && frameFunnel === target ? boot.frame : null, path = 'section_slot.max_width_px';
     var note = getPath(frame, 'unmatched_notes.theme-frame/background/content-area/width-on-desktop');
     var width = getPath(frame, 'effective_frame.' + path);
     var own = getPath(frame, 'frame_config.' + path);
     var show = note && !field.value;
     if (typeof width === 'number' && own !== width && Number(field.value) === (own == null ? width : own)) {
-      var funnel = boardFunnelBy(targetFunnelPublicId());
+      var funnel = boardFunnelBy(target);
       var template = funnel && funnel.frame_template_id && findTemplateByDbId(funnel.frame_template_id);
       show = funnel && (!funnel.frame_template_id || template) && width !== getPath(template, 'frame_json.' + path);
     }
@@ -2578,7 +2581,7 @@ ${builder ? ELEMENT_SCRIPT.slice(1) + FOOTER_EXTRAS + "\n" : ""}  function wireF
         ${builder ? "" : "if (!pending) note.hidden = true;"}
         // The next preview compares its draft with the last saved frame.
         if (boot) boot.frame = saved;
-        ${builder ? "paintContentWidth();" : ""}
+        ${builder ? "frameFunnel = targetFunnelPublicId();\n        paintContentWidth();" : ""}
         myFrame = deepClone(draft);
         card.value = ${builder ? "card.hasAttribute('data-el-own') ? getPath(draft, 'section_slot.card') || '' : " : ""}value;
         scheduleCanvasPreview();
@@ -4090,7 +4093,7 @@ ${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelNa
       if (targetFunnel !== targetFunnelPublicId()) { return; }
       if (res.ok && res.body) {
         myFrame = deepClone(res.body.frame_config || {}) || {};
-        if (boot) { boot.frame = res.body; }${builder ? "\n        paintPicked();" : ""}
+        if (boot) { boot.frame = res.body; }${builder ? "\n        frameFunnel = targetFunnel;\n        paintPicked();" : ""}
         announceTargetFunnelFrame(targetFunnel, res.body);${hasControls ? "\n        syncProgressIconRow();" : ""}
         cleanPanelFields = panelFrameFields();
       }
@@ -4294,7 +4297,7 @@ ${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelNa
 
   // --- init ---------------------------------------------------------------
   function init() {
-    boot = loadBoot();
+    boot = loadBoot();${builder ? "\n    frameFunnel = boot && boot.funnel_public_id;" : ""}
     myFrame = deepClone((boot && boot.frame && boot.frame.frame_config) || {}) || {};
     cleanPanelFields = panelFrameFields();
     lastRealProgressStyle = (boot && boot.frame && boot.frame.effective_frame && boot.frame.effective_frame.progress && boot.frame.effective_frame.progress.style !== 'hidden')

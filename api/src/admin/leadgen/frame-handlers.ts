@@ -424,7 +424,8 @@ async function showFrameLooks(
   const drawn = saved ? mergeThemeLooks(saved, own) : own;
   // The column caps the slot independently of the width on the content inside it.
   // Keep the inherited cap out of the editable frame, even when it is narrower.
-  const capKey = "size.max_width@desktop", cap = drawn?.column?.[capKey];
+  const capKey = drawn?.column?.["size.max_width@desktop"] != null ? "size.max_width@desktop" : "size.max_width";
+  const cap = drawn?.column?.[capKey];
   const columnWidth = drawn?.column?.["size.width@desktop"] ?? drawn?.column?.["size.width"];
   if (typeof cap === "number" && saved?.column?.[capKey] === cap && own?.column?.[capKey] === undefined
     && !(typeof columnWidth === "string" && columnWidth.endsWith("px") && parseFloat(columnWidth) <= cap)) {
