@@ -43,6 +43,16 @@
     ["size.row_width", "size.width", "size.max_width"]
   ],
   "values": {
+    "text.divider_word": {"maxChars": 40, "only_role": "divider", "reader": "markup"},
+    "box.divider_line": {"reader": "markup", "only_role": "divider", "enum": ["thin", "thick", "dashed"]},
+    "size.divider_width": {"reader": "markup", "only_role": "divider", "enum": ["full", "short_centred"]},
+    "box.divider_draw": {"reader": "markup", "only_role": "divider", "enum": ["no", "left", "centre"]},
+    "place.icon_columns": {"reader": "markup", "only_role": "body_text", "int": [1, 2]},
+    "size.list_icon": {"reader": "markup", "only_role": "body_text", "enum": ["small", "medium", "large"]},
+    "box.icon_ticks": {"reader": "markup", "only_role": "body_text", "enum": ["shown", "tick_one_one"]},
+    "box.badge_layout": {"reader": "markup", "only_role": "body_text", "enum": ["pills", "horizontal", "stacked"]},
+    "box.logo_colour": {"reader": "markup", "only_role": "body_text", "enum": ["original", "greyed_out"]},
+    "box.logo_motion": {"reader": "markup", "only_role": "body_text", "enum": ["still", "scroll_loop"]},
     "box.fill.type": {
       "enum": [
         "solid",

@@ -728,6 +728,7 @@ export interface EffectiveFrameConfig {
   // (so template defaults + effectiveFrame output stay byte-identical for
   // pre-P5a configs). frame.ts reads each defensively (`?? []`).
   free_text?: FrameFreeTextEntry[];
+  help?: { enabled?: boolean; url?: string };
   brand_logos?: FrameBrandLogosConfig;
   cta_slots?: FrameCtaSlotConfig[];
   trust_rows?: FrameTrustRowConfig[];
@@ -2208,6 +2209,16 @@ function validateRedirect(value: unknown, push: FramePush): void {
 
 const FRAME_TOPLEVEL_CUSTOM: Record<string, (value: unknown, push: FramePush) => void> = {
   free_text: validateFreeText,
+  help(value, push) {
+    if (!isRecord(value) || (value.enabled !== undefined && typeof value.enabled !== "boolean")) {
+      push("error", "frame.help.enabled", "Turn Help on or off.");
+      return;
+    }
+    if ((value.enabled || value.url != null) &&
+        (typeof value.url !== "string" || !SAFE_HREF_RE.test(value.url.trim()))) {
+      push("error", "frame.help.url", "Enter a valid Help link.");
+    }
+  },
   brand_logos: validateBrandLogos,
   cta_slots: validateCtaSlots,
   trust_rows: validateTrustRows,

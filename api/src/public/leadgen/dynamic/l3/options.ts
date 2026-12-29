@@ -79,7 +79,7 @@ export type StepsOptions = { colour?: FunnelColour };
 // T5 G11: "Scratch to reveal". The cover is a theme colour or the container's
 // first own picture; "popup" is the pop-up section opened when it is revealed.
 export type ScratchOptions = {
-  cover: FunnelColour | "picture"; cover_pattern?: "stripes" | "plain" | "sparkles";
+  cover: FunnelColour | "picture"; cover_pattern?: "stripes" | "plain" | "sparkles" | "ticket";
   text?: string; popup?: string; hint?: true; confetti?: true;
   // L6a-23 K6a-35 / K6a-39: absent = Scratch / the content is simply uncovered.
   how_opens?: "tap_flip" | "tap_open"; gift_appears?: "pops" | "fades";
@@ -1267,10 +1267,10 @@ export const scratchOption = optionGroup<ScratchOptions>(
       else report("cover", "Add a picture to this container to use it as the cover.");
     } else if (isFunnelColour(cover)) projected = { cover };
     else report("cover", "Pick a theme colour or the first picture for the cover.");
-    if (cover_pattern === "stripes" || cover_pattern === "sparkles") {
+    if (cover_pattern === "stripes" || cover_pattern === "sparkles" || cover_pattern === "ticket") {
       if (projected) projected.cover_pattern = cover_pattern;
     } else if (cover_pattern !== undefined && cover_pattern !== "plain") {
-      report("cover_pattern", "Choose Stripes, Plain or Sparkles for the cover pattern.");
+      report("cover_pattern", "Choose Stripes, Plain, Sparkles or Ticket.");
     }
     if (text !== undefined && text !== "") {
       if (typeof text === "string" && text.length <= 80) {

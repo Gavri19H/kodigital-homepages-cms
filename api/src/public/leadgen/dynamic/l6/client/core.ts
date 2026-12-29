@@ -51,6 +51,7 @@ export interface VisualCtx {
   format(value: unknown, ref?: ValueRef, defaultFormat?: string, fallback?: string): string;
   /** Prepare the formatted number once. Its drawer supplies the fill progress. */
   countUp?(el: HTMLElement, value: string, prefix?: string, suffix?: string): (progress: number) => void;
+  resetColors?(): void;
   color(token: VisualToken | "card_background" | "button_primary_text"): string;
   svg(tag: string, attrs: Record<string, string | number>): SVGElement;
   reduced: boolean;
@@ -120,7 +121,7 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
   // The part's own colour is fixed when it renders. An inherited one is read
   // per draw: a ranked list item can set or change it after this part rendered.
   const own = root.style.getPropertyValue(override);
-  const line = () => (own || getComputedStyle(root).getPropertyValue(override)).trim();
+  const colors = new Map<VisualToken, string>();
   // CR-S3-3: tokens are read on the chart's own root first, so a look's chart colours written on the chart host reach
   // the drawers; with nothing stored there the page root's values are read as before.
   const chartStyle = getComputedStyle(root), pageStyle = getComputedStyle(document.documentElement);
@@ -210,11 +211,17 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
       // value as-is. An explicit format (including "as_is") always owns its text.
       return result !== undefined && (chosen || result !== String(value)) ? result : fallback;
     },
+    resetColors() { colors.clear(); },
     color(token) {
       if (token === "card_background") return "var(--lg-dyn-role-card_background,var(--lg-card))";
       if (token === "button_primary_text") return "var(--lg-dyn-role-button_primary_text)";
-      const picked = token === "line" && line();
-      return picked || themeColor(token, theme);
+      let value = colors.get(token);
+      if (value === undefined) {
+        const picked = token === "line" && (own || chartStyle.getPropertyValue(override)).trim();
+        value = picked || themeColor(token, theme);
+        colors.set(token, value);
+      }
+      return value;
     },
     svg(tag, attrs) {
       const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -240,7 +247,8 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
   let seconds = fill.seconds;
 
   // Snapshot the picked values and text for a draw, outside the frame loop.
-  function prepare() {
+  function prepare(initial = false) {
+    if (!initial) ctx.resetColors?.();
     root.textContent = "";
     if (title?.trim()) root.setAttribute("aria-label", ctx.text(title) || kind);
     // Drawers can position the shared count. Its normal flow follows the drawing.
@@ -295,7 +303,7 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
     };
   }
 
-  let frame = prepare();
+  let frame = prepare(true);
   let progress = 0;
   let linearProgress = 0;
   function draw(t: number, refreshing?: boolean, elapsed = t) {

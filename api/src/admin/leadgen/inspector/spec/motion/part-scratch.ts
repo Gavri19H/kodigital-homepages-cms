@@ -56,7 +56,7 @@ export const part: EntrySpecPart = {
     // dynamic/l3/options.ts:1089–1092,1106–1117,1144–1148.
     [entry + "/style/cover-pattern"]: {
       ...scratchKey("K6a-36"), absentOption: "Plain", valueMap: [
-        { option: "Stripes", stored: "stripes" }, { option: "Plain", stored: "plain" }, { option: "Sparkles", stored: "sparkles" },
+        { option: "Stripes", stored: "stripes" }, { option: "Plain", stored: "plain" }, { option: "Sparkles", stored: "sparkles" }, { option: "Ticket", stored: "ticket" },
       ],
     },
     [entry + "/style/how-it-opens"]: {

@@ -404,7 +404,7 @@ export const KEYS_6A: readonly KeyDef[] = [
     id: "K6a-36",
     record: "part",
     path: "props.dyn.scratch.cover_pattern",
-    type: "enum: stripes / plain / sparkles",
+    type: "enum: stripes / plain / sparkles / ticket",
     owner: "6a",
     status: "new",
     drawnStart: "Stripes",

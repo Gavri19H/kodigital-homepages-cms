@@ -5605,7 +5605,23 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
 }
 
 export function renderImageBlock(node: LeadgenComponentNode, design: DefaultFunnelDesign): string {
-  return propStr(node, "source") === "auto_logo"
+  const source = propStr(node, "source");
+  if (source === "success_tick" || source === "gift_cards" || source === "reward_steps") {
+    const tick = '<path d="M17 33l10 10 21-23" fill="none" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>';
+    const art = source === "success_tick"
+      ? `<svg role="img" aria-label="Success" width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#20b66b"/>${tick}</svg>`
+      : source === "gift_cards"
+        ? `<svg role="img" aria-label="Gift cards" width="280" viewBox="0 0 280 164" style="max-width:100%;filter:drop-shadow(0 4px 12px #ffd16688)">` +
+          ["#7250cd", "#ff843d"].map((color, i) =>
+            `<g transform="translate(${i ? 104 : 20} ${i ? 46 : 18}) rotate(${i ? 12 : -12} 78 48)"><rect width="156" height="96" rx="11" fill="${color}" stroke="#fff"/>` +
+            '<path d="M39 0v96M0 42h156" stroke="#ffe59c" stroke-width="10"/><path d="M39 42Q1 11 23 12Q36 12 39 42Q43 10 58 12Q77 14 39 42Z" fill="none" stroke="#fff3c2" stroke-width="5"/></g>'
+          ).join("") + '</svg>'
+        : `<svg role="img" aria-label="Step 3 complete" width="72" viewBox="0 0 72 176"><path d="M26 26V150" stroke="#ced6e2" stroke-width="3"/>` +
+          [1, 2, 3].map((n, i) => `<g transform="translate(26 ${26 + i * 62})"><circle r="22" fill="#f3f6ff" stroke="#bbc9eb"/><text text-anchor="middle" y="7" font-size="20" font-weight="700" fill="#193560">${n}</text></g>`).join("") +
+          `<g transform="translate(42 138) scale(.4)"><circle cx="32" cy="32" r="32" fill="#20b66b"/>${tick}</g></svg>`;
+    return `<div class="lg-image-block"${hydration(node)} style="display:flex;justify-content:center">${art}</div>`;
+  }
+  return source === "auto_logo"
     ? renderImageBlockAutoLogo(node, design)
     : renderImageBlockMedia(node, design);
 }

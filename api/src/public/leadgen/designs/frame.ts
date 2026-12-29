@@ -1890,6 +1890,9 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     footer +
     footerOrphans +
     belowFooterEls +
+    (frame.help?.enabled === true && isNonEmptyStr(frame.help.url) && SAFE_HREF_RE.test(frame.help.url.trim())
+      ? `<a href="${escapeHtml(frame.help.url.trim())}" target="_blank" rel="noopener noreferrer" style="position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:1000;display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:var(--lg-primary,#1b3a5c);color:var(--lg-on-primary,white);font:600 14px sans-serif;text-decoration:none">Help</a>`
+      : "") +
     benefitAt.bottom +
     discV2Bottom +
     discModal +

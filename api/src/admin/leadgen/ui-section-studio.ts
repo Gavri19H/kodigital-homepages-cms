@@ -19237,7 +19237,12 @@ ${inspector ? `  function pruneRemovedChoices(node, previous) {
     mediaPickTarget = target;
     var overlay = document.getElementById('lg-media-picker');
     if (overlay) { overlay.className = 'lg-media-picker-overlay'; }
-    ${inspector ? "if (overlay && overlay.openAiPictures) { overlay.openAiPictures(true); }" : "loadMediaList();"}
+    ${inspector ? `if (overlay) {
+      var title = target && target.kind === 'video' ? 'Choose video' : 'Pictures: Create with AI';
+      overlay.setAttribute('aria-label', title);
+      overlay.querySelector('.studio-events-head .form-label').textContent = title;
+      if (overlay.openAiPictures) overlay.openAiPictures(true);
+    }` : "loadMediaList();"}
   }
   function applyMediaPick(storageKey) {
     var target = mediaPickTarget;
