@@ -154,6 +154,31 @@ for (const [i,width] of [390,1280].entries()) {
         if(phone!==null)expect.soft(await columnWidth(w,width),"Phone column").toBe(phone);
       }
     }));
+    for(const {name,base,expected} of [
+      {name:"T427.2-24 order:196 theme base width",base:300,expected:{desktop:300,note:true}},
+      {name:"T427.2-24 order:196 theme base wider",base:900,expected:{desktop:600,note:false}},
+    ])it(name+" "+width,T,()=>inWorld(width,{},async w=>{
+      const {item}=await w.kit.send("POST","/themes",{
+        name:"Navy",
+        roles:{brand_primary:"#1B3A5C",accent:"#E85D26",page_bg:"#F5F7FA",card:"#FFFFFF",text:"#1A1F36",success:"#0E7C3A",error:"#D32F2F"},
+        typography:{headline_font:"Newsreader",body_font:"Inter",base_px:16},
+        controls:{field_height:"medium",button_size:"m",corners:"rounded"},
+        looks:{column:{"size.max_width":base}},
+      },{"X-Look-Version":"1"});
+      await w.kit.send("PUT",`/funnels/${w.funnel}/theme`,{theme_json:{theme_id:item.id}});
+      const phone=width===390?await columnWidth(w,width):null;
+      await send(w,f=>{f.section_slot={...f.section_slot,max_width_px:600};});
+      await enter(w);
+      const setting=await control(w,SETTINGS.content);
+      verify("Template Content width",reads(setting),"600");
+      const field=w.page.locator('[data-t127=place] [data-frame-key="section_slot.max_width_px"]:visible');
+      verify("Content width field",await field.count(),1);
+      const words=await field.evaluate(e=>e.closest(".form-group").innerText.replace(/\s+/g," ").trim());
+      const note=/theme.{0,40}(width|overrid|wins|first|priority|instead|300|900)|width.{0,40}theme/i.test(words);
+      const desktop=await columnWidth(w,1280);
+      expect.soft({desktop,note},words).toEqual(expected);
+      if(phone!==null)expect.soft(await columnWidth(w,width),"Phone column").toBe(phone);
+    }));
     for(const live of [true,false])it("T427.2-17 P07:R8-028 "+(live?"live Add Card, cancel and agree ":"non-live Add Card without confirmation ")+width,T,async()=>{
       const stage=await newStage();
       try{await addCardPart(stage,width,live);}finally{await stage.close();}
