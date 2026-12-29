@@ -1213,7 +1213,7 @@ ${page === "traffic-split" ? `    // An auction in two windows: with the tag of 
     return typeof el.matches !== 'function' || el.matches('script, style, template, dialog, [role="dialog"], [role="alert"], [role="status"], .alert, .modal, [data-native-keep]');
   }
   if (root && typeof root.contains === 'function' && root.contains(host)) {
-    for (var node = host; node && node !== root; node = node.parentElement) {
+    for (var node = host; node && node !== root && node.parentElement; node = node.parentElement) {
       Array.prototype.forEach.call(node.parentElement.children, function (sibling) {
         if (sibling !== node && !keep(sibling)) sibling.setAttribute('data-insp-native-hidden', '');
       });

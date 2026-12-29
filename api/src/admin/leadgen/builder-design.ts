@@ -1333,10 +1333,10 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 }
 /* On a phone Save settings keeps its place and its refusal stands under it. */
 @media(max-width:640px){
-  /* Keep the normal 82px header and 12px bottom clearance. Only the
-     scrolling table gives way as either Save grows to fit its message. */
+  /* The panel keeps the height it has without a message, so the lower Save stays where it is.
+     Only the scrolling table gives way as either Save grows to fit its message. */
   [data-builder] #lg-quote-editor .lg-qpanel.active[data-fo-hosting=scr-event-plan]:has([data-l11-refused]){
-    display:flex;flex-direction:column;max-height:calc(var(--lg-view,100dvh) - 94px);
+    display:flex;flex-direction:column;
     & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;min-height:0}
     & .builder-head{flex-shrink:0}
   }

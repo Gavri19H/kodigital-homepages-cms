@@ -164,6 +164,8 @@ async function settings(r: SizeRow) {
     .evaluateAll((elements: any[]) => elements.flatMap(e => {
       const caption = [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").trim();
       if (!caption) return [];
+      // “When picked, set” names each answer in a child between two quotes: the quotes alone are no name.
+      const named = /[\p{L}\p{N}]/u.test(caption) ? caption : e.innerText.replace(/\s+/g, " ").trim();
       const context = [];
       for (let parent = e.parentElement; parent; parent = parent.parentElement) {
         const key = parent.dataset.inspTab || parent.dataset.partFold || parent.dataset.inspGroup
@@ -174,7 +176,7 @@ async function settings(r: SizeRow) {
         }
         if (key !== undefined) context.unshift(key);
       }
-      return [[...context, caption].join(" ")];
+      return [[...context, named].join(" ")];
     }));
   return { ids, names };
 }
