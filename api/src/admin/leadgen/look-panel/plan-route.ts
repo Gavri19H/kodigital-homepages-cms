@@ -43,6 +43,8 @@ type Obj = Record<string, unknown>;
 const ANSWER_HEIGHT_LIMITS: Record<string, readonly [number, number]> = {
   "props.dyn.choice_look.card_height": [8, 640], "props.dyn.choice_look.min_height": [24, 320],
 };
+// An older number outside its limits here switches off the whole group on the page, so its box names the stored number.
+const FIELD_NUMBER = /^props\.dyn\.field_appearance\./;
 type Engine = "dyn" | "classic";
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 const words = (s: string) => s.replace(/[._]/g, " ");
@@ -259,8 +261,9 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   }
   // T320.2: an older exact size without a look value is still the number drawn: its box shows it.
   if (scope === "part" && typeof role === "string" && isObj(reply["values"])) for (const r of partRows) {
-    const key = r.draws?.[0], old = (r.binding?.path ?? "").split(".").reduce<unknown>((v, k) => isObj(v) ? v[k] : undefined, isObj(current) ? current["node"] : undefined);
-    if (!key || r.role !== role || r.binding.valueMap?.length || typeof old !== "number" || reply["values"][key] != null || !partRows.some(name => sameSize(name, r))) continue;
+    const group = r.kind === "look" && FIELD_NUMBER.test(r.binding?.path ?? "");
+    const key = r.draws?.[0] ?? (group ? r.look[0] : undefined), old = (r.binding?.path ?? "").split(".").reduce<unknown>((v, k) => isObj(v) ? v[k] : undefined, isObj(current) ? current["node"] : undefined);
+    if (!key || r.role !== role || r.binding.valueMap?.length || typeof old !== "number" || reply["values"][key] != null || !(group || partRows.some(name => sameSize(name, r)))) continue;
     const [min, max] = ANSWER_HEIGHT_LIMITS[r.binding.path ?? ""] ?? [-Infinity, Infinity];
     if (old < min || old > max) continue;
     reply["values"][key] = key === "size.height" ? old + "px" : old;
