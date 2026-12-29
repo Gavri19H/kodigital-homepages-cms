@@ -5,7 +5,7 @@ import { picture } from "./helpers/cms-design";
 import { answers, byName, deadLine, dot, line, log, look, notWhole, planted, reached, settle, stands, toTop, unlike, type Look } from "./helpers/dyn-t343b";
 let s: Stage, old = "", now = () => Response.json({ error: "no" }, { status: 422 }); const T = 170_000;
 const mine = (m: string, path: string) => m === "POST" && path === API + "/sections", NOT_SAVED = "Not saved. Try again.", UNSURE = "Save not confirmed. Try again.";
-const name = (p: Page) => p.getByRole("textbox", { name: "Section name", exact: true }), title = (p: Page) => p.getByRole("textbox", { name: "Title", exact: true }).filter({ visible: true }).first();
+const name = (p: Page) => p.getByRole("textbox", { name: "Section name", exact: true }), title = (p: Page) => p.getByRole("textbox", { name: /^Title(?: Enter a title\.)?$/ }).filter({ visible: true }).first();
 const save = (p: Page) => button(p, "Save"), rail = (p: Page) => p.getByRole("complementary").filter({ has: p.getByRole("tab", { name: "Layers", exact: true }) }).first();
 const rows = (n: string) => s.db.prepare("SELECT * FROM leadgen_sections WHERE section_name = ? ORDER BY id").all(n) as Obj[];
 const both = (what: string, body: (width: number, c: any) => Promise<void>) => { for (const width of [390, 1280]) it(`${what}, ${width}px`, () => run(`343.3 ${what} ${width}`, c => body(width, c)), T); };
@@ -16,7 +16,7 @@ async function addButton(p: Page) { await button(p, "Add").click(); await settle
 const layers = async (p: Page) => (await rail(p).getByRole("listitem").allInnerTexts()).at(0)?.replace(/\s+/g, " ") ?? "";
 const pickSection = async (p: Page) => { await rail(p).getByRole("button", { name: /^Section/ }).first().click(); await settle(p); };
 /** All that New section asks for, and a Button. */
-async function fill(p: Page, n: string) { await name(p).fill(n); await title(p).fill("Walk off the weight"); await put(p, "Activity", "quote_funnel"); await put(p, "Vertical", "finance"); await addButton(p); }
+async function fill(p: Page, n: string) { await name(p).fill(n); await title(p).fill("Walk off the weight"); await put(p, "Activity", "Quote funnel"); await put(p, "Vertical", "finance"); await addButton(p); }
 async function open(width: number, c: { look(p: Page): void }) { const p = await s.open(width, width === 390 ? 844 : 900); p.setDefaultTimeout(6000); c.look(p); const a = await answers(s, p, mine, () => now()), d = await deadLine(p, mine); await go(p, SECTIONS + "/new"); await ready(p); return { p, a, d }; }
 const saved = async (p: Page, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end && !/lgs_/.test(p.url());) await p.waitForTimeout(50); return /lgs_\w+/.exec(p.url())?.[0] ?? ""; };
 
@@ -53,8 +53,8 @@ describe("T343.3 New section", () => {
     a.asked.length = 0; await save(p).click(); const id = await saved(p); c.ok("Save opens the stored section at its own address", !!id && id === rows(n)[0]?.public_id, p.url()); const said = await stands(line(p, "Saved."), 2500); log(`SAVED. ${width}: ${said ? "not there" : "there"}`);
     c.is("no dot after Save", await dot(p, false), ""); c.is("sent", a.asked.length, 1);
     const check = async () => { await go(p, id ? editSection(id) : p.url()); await ready(p); const out: string[] = []; if (await name(p).inputValue() !== n) out.push("the name is " + await name(p).inputValue()); const l = await layers(p); if (!/Button/.test(l)) out.push("no Button in Layers"); await pickSection(p);
-      const t = await title(p).evaluate((e: any) => e.value ?? e.textContent); if (t.trim() !== "Walk off the weight") out.push("the title is " + t); for (const [k, v] of [["Activity", "quote_funnel"], ["Vertical", "finance"]] as const) { const w = await p.getByRole("combobox", { name: k, exact: true }).filter({ visible: true }).first().evaluate((e: any) => e.selectedOptions[0]?.textContent.trim()); if (w !== v) out.push(`${k} is ${w}`); }
-      if (await line(p, "New").count()) out.push("the state is still ‘New’"); const r = rows(n)[0]; if (!r || !/ContinueButton/.test(String(r.content_json))) out.push("no Button in the store"); return out; };
+      const t = await title(p).evaluate((e: any) => e.value ?? e.textContent); if (t.trim() !== "Walk off the weight") out.push("the title is " + t); for (const [k, v] of [["Activity", "Quote funnel"], ["Vertical", "finance"]] as const) { const w = await p.getByRole("combobox", { name: k, exact: true }).filter({ visible: true }).first().evaluate((e: any) => e.selectedOptions[0]?.textContent.trim()); if (w !== v) out.push(`${k} is ${w}`); }
+      if (await line(p, "New").count()) out.push("the state is still ‘New’"); const r = rows(n)[0]; if (r?.activity !== "quote_funnel") out.push("stored activity is " + r?.activity); if (!r || !/ContinueButton/.test(String(r.content_json))) out.push("no Button in the store"); return out; };
     await p.reload(); await ready(p); const bad = await check(); for (const b of bad) c.ok("after the reload: " + b, false);
     const r = rows(n)[0]; if (r) { const j = JSON.parse(r.content_json); j.components = j.components.filter((x: Obj) => x.type !== "ContinueButton"); s.db.prepare("UPDATE leadgen_sections SET content_json = ?, activity = 'other' WHERE id = ?").run(JSON.stringify(j), r.id); }
     c.is("plant", planted("343.3 After 4", "PLANTED the store loses the Button", width, bad, await check()), "");

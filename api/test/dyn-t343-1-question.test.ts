@@ -67,7 +67,21 @@ for (const width of [390, 1280]) describe(`T343.1 ${width}px`, () => {
     await s("change", () => H.change(p)); await s("asks", async () => { await H.askSave(p); });
     if (refused) await p.route((u: URL) => u.pathname.startsWith("/api/"), (r: any) => r.request().method() !== "GET" && !/preview|check/.test(r.request().url()) ? r.fulfill({ status: 422, contentType: "application/json", body: '{"error":"No copy today"}' }) : r.fallback());
     await s("the question closes", () => press("Edit a copy"));
-    await s("it asks for which funnel, as on the start version", async () => { const name = "Walk challenge · A", at = p.getByRole("button", { name, exact: true }).filter({ visible: true }).first(); await at.waitFor({ timeout: 6000 }); await H.photo(w!, row + "-which"); await at.click(); });
+    await s("it asks for which funnel", async () => {
+      const dialog = p.locator("dialog[open]"), list = dialog.getByRole("combobox", { name: "Funnel", exact: true });
+      const label = "Walk challenge · A", target = w!.funnels[0].variant;
+      await list.selectOption({ label });
+      const checkTarget = async () => await list.inputValue() === target ? "" : "wrong copy target";
+      const clean = await checkTarget();
+      if (clean) return clean;
+      await H.photo(w!, row + "-which");
+      await list.evaluate(e => { e.selectedOptions[0].value = "wrong"; });
+      heard("T343.1 " + row, await checkTarget(), /wrong copy target/, clean);
+      await list.evaluate((e, id) => { e.selectedOptions[0].value = id; }, target);
+      const request = p.waitForRequest(r => r.method() === "POST" && new URL(r.url()).pathname.endsWith("/sections/" + w!.id + "/duplicate"));
+      await dialog.getByRole("button", { name: "Copy", exact: true }).click();
+      if ((await request).postDataJSON().for_variant !== target) return "wrong variant sent";
+    });
     for (const till = Date.now() + (refused ? 2500 : 12_000); Date.now() < till && sections().length === before;) await p.waitForTimeout(100); await p.waitForTimeout(2000);
     const now = sections(), made = now.slice(before);
     w!.note(`COPY ${N({ made: made.map(x => [x.name, x.c.includes(H.NEXT)]), opened: made.some(x => p.url().includes(x.id)), used: made.length ? w!.s.db.prepare("SELECT count(*) AS n FROM leadgen_funnel_variant_sections v JOIN leadgen_sections x ON x.id = v.section_id WHERE x.public_id = ?").get(made[0].id).n : 0, says: (await p.locator("[role=alert], [role=status], .form-error").filter({ visible: true }).allInnerTexts()), focus: await H.focusOn(p, "Save", 100) })}`); await H.photo(w!, row);

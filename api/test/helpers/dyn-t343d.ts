@@ -114,7 +114,8 @@ export function savesTo(p: Page): Promise<string[]> {
   return area(p).evaluate((root: any) => { const drawn = (e: any) => e.checkVisibility() && e.getBoundingClientRect().height > 1, own = (e: any) => [...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" ").trim();
     return [...root.querySelectorAll("*")].filter((e: any) => drawn(e) && own(e) === "Saves to").map((name: any) => {
       let row = name; while (row.parentElement !== root && !row.querySelector("input, select")) row = row.parentElement;
-      return [...row.querySelectorAll("*")].filter((e: any) => drawn(e) && own(e) && !e.closest("button, select, option, svg") && own(e) !== "Saves to" && !/^🔒$/u.test(own(e)) && !/answer\d+/.test(own(e))).map(own).join(" | "); }); });
+      // A group can contain several named fields. Their own labels aren't help text.
+      return [...row.querySelectorAll("*")].filter((e: any) => drawn(e) && own(e) && !(e.control && row.contains(e.control) && drawn(e.control)) && !e.closest("button, select, option, svg") && own(e) !== "Saves to" && !/^🔒$/u.test(own(e)) && !/answer\d+/.test(own(e))).map(own).join(" | "); }); });
 }
 export type Sizes = Record<string, Record<string, string>>;
 /** Kinds of things in the open tab, each measure with the first place it was seen at. */
@@ -182,17 +183,45 @@ const FAULTS: [string, string][] = [
   ["Phone and computer", '<div style="position:absolute!important;left:2400px!important;width:90px!important">Past edge</div>']];
 /** A finding without the name of the thing it was seen on. */
 export const kindOf = (f: Finding) => `${f.rule}: ${f.says.replace(/: [^:]*$/, "")}`;
+/** Each answer owns its saved value. Two editors for the same answer are a duplicate. */
+async function onePlace(p: Page, root: string) {
+  const names = await labels(p, root);
+  if (root === panel) {
+    const values = await area(p).evaluate((el: any) => [...el.querySelectorAll("[data-choice-row]")].flatMap((row: any, index) =>
+      [...row.querySelectorAll("label[data-value-label]")].filter((label: any) => label.checkVisibility() && row.contains(label.control) && label.control.matches("[data-choice-field=value]"))
+        .map((label: any) => ({ name: label.textContent.trim() as string, index }))));
+    for (const { name, index } of values) {
+      const at = names.indexOf(name);
+      if (at !== -1) names[at] = `Answer ${index + 1} ${name}`;
+    }
+  }
+  return twice(names);
+}
 /** The picture first, then the shared check on the region, then a fault for each rule it measures. `old`: faults of the start version the page of the order doesn't name. */
 export async function look(p: Page, screen: string, region: Region, old: RegExp[], plants = true, finished: string[] = []): Promise<string[]> {
   const width = p.viewportSize()!.width, bad: string[] = [];
   await picture(p, screen).catch(async e => { bad.push(`picture: ${(e as Error).message}`); const dir = process.env.DESIGN_PICS; if (dir) await p.screenshot({ path: join(dir, `${screen}-${width}.png`) }); });
-  const found: Finding[] = [...await judge(p, region), ...twice(await labels(p, region.root))];
+  const found: Finding[] = [...await judge(p, region), ...await onePlace(p, region.root)];
   for (const f of found) { const says = `${f.rule}: ${f.says}`; if (old.some(o => o.test(`${screen} | ${says}`)) || finished.includes(kindOf(f))) file("old.txt", `${screen} ${width} | ${says}`); else bad.push(says); }
+  if (screen === "panel-choice-lock") {
+    const field = area(p).locator("[data-choice-row] label[data-value-label]:visible").first();
+    await field.evaluate((label: any) => {
+      const copy = label.ownerDocument.createElement("div"), name = label.cloneNode(true), input = label.control.cloneNode();
+      copy.id = "t343-fault";
+      name.htmlFor = input.id = "t343-duplicate-value";
+      copy.append(name, input);
+      label.parentElement.after(copy);
+    });
+    const red = (await onePlace(p, region.root)).find(f => f.says.includes("fixed value") && !found.some(old => old.says === f.says));
+    await takeOut(p);
+    if (red) plant("One place, doubled value in one answer", width, red.says);
+    else bad.push("the check missed a doubled value in one answer");
+  }
   if (plants) {
     for (const [rule, html] of FAULTS) { const at = rule === "Phone and computer" ? "body" : region.root;
       if (!await breakIt(p, region, rule, `${screen} PLANTED ${width}`, `(() => { const e = document.createElement("div"); e.id = "t343-fault"; e.innerHTML = ${JSON.stringify(html)}; document.querySelector(${JSON.stringify(at)}).prepend(e); })()`, `document.querySelector("#t343-fault").remove()`)) bad.push(`the check missed the planted fault for ${rule}`); }
     // One place: a control that stands twice in the page. Minimal: something that ends far under the window. Clear: the whole part of the page is missing.
-    await putIn(p, region.root, '<label>Planted name<input></label><label>Planted name<input></label>'); const red = twice(await labels(p, region.root)).find(f => f.says.startsWith("planted name")); await takeOut(p);
+    await putIn(p, region.root, '<label>Planted name<input></label><label>Planted name<input></label>'); const red = (await onePlace(p, region.root)).find(f => f.says.startsWith("planted name")); await takeOut(p);
     if (red) noteBreak("One place", `${screen} PLANTED ${width}`, red.says); else bad.push("the check missed the planted doubled control for One place");
     // Growing the bar in flow lets scroll anchoring move the entire fault above the viewport.
     if (!await breakIt(p, { ...region, fits: true }, "Minimal", `${screen} PLANTED ${width}`, `(() => { const e = document.createElement("div"); e.id = "t343-fault"; e.style.cssText = "position:fixed!important;top:calc(100vh + 3000px)!important;left:0!important"; e.innerHTML = "<button>Low</button>"; document.querySelector(${JSON.stringify(region.root)}).append(e); })()`, `document.querySelector("#t343-fault").remove()`)) bad.push("the check missed the planted fault for Minimal");

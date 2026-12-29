@@ -476,6 +476,8 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder-studio] [data-insp-lock-sign]+button{margin-left:6px!important}
 [data-builder-studio] :is([data-insp-lock-sign],[data-insp-offer-map-lock]){display:inline-flex;flex:none;color:#6B7688}
 [data-builder-studio] [data-insp-offer-map-lock]{margin-right:6px;vertical-align:-2px}
+/* Saved looks are button actions, with the same line as the other panel buttons. */
+[data-builder-studio] [data-insp-root] [data-insp-entry] [data-insp-control$="/saved-looks"] button.btn{border-color:var(--a-line)!important}
 /* Price list and Timer of "Discount while a timer runs": 3 px from the name to its box, as everywhere. */
 [data-builder-studio] [data-insp-control$="/discount-while-a-timer-runs"] [data-plan-editor]>label{display:flex;flex-direction:column;align-items:stretch;gap:3px}
 [data-builder-studio] [data-insp-control$="/discount-while-a-timer-runs"] [data-plan-editor]>label>*{margin-top:0;margin-bottom:0}

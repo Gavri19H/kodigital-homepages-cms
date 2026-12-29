@@ -122,7 +122,14 @@ describe("T343.2 New funnel", () => {
       if (way === "all") { await create(p).click(); const still = await stands(line(p, UNSURE), 3000); c.ok(say("pressed again without a connection: the line doesn't stand there"), !still); d.all = false; }
       const n = a.asked.length; await create(p).click(); const id = await opened(p); await p.waitForTimeout(300); const fresh = rows(full).map(r => r.public_id).filter(x => !old.includes(x));
       const count = () => { const f = rows(full).length - old.length; return f === 1 ? [] : [`${f} new funnels from one intention`]; }; const bad = count(); for (const b of bad) c.ok(say(b), false);
-      c.ok(say("the new funnel isn't what opens"), !!id && fresh.includes(id), [id, fresh, old]); c.ok(say("an older funnel was opened"), !old.includes(id)); if (way === "lost") c.is(say("sent once more"), a.asked.length - n, 0);
+      c.ok(say("the new funnel isn't what opens"), !!id && fresh.includes(id), [id, fresh, old]); c.ok(say("an older funnel was opened"), !old.includes(id));
+      if (way === "lost") {
+        // The server returns the original funnel on a replay of the same keyed creation.
+        const first = a.asked[0]!, retries = a.asked.slice(n);
+        const replay = (extra: typeof retries) => !extra.length || extra.length === 1 && first.key && extra[0]!.key === first.key && extra[0]!.body === first.body ? [] : ["a different creation was sent"];
+        c.is(say("retry must repeat the same creation"), replay(retries), []);
+        c.is("plant", planted("343.2 After 3 lost", "PLANTED a fresh request key", width, replay(retries), replay([{ ...first, key: "different" }])), "");
+      }
       if (name === "Plain kept") { const r = s.db.prepare("SELECT quote_name, activity FROM leadgen_quotes WHERE quote_name = ?").get(full) as Obj; await s.send("POST", "/quotes", { quote_name: r.quote_name, activity: r.activity, verticals: ["finance"] }); c.is("plant", planted("343.2 After 3 lost", "PLANTED the lost one is sent again", width, bad, count()), ""); }
       await p.context().close(); }
   });

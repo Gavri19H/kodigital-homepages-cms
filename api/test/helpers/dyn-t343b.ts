@@ -77,7 +77,7 @@ export async function dot(p: Page, wanted: boolean, ms = 2000): Promise<string> 
   return right(seen) ? "" : `${wanted ? "one orange dot" : "no dot"} expected, saw ${N(seen)}`; }
 // 5 THE SAVE AND ITS ANSWER
 export type Way = "right" | "refused" | "lost" | "late";
-export interface Asked { way: Way; path: string; body: string; match: string; status: number }
+export interface Asked { way: Way; path: string; body: string; match: string; key?: string; status: number }
 function cutReader() { const win = globalThis as any, real = win.fetch.bind(win); win.fetch = async (...args: any[]) => {
     const reply = await real(...args); if (!reply.headers.has("x-test-cut")) return reply; const bytes = new Uint8Array(await reply.arrayBuffer());
     let sent = false; return new win.Response(new win.ReadableStream({ pull(c: any) {
@@ -88,7 +88,7 @@ export async function answers(s: Stage, p: Tab, mine: Mine, refusal = () => Resp
   await p.route(u => u.origin === EDITOR, async route => { const r = route.request(), u = new URL(r.url());
     if (!mine(r.method(), u.pathname)) return route.fallback(); const way = it.way, headers = await r.allHeaders(), body = r.postData() ?? "";
     it.way = "right"; // one press, one answer: the next Save is an ordinary one again
-    const one: Asked = { way, path: u.pathname, body, match: headers["if-match"] ?? "", status: 0 };
+    const one: Asked = { way, path: u.pathname, body, match: headers["if-match"] ?? "", key: headers["idempotency-key"], status: 0 };
     const held = way === "late" ? new Promise<void>(done => { it.release = done; }) : null;
     it.asked.push(one); p.sent.push({ method: r.method(), path: u.pathname + u.search, status: 0, body });
     const reply = way === "refused" ? refusal() : await s.ask(u.pathname + u.search, { method: r.method(), headers, body });

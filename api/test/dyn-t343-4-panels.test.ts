@@ -21,7 +21,8 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
         await openFolds(q); const saw = await readLocks(q); locks += saw.locks.length; bad.push(...lockFaults(`${part} ${tab}`, saw));
         if (tab === "Content") { const more = (await savesTo(q)).filter(Boolean); if (more.length) bad.push(`${part}: under ‘Saves to’ stands ${more.join(" / ")}`); }
         if (saw.locks.length) note(`${width} ${part} ${tab}: ${saw.locks.length} locks, ${JSON.stringify(saw.locks[0])}, signs ${saw.signs.join(" / ")}`);
-        if (saw.locks.length && !planted) { planted = true;
+        const firstLock = saw.locks.length && !planted;
+        if (firstLock) { planted = true;
           await area(q).evaluate((root: any) => { const b = [...root.querySelectorAll("button")].find((b: any) => b.checkVisibility() && /^\W*Unlock…\s*$/.test(b.innerText));
             const sign = b.ownerDocument.createElement("span"); sign.id = "t343-lock"; sign.textContent = "🔒"; sign.style.cssText = "margin-right:14px"; b.before(sign); });
           const red = lockFaults(part, await readLocks(q)); if (red.some(r => /emoji/.test(r)) && red.some(r => /px between/.test(r))) plant("T343.3 After 1 (emoji, gap)", width, red.join("; ")); else bad.push("the planted emoji lock wasn't seen: " + red.join("; "));
@@ -30,9 +31,11 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
           const was = lockFaults(part, await readLocks(q)), own = area(q).locator("[data-t343-sign]").first(); if (!await own.count()) bad.push("no sign before ‘Unlock…’ to plant a fault on"); else { await own.evaluate((e: any) => { const named = e.closest("[aria-label], [title], [role=img]") ?? e; e.ownerDocument.defaultView.__t343l = [e, e.getAttribute("style"), named, named.getAttribute("aria-label")]; e.style.setProperty("position", "relative", "important"); e.style.setProperty("top", "9px", "important"); named.setAttribute("aria-label", "Open"); });
             const off = lockFaults(part, await readLocks(q)).filter(r => !was.includes(r)); for (const [name, r] of [["the lock's middle", /middle stands/], ["‘Locked’", /spoken ‘Open’/]] as const) { const hit = off.find(x => r.test(x)); if (hit) plant(`T343.3 After 1 (${name})`, width, hit); else bad.push(`the planted fault for ${name} wasn't seen: ${off.join("; ")}`); }
             await q.evaluate(`{ const [e, style, named, label] = window.__t343l, put = (x, a, v) => v === null ? x.removeAttribute(a) : x.setAttribute(a, v); put(e, "style", style); put(named, "aria-label", label); }`); }
+        }
+        if (firstLock || part === "part-name" && tab === "Content") {
           await area(q).evaluate((root: any) => { const n = [...root.querySelectorAll("*")].find((e: any) => e.checkVisibility() && [...e.childNodes].some((x: any) => x.nodeType === 3 && x.data.trim() === "Saves to"));
             if (n) { const d = n.ownerDocument.createElement("div"); d.id = "t343-line"; d.textContent = "planted line"; n.after(d); } });
-          const line = (await savesTo(q)).join(" "); if (line.includes("planted line")) plant("T343.3 After 1 (line under ‘Saves to’)", width, "under ‘Saves to’ stands " + line); else bad.push("the planted line under ‘Saves to’ wasn't seen");
+          const line = (await savesTo(q)).join(" "); if (line.includes("planted line")) plant(`T343.3 After 1 (${part} line under ‘Saves to’)`, width, "under ‘Saves to’ stands " + line); else bad.push("the planted line under ‘Saves to’ wasn't seen");
           await q.evaluate(`document.querySelector("#t343-line")?.remove()`); } });
       count += locks; if (!locks) bad.push(`${part}: no ‘Unlock…’ in any tab, the start version has one`);
       return bad.join("\n");
