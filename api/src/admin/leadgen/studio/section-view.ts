@@ -932,7 +932,10 @@ export const sectionViewScript = String.raw`
   }
   function isHidden(node) { return !!(node && node.props && node.props.dyn && node.props.dyn.hidden === true); }
   function hiddenNote(el) { return el.closest('[data-insp-tab]').querySelector('[data-part-hidden-note]'); }
-  all('[data-part-hidden] input', function (box) {
+  // The page keeps a part's fields packed until its panel first opens, so the switch is bound there, once.
+  function bindHidden(box) {
+    if (box.studioBound) return;
+    box.studioBound = true;
     // It writes the part at once, as one Undo step. The panel must not take the switch for a setting of its own.
     box.addEventListener('input', function (event) { event.stopPropagation(); });
     box.addEventListener('change', function (event) {
@@ -953,7 +956,7 @@ export const sectionViewScript = String.raw`
       }
       afterModelChange();
     });
-  });
+  }
   function refreshLinks(node) {
     all('[data-part-timing]', function (link) {
       if (link.closest('[data-insp-entry]').hidden) return;
@@ -991,7 +994,9 @@ export const sectionViewScript = String.raw`
     all('[data-part-hidden]', function (row) {
       if (row.closest('[data-insp-entry]').hidden) return;
       row.hidden = !node;
-      row.querySelector('input').checked = isHidden(node);
+      var box = row.querySelector('input');
+      bindHidden(box);
+      box.checked = isHidden(node);
       hiddenNote(row).hidden = true;
     });
     // The section's own list says when a shown title is taken off the screen, and puts it back.
