@@ -198,3 +198,21 @@ it("keeps the saved mask on invalid input and drops phone_format on an intention
   expect(json).toBe(JSON.stringify(cleared));
   expect(validateSectionContent(JSON.parse(json)).errors).toEqual([]);
 });
+
+it("keeps marking the other rows while the typing pattern is half typed", () => {
+  const ui = openPhone(sectionWithFormat(usFormat));
+  const rows = ui.slot.closest('[data-insp-entry="part-phone"]')!.querySelectorAll('[data-insp-control^="part-phone/style/"]');
+  const marked = () => rows.filter(row => row.hasAttribute("data-here-set")).map(row => row.getAttribute("data-insp-control"));
+  const before = marked();
+  ui.chip("custom").click();
+  ui.pattern.value = "0-4";
+  ui.pattern.fire("input");
+  const row = rows.find(item => !item.hidden && !item.hasAttribute("data-here-set") &&
+    item.querySelectorAll("[data-insp-option]").some(option => !option.disabled && option.getAttribute("aria-pressed") !== "true"))!;
+  row.querySelectorAll("[data-insp-option]").find(option => !option.disabled && option.getAttribute("aria-pressed") !== "true")!.click();
+  expect(marked().sort()).toEqual([...before, row.getAttribute("data-insp-control")].sort());
+  // The half value stays in its box with its message, and Save still refuses it.
+  expect(ui.pattern.value).toBe("0-4");
+  expect(ui.preview.textContent).toBe(LEADGEN_PHONE_MASK_ERROR);
+  expect(() => ui.collectSection()).toThrow(LEADGEN_PHONE_MASK_ERROR);
+});

@@ -1080,7 +1080,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (!session) return;
     var binding = data.bindings[id];
     var target = binding.options.find(function (item) { return item.option === label; });
-    var current = draftRecord(session);
+    var current = shownRecord(session);
     var studio = window.__LG_INSPECTOR__.studio;
     // The Studio hook applies setAcceptFormat and reselects the part. Calling it
     // again for the current choice would clear the part's validation limits.
@@ -1157,7 +1157,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         }
       } else if (!inRow && stretch) stretch.remove();
       if (!binding || binding.absentOption === absent) return;
-      var reading = scalarValue(binding, draftRecord(session), binding.path);
+      var reading = scalarValue(binding, shownRecord(session), binding.path);
       session.bindings[id] = Object.assign({}, binding, { absentOption: absent });
       session.draft = null;
       if (reading.stored === undefined && !fields[id].querySelector('[data-insp-custom-kept]') && !unmatchedPreset(session.owner.record, id)) press(fields[id], absent);
@@ -1168,7 +1168,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function syncBarTiming() {
     var prefix = 'part-bars-chart/animation/', session = inputSessions[prefix + 'bars-grow'];
     if (!session) return;
-    var chart = readPath(draftRecord(session), session.bindings[prefix + 'bars-grow'].path.replace(/\\.bar_grow$/, '')) || {};
+    var chart = readPath(shownRecord(session), session.bindings[prefix + 'bars-grow'].path.replace(/\\.bar_grow$/, '')) || {};
     var used = chart.bar_grow !== undefined || chart.bar_seconds !== undefined || chart.bar_gap !== undefined;
     function show(name, key, applies, draw) {
       var id = prefix + name;
@@ -1368,7 +1368,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var binding = data.bindings[id];
       if (!binding || binding.kind !== 'readonly' || binding.path || binding.describe !== describe) return;
       var session = sessions[recordOwner(binding)];
-      if (session) populateReadOnly(id, fields[id], binding, draftRecord(session));
+      if (session) populateReadOnly(id, fields[id], binding, shownRecord(session));
     });
   }
   ${buttonTimingFieldsScript}
@@ -1510,7 +1510,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     ids.slice().forEach(function (id) { ids = ids.concat(Object.keys(coveredFields[id] || {})); });
     ids = ids.filter(function (id) { return fields[id] && markedPaths(id, session).length; });
     if (!ids.length) return;
-    var shown = draftRecord(session);
+    var shown = shownRecord(session);
     ids.forEach(function (id) { markStored(id, session, shown); });
   }
   function showField(id, session, shown) {
@@ -1993,7 +1993,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     session.draft = null;
     session.previewError = null;
     refreshLocks.forEach(function (control) {
-      if (inputSessions[control] === session) showField(control, session, draftRecord(session));
+      if (inputSessions[control] === session) showField(control, session, shownRecord(session));
     });
     updateVisibility();
     if (session === primary) Promise.resolve().then(showPartRows);
@@ -2046,7 +2046,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (changed) repaintAbsentRows([changed.path].concat(changed.owns || [], (changed.valueMap || []).map(function (option) { return option.path; })), session);
     var moveOn = '${screenControlIds.whenToMove}';
     if (id.endsWith('/can-be-tapped') || id === moveOn) {
-      var section = draftRecord(session);
+      var section = shownRecord(session);
       Object.keys(fields).forEach(function (other) {
         var gate = data.bindings[other];
         if (other === id || !gate || gate.owner !== 'section') return;
@@ -2156,7 +2156,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     });
     if (!Object.keys(record.look[from]).length) delete record.look[from];
   }
-  function edits(session) {
+  function edits(session, refused) {
     var owner = session.owner;
     var writes = new Map(session.selectionWrites);
     var bindings = session.clears ? Object.assign(Object.create(null), session.bindings, session.clears) : session.bindings;
@@ -2177,8 +2177,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var impl = widgets[data.bindings[id].widget];
       var slot = fields[id].querySelector('[data-insp-widget-slot]');
       if (slot && impl && impl.collect) {
-        if (id === '${screenControlIds.whenToMove}') collectScreenTiming(slot, scratch, function () { impl.collect(scratch, slot, widgetContext(id)); });
-        else impl.collect(scratch, slot, widgetContext(id));
+        if (refused && refused.has(id)) return;
+        try {
+          if (id === '${screenControlIds.whenToMove}') collectScreenTiming(slot, scratch, function () { impl.collect(scratch, slot, widgetContext(id)); });
+          else impl.collect(scratch, slot, widgetContext(id));
+        } catch (error) {
+          if (refused && error && error.name === 'InspectorSaveError') refused.add(id);
+          throw error;
+        }
       }
     }, function (control, path, before, after) {
       if (control === swatchPath) control = 'Theme colours';
@@ -2208,6 +2214,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       result.changed = true;
       writes.set('look', { control: id, path: 'look' });
     });
+    // Without the refused rows this is only for drawing: the changes and the draft stay what Save reads.
+    if (refused && refused.size) return result;
     owner.paths = writes;
     session.draft = result;
     return result;
@@ -2252,6 +2260,18 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var record = session.owner.record;
     if (!session.state.touched.size) return record;
     return projectEdits(session, record, session.draft || edits(session)).record;
+  }
+  // The draft for drawing the other rows: a row still being filled in counts as stored. Its box keeps the half value
+  // and its message, and Save (draftRecord) still refuses it by name.
+  function shownRecord(session) {
+    var record = session.owner.record, refused = new Set();
+    if (!session.state.touched.size) return record;
+    for (;;) {
+      var known = refused.size;
+      try { return projectEdits(session, record, session.draft || edits(session, refused)).record; } catch (error) {
+        if (refused.size === known) throw error;
+      }
+    }
   }
   function partName(visited, record) {
     if (!record.type) return null;
@@ -2682,7 +2702,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function clearPaths(paths, keeps, redraw) {
     if (!primary || primaryOwner !== 'part' || !paths.length) return;
     if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
-    var current = draftRecord(primary);
+    var current = shownRecord(primary);
     if (!paths.some(function (path) { return readPath(current, path) !== undefined; })) return;
 
     // A reset is one ordered scratch edit. A later scalar or raw edit can set
@@ -2694,7 +2714,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     touch(state, id);
     if (lastCollected) lastCollected.touched.add(id);
     primary.draft = null;
-    var shown = draftRecord(primary);
+    var shown = shownRecord(primary);
     function cleared(path) {
       return path && paths.some(function (parent) { return path === parent || path.indexOf(parent + '.') === 0; });
     }
