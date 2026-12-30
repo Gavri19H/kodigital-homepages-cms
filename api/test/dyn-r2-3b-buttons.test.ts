@@ -1,7 +1,8 @@
 // Release 2, correction "plan buttons 12 px" (ruling S0-1129; DESIGN.md:18 and :26).
 // A plan's five actions: 12 px inside left and right. Only where the row of three does not fit with 12 px it has 6 px.
 // At 360 the three may take a second row (S0-1144): even with 6 px they need more than that screen has.
-// Whether 12 px fits is worked out from what is measured, so no breakpoint is fixed here.
+// At 423 the three fit with 12 px with nothing to spare (341 px on a line of the screen less 82): there and at 430 they must have it, in one row.
+// At the other widths whether 12 px fits is worked out from what is measured.
 import { expect, it } from "vitest";
 import type { Locator } from "playwright";
 import { ready } from "./helpers/page-ready";
@@ -60,6 +61,7 @@ export function judge(width: number, three: Row, after: Row): string[] {
   const wide = fits(three, WIDE);
   for (const b of three.buttons) {
     if (width === 390) inside(b, "6 (the ruling's own width)", px => px === NARROW);
+    else if (width === 423 || width === 430) inside(b, "12 (from 423 on the three fit)", px => px === WIDE);
     else if (wide) inside(b, "12, and 12 fits here", px => px === WIDE);
     else if (fits(three, NARROW)) inside(b, "6, as 12 does not fit here", px => px === NARROW);
     else inside(b, "6 or less, as 6 does not fit here", px => px <= NARROW);
@@ -73,7 +75,7 @@ export function judge(width: number, three: Row, after: Row): string[] {
   return [...new Set(faults)];
 }
 
-for (const width of [360, 390, 600, 768, 1280]) it(`plan buttons at ${width} px`, async () => {
+for (const width of [360, 390, 423, 430, 600, 768, 1280]) it(`plan buttons at ${width} px`, async () => {
   const w = await openWorld(width as Width), p = w.page;
   try {
     expect(await p.evaluate(() => (globalThis as any).innerWidth), "SET-UP: the screen's width").toBe(width);
@@ -87,7 +89,7 @@ for (const width of [360, 390, 600, 768, 1280]) it(`plan buttons at ${width} px`
     for (const action of TWO) await plan.locator(button(action)).waitFor();
     expect(await ready(p), "SET-UP: at rest after Browse IDs").toBeTruthy();
     const after = await measure(plan, [...THREE, ...TWO]);
-    process.stdout.write(`R2-3B-BUTTONS | ${width} | ${JSON.stringify({ fits12: three.buttons.length ? fits(three, WIDE) : null, fits6: three.buttons.length ? fits(three, NARROW) : null, three, after })}\n`);
+    process.stdout.write(`R2-3B-BUTTONS | ${width} | ${JSON.stringify({ line: await p.evaluate(() => (globalThis as any).document.documentElement.clientWidth), fits12: three.buttons.length ? fits(three, WIDE) : null, fits6: three.buttons.length ? fits(three, NARROW) : null, three, after })}\n`);
     expect(judge(width, three, after)).toEqual([]);
   } finally { await w.close(); }
 }, LONG);
