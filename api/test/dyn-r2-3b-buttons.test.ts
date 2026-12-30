@@ -1,5 +1,6 @@
 // Release 2, correction "plan buttons 12 px" (ruling S0-1129; DESIGN.md:18 and :26).
 // A plan's five actions: 12 px inside left and right. Only where the row of three does not fit with 12 px it has 6 px.
+// At 360 the three may take a second row (S0-1144): even with 6 px they need more than that screen has.
 // Whether 12 px fits is worked out from what is measured, so no breakpoint is fixed here.
 import { expect, it } from "vitest";
 import type { Locator } from "playwright";
@@ -64,7 +65,7 @@ export function judge(width: number, three: Row, after: Row): string[] {
     else inside(b, "6 or less, as 6 does not fit here", px => px <= NARROW);
   }
   for (const b of two) inside(b, "12", px => px === WIDE);
-  if (!oneRow(three)) faults.push("the three are broken into a second row: tops " + three.buttons.map(b => Math.round(b.top)).join(", "));
+  if (width !== 360 && !oneRow(three)) faults.push("the three are broken into a second row: tops " + three.buttons.map(b => Math.round(b.top)).join(", "));
   for (const b of [...three.buttons, ...after.buttons]) {
     if (b.cut) faults.push(b.text + ": cut");
     if (b.out) faults.push(b.text + ": outside its card or the screen");
