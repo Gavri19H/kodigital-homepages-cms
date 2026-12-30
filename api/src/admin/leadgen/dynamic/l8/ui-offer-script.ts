@@ -74,8 +74,42 @@ const newOfferCheck = String.raw`
 // The shared picker has display characters in its JS strings. Serve those as
 // Unicode escapes so the complete Studio script stays ASCII.
 function offerEditorScript(searchIds: boolean, newOffer = false): string {
+  const builder = searchIds || newOffer;
   const idMenuHost = searchIds ? "row.querySelector('details.builder-more')" : "row";
   const pickerScript = varPickerScript(searchIds, true, searchIds).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+  // The newer editors send it inside confirmStep's answer, two spaces deeper.
+  const keyRequest = String.raw`    var ownerUrl = '/api/admin/leadgen/dyn/vault/product_offer/' + encodeURIComponent(offerId);
+    var options = { method: save ? 'PUT' : 'DELETE', credentials: 'same-origin' };
+    if (save) {
+      options.headers = { 'Content-Type': 'application/json' };
+      options.body = JSON.stringify({ value: input.value });
+    }
+    fields.disabled = true;
+    message.setAttribute('role', 'status'); message.textContent = save ? 'Saving key...' : 'Removing key...';
+    var failure = save ? 'Could not save the key. Try again.' : 'Could not remove the key. Try again.';
+    if (window.AbortSignal) options.signal = window.AbortSignal.timeout(15000);
+    fetch(ownerUrl + '/' + encodeURIComponent(name), options).catch(function (error) {
+      // It may be stored all the same.
+      failure = 'No answer from the server. Reload the offer to see whether the key is ' + (save ? 'saved.' : 'still there.');
+      throw error;
+    }).then(function (response) {
+      if (!response.ok) throw new Error();
+      resetIdReads();
+      input.value = '';
+      failure = 'Could not refresh key status. Reload the offer to check it.';
+      return fetch(ownerUrl, { method: 'GET', credentials: 'same-origin', cache: 'no-store' });
+    }).then(function (response) {
+      if (!response.ok) throw new Error();
+      return response.json();
+    }).then(function (entries) {
+      var info = entries.filter(function (entry) { return entry.name === name; })[0];
+      message.textContent = info && info.last4 ? 'Set \u00b7 ends in ' + info.last4${searchIds ? "" : " + ' \\u00b7 updated ' + info.updated_at"} : info ? 'Set' : 'Not set';
+      fields.disabled = false;
+    }).catch(function () {
+      message.setAttribute('role', 'alert'); message.textContent = failure;
+      fields.disabled = false;
+    });
+`.replace(/^(?=.)/gm, builder ? "  " : "");
   return pickerScript + String.raw`
 (function () {
   var form = document.getElementById('l8-offer');
@@ -434,41 +468,10 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     var name = row.getAttribute('data-l8-key');
     var input = row.querySelector('input[type="password"]');
     var message = row.querySelector('[data-l8-key-status]');
-    return (!save ? window.__studio.messages.confirmStep({ title: 'Remove the key \u201c' + row.querySelector('label').textContent.trim() + ${searchIds ? "(/^(test|live)_/.test(name) ? ' (' + name.slice(0, 4) + ')' : '') + " : ""}'\u201d for good?', body: 'What uses it stops working until you enter it again.', confirm: 'Remove', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+${builder ? String.raw`    return (!save ? window.__studio.messages.confirmStep({ title: 'Remove the key \u201c' + row.querySelector('label').textContent.trim() + ${searchIds ? "(/^(test|live)_/.test(name) ? ' (' + name.slice(0, 4) + ')' : '') + " : ""}'\u201d for good?', body: 'What uses it stops working until you enter it again.', confirm: 'Remove', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
       if (!yes) { return; }
-      var ownerUrl = '/api/admin/leadgen/dyn/vault/product_offer/' + encodeURIComponent(offerId);
-      var options = { method: save ? 'PUT' : 'DELETE', credentials: 'same-origin' };
-      if (save) {
-        options.headers = { 'Content-Type': 'application/json' };
-        options.body = JSON.stringify({ value: input.value });
-      }
-      fields.disabled = true;
-      message.setAttribute('role', 'status'); message.textContent = save ? 'Saving key...' : 'Removing key...';
-      var failure = save ? 'Could not save the key. Try again.' : 'Could not remove the key. Try again.';
-      if (window.AbortSignal) options.signal = window.AbortSignal.timeout(15000);
-      fetch(ownerUrl + '/' + encodeURIComponent(name), options).catch(function (error) {
-        // It may be stored all the same.
-        failure = 'No answer from the server. Reload the offer to see whether the key is ' + (save ? 'saved.' : 'still there.');
-        throw error;
-      }).then(function (response) {
-        if (!response.ok) throw new Error();
-        resetIdReads();
-        input.value = '';
-        failure = 'Could not refresh key status. Reload the offer to check it.';
-        return fetch(ownerUrl, { method: 'GET', credentials: 'same-origin', cache: 'no-store' });
-      }).then(function (response) {
-        if (!response.ok) throw new Error();
-        return response.json();
-      }).then(function (entries) {
-        var info = entries.filter(function (entry) { return entry.name === name; })[0];
-        message.textContent = info && info.last4 ? 'Set \u00b7 ends in ' + info.last4${searchIds ? "" : " + ' \\u00b7 updated ' + info.updated_at"} : info ? 'Set' : 'Not set';
-        fields.disabled = false;
-      }).catch(function () {
-        message.setAttribute('role', 'alert'); message.textContent = failure;
-        fields.disabled = false;
-      });
-    });
-  }
+` : String.raw`    if (!save && !window.confirm('Remove the key \u201c' + row.querySelector('label').textContent.trim() + '\u201d for good? What uses it stops working until you enter it again.')) return;
+`}${keyRequest}${builder ? "    });\n" : ""}  }
 
   form.addEventListener('input', function (event) {
     if (event.target.closest('[data-l8-keys]')) return;
@@ -478,8 +481,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
       var spans = JSON.parse(event.target.getAttribute('data-dyn-spans'));
       var selected = spans[Object.keys(spans)[0]];
       event.target.value = selected ? selected.var : '';
-      if (event.target.hidden && event.target.lgDynVarPreview && !selected) event.target.lgDynVarPreview.row.replaceChildren();
-    }
+${builder ? "      if (event.target.hidden && event.target.lgDynVarPreview && !selected) event.target.lgDynVarPreview.row.replaceChildren();\n" : ""}    }
     var name = event.target.getAttribute('name');
     invalidateIdEdit(event.target, name);
     edited();
@@ -892,8 +894,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     return aliases;
   }
   // Resolves with '' once the server has said yes, else with the reason (native-host.ts).
-  ${newOffer ? (searchIds ? "" : SAVE_FETCH) + CREATE_FETCH : ""}
-  ${searchIds || newOffer ? planPriceScript : ""}${searchIds ? offerSave : ""}function persist(action${searchIds ? ", press" : ""}) {
+${builder ? `  ${newOffer ? (searchIds ? "" : SAVE_FETCH) + CREATE_FETCH : ""}\n` : ""}  ${searchIds || newOffer ? planPriceScript : ""}${searchIds ? offerSave : ""}function persist(action${searchIds ? ", press" : ""}) {
     if (fields.disabled) return Promise.resolve('The offer is still being saved.');
     clearIssues();
     var duplicate = action === 'duplicate';
@@ -956,8 +957,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
       });
     }).catch(function () {
       fields.disabled = false;
-      ${newOffer ? "status.style.color = '#8A5A00';" : ""}
-      status.setAttribute('role', 'alert'); status.textContent = retry;
+${builder ? `      ${newOffer ? "status.style.color = '#8A5A00';" : ""}\n` : ""}      status.setAttribute('role', 'alert'); status.textContent = retry;
       return retry;
     });
   }
