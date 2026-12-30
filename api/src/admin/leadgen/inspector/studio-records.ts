@@ -507,6 +507,7 @@ export function studioRecordsScript(): string {
   function pickFunnel(rows) {
     if (!rows.length) return null;
     if (rows.length === 1) return rows[0];
+    if (root.querySelector('[data-insp-funnel-pick]')) return rows[0]; // a second answer to the same question
     var label = document.createElement('label');
     var themes = Array.isArray(themeFunnels);
     label.className = themes ? 'form-help lg-insp-funnel-pick' : 'lg-insp-funnel-pick';
@@ -605,18 +606,23 @@ export function studioRecordsScript(): string {
     }).catch(function (error) { lookTargets = null; throw error; });
     return lookTargets;
   };
-  function funnelContext() {
-    if (!contextRequest) contextRequest = resolveFunnel().then(function (row) {
+  // again: Retry asks anew when the first question was never answered.
+  function funnelContext(again) {
+    if (contextRequest && !(again && contextRequest.open)) return contextRequest;
+    var asked = contextRequest = resolveFunnel().then(function (row) {
+      asked.open = false;
+      if (contextRequest !== asked) return row;
       // An address that names a funnel wrongly finds none either: that says nothing about the section.
       if (!row && inspector.studio && !new URLSearchParams(window.location.search).has('funnel') && !quoteEditor && !Array.isArray(themeFunnels) && !root.querySelector('[data-insp-entry="screen-settings"]>[data-insp-funnel-note]')) {
         leaveOutFunnelRows(['screen-settings'], function (owner) { return owner !== 'section' && owner !== 'part'; }, 'No funnel uses this section yet.', true);
       }
       return row;
     }).catch(function (error) {
-      contextRequest = null;
+      if (contextRequest === asked) contextRequest = null;
       throw error;
     });
-    return contextRequest;
+    asked.open = true;
+    return asked;
   }
   // X3: other widgets (checkout connections, timers, offer screens) find the same funnel on the Sections path.
   inspector.funnelContext = funnelContext;
@@ -711,8 +717,14 @@ export function studioRecordsScript(): string {
       if (cached !== undefined) return cached;
       // A replacement provider can inherit a draft. Save must not join an untimed panel read.
       if (pending && get === sharedRead) return pending;
-      var current = pending = (def.context || funnelContext)().then(function (row) {
+      var context = (def.context || funnelContext)();
+      var current = pending = context.then(function openRow(row) {
         if (current !== pending) return pending;
+        // A panel opened before Retry must not cache the superseded answer as its record.
+        if (get === sharedRead && !def.context && contextRequest && context !== contextRequest) {
+          context = contextRequest;
+          return context.then(openRow);
+        }
         funnel = row;
         url = row && def.url(row);
         if (!url) {

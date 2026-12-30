@@ -152,12 +152,16 @@ async function afterReload(at: Place, ...all: Setting[]): Promise<string[]> {
 }
 /** Waits until nothing was sent, loaded or said for a while. */
 async function quiet(t: Tab, ms = 2000) {
-  const state = () => `${t.sent.map(s => s.status)}|${t.loads}|${t.says.length}`;
+  const state = () => `statuses [${t.sent.map(s => s.status)}], loads ${t.loads}, observations ${t.says.length}`;
   const end = Date.now() + 20_000;
-  for (let was = state(), since = Date.now(); Date.now() < end && Date.now() - since < ms;) {
+  let was = state(), since = Date.now(), change = was;
+  while (Date.now() < end) {
     await t.page.waitForTimeout(100);
-    if (state() !== was) { was = state(); since = Date.now(); }
+    const now = state();
+    if (now !== was) { change = `${was} -> ${now}`; was = now; since = Date.now(); }
+    else if (Date.now() - since >= ms) return;
   }
+  throw new Error(`T19 still changing after 20 s: ${change}, last said ${lastSaid(t)}`);
 }
 
 /* ---------- the two buttons ---------- */
@@ -213,6 +217,14 @@ async function named(t: Tab, s: Setting): Promise<string> {
   return mark ? `mark ${mark}` : "";
 }
 const lastSaid = (t: Tab) => `${JSON.stringify(t.says.at(-1)?.all.filter(w => !/^saved (templates|themes)$|^stored frame settings$|validation errors$|^no presets saved/i.test(w)) ?? [])}`;
+async function waitForFunnelSaved(t: Tab) {
+  try {
+    await t.page.locator("#lg-quote-ok").filter({ hasText: /^Saved\.$/ }).waitFor({ timeout: 15_000 });
+  } catch (cause) {
+    const words = await t.page.locator("#lg-quote-ok:visible, #lg-quote-error:visible").allInnerTexts().catch(() => []);
+    throw new Error(`Expected "Saved." in #lg-quote-ok, saw ${words.length ? JSON.stringify(words) : lastSaid(t)}`, { cause });
+  }
+}
 
 /**
  * Rows 1, 2, 3 and 6: `before` is changed, `button` pressed; while the first request's answer is held, `during` is changed.
@@ -399,7 +411,8 @@ describe.skipIf(!hasSqlite)("T19: one press on the funnel page stores what stood
     await change(t, LABEL, "Label one");
     await change(t, FRAME, "Brand");
     const says = t.says.length;
-    c.ok("set-up: Save could not be pressed", await press(t, SAVE));
+    const [, pressed] = await Promise.all([waitForFunnelSaved(t), press(t, SAVE)]);
+    c.ok("set-up: Save could not be pressed", pressed);
     await quiet(t);
     c.note(`sent [${list(t).join(", ")}]; the page says ${lastSaid(t)}`);
     c.is("what the page says", t.says.at(-1)?.saved, "Saved.");

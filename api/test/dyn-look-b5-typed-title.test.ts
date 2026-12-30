@@ -132,7 +132,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
 
   it("a line break typed into the title stays, in the editor and on the page", async () => {
     await typeTitle("Get your", "gift cards");
-    await save();
+    await Promise.all([waitForSectionSaved(page, 20_000, true), save()]);
     expect.soft((db.prepare("SELECT headline_text FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).headline_text, "stored").toBe("Get your\ngift cards");
     await soon("the editor's page", () => canvasTitle().evaluate(linesOf), ["Get your", "gift cards"]);
     const { preview } = await send("POST", `/variants/${variant}/preview`, { mode: "all", width });
@@ -151,7 +151,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   it("a title with quotes, an ampersand and a closing tag comes back exactly as typed", async () => {
     const words = `5 "best" cards & </textarea> 'more' &amp; <b>`;
     await typeTitle(words);
-    await save();
+    await Promise.all([waitForSectionSaved(page, 20_000, true), save()]);
     expect.soft((db.prepare("SELECT headline_text FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).headline_text, "stored").toBe(words);
     await page.reload();
     await page.locator("[data-outline-path]").first().waitFor();
@@ -272,7 +272,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       await type("Gift card");
       await page.keyboard.press("Enter");
       await soon("its row", async () => /Gift card/.test(await row().innerText()), true);
-      await save();
+      await Promise.all([waitForSectionSaved(page, 20_000, true), save()]);
       expect(name()).toBe("Gift card");
       await page.reload();
       await soon("its row, opened again", async () => /Gift card/.test(await row().innerText().catch(() => "")), true);
@@ -317,8 +317,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const part = () => (JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).content_json).components as Obj[]).find(p => p.question_id === "q_pick")!;
     const stored = () => ({ labels: part().choices.map((c: Obj) => c.label), size: part().look?.[ROLE]?.[KEY] });
     const act = (name: string) => page.locator(`[data-studio-act="${name}"]`).first().evaluate((el: any) => el.click());
-    /** Holds back what `mine` names until let go. */
+    /** Holds back what `mine` names until let go. The page gives a call up after 15 s; that clock stands still from here on:
+     *  the answer waits for the test, however slow the machine, and an answer that never comes is another case. */
     const hold = async (url: string, mine: (method: string, body: Obj) => boolean) => {
+      await page.evaluate("AbortSignal.timeout = () => new AbortController().signal");
       let go = () => {}, held = 0; const gate = new Promise<void>(done => { go = done; });
       await page.route(url, async route => {
         if (mine(route.request().method(), JSON.parse(route.request().postData() || "{}"))) { held++; await gate; }
