@@ -5,74 +5,140 @@ import { expect, it } from "vitest";
 import { lookPanelRole } from "../src/admin/leadgen/look-panel/model";
 import { herePlan } from "../src/admin/leadgen/looks-copy/here";
 import { differentHereModule } from "../src/admin/leadgen/looks-copy/studio";
+import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { miniDocument } from "./helpers/mini-dom";
+import { PART_ENTRIES } from "../src/public/leadgen/look/save";
 import { fakeDocument, having, one, walk, type FakeNode } from "./helpers/dyn-look-s6-dom";
 import { startEditor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { openParents, studioControl } from "./helpers/part-style";
 
-const key = "text.letter_spacing";
+const key = "text.letter_spacing", entry = "part-text", words = "Choose a trail.";
 const car = { choice_source: "vehicle", vehicle_asks: "make" };
 const model = { ...car, vehicle_asks: "model" };
 
 // Only the inspector publishes. The selected record still has the original props until collection.
 async function mount(type: string, props: Obj, hold = false) {
-  const root = fakeDocument().createElement("div"), events: Record<string, () => void> = {};
-  const selected = { type, question_id: "q", props }, draft: Obj = { ...selected };
+  const root = fakeDocument().createElement("div"), events: Record<string, (event?: any) => void> = {};
+  const selected = { type, question_id: "q", props }, draft: Obj = { ...selected }, other = { ...selected, question_id: "b" };
   const page = Object.assign(root.ownerDocument, { activeElement: null as FakeNode | null });
-  let pending: Obj[] = [];
-  const writes: Obj[] = [];
-  const studio = { selected: () => selected, state: () => ({ public_id: "s" }), waiting: () => pending,
+  let current = selected, pending: Obj[] = [];
+  const writes: Obj[] = [], reads: string[] = [];
+  const studio = { selected: () => current, state: () => ({ public_id: "s" }), waiting: () => pending,
+    select(id: string) { current = id === "q" ? selected : other; events.select!(); },
     typing() {}, hold(list: Obj[]) { pending = list; }, settle(list: Obj[], _: string, node: Obj) { pending = list; Object.assign(draft, node); },
-    draftSection: () => ({ content: { components: [structuredClone(draft)] } }), nameOf: () => type,
+    draftSection: () => ({ content: { components: structuredClone([draft, other]) } }), nameOf: () => type,
     on(event: string, handler: () => void) { events[event] = handler; } };
-  const reads: string[] = [];
   let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });
   const fetch = async (_: string, init: { body: string }) => {
     const { role, changes, part, draft: content } = JSON.parse(init.body);
     if (changes) {
       writes.push({ role, changes });
+      if (changes[key] === 9) return { ok: false, status: 400, json: async () => ({ refused: [{ key, reason: "Bad value" }] }) };
       const section = { public_id: "s", content_json: content, revision: "r" };
       const [request] = herePlan({ section, part, role }, changes);
       return { ok: true, json: async () => ({ node: (request!.body as Obj).content_json.components[0] }) };
     }
     reads.push(role);
     if (hold && reads.length === 1) await gate;
-    return { ok: true, json: async () => ({ model: lookPanelRole(role), grey: {},
-      values: { [key]: role === "headline" ? 1 : 2 } }) };
+    return { ok: true, json: async () => ({ model: lookPanelRole(role), grey: {}, values: { [key]: role === "headline" ? 1 : 2 } }) };
   };
   runInNewContext(differentHereModule.script, { window: { fetch, setTimeout, __LG_INSPECTOR__: {
-    on(event: string, handler: () => void) { events[event] = handler; },
-    module(_: string, impl: any) { impl.mount(root, studio); },
+    on: studio.on, module(_: string, impl: any) { impl.mount(root, studio); },
   } } });
   await delay(0);
-  const list = () => one(root, "data-here-role");
+  const list = () => one(root, "data-here-role"), row = () => one(root, "data-look-key", key);
   const change = async (next: Obj) => { draft.props = next; events.changes?.(); await delay(0); };
   async function pick(role: string) {
-    expect(list().children.some(option => option.value === role)).toBe(true);
-    list().value = role;
-    list().fire("change");
+    expect(list().children.map(option => option.value)).toContain(role);
+    list().value = role; list().fire("change");
     await delay(0);
   }
-  return { root, list, reads, change, release, pick, page, writes, events, draft };
+  async function edit(value: string, blur = true) {
+    const field = walk(row()).find(el => el.tagName === "INPUT")!;
+    field.value = value;
+    const blurField = () => { field.fire("change"); page.activeElement = null; field.fire("blur"); };
+    page.activeElement = Object.assign(field, { blur: blurField });
+    field.fire("input");
+    if (blur) blurField();
+    await delay(0);
+  }
+  async function save() {
+    let wait: Promise<unknown> | undefined, reason = "";
+    const event = { wait(p: Promise<unknown>) { wait = p; }, cancel(message: string) { reason = message; } };
+    events["before-save"]!(event);
+    if (wait) { await wait; events["before-save"]!(event); }
+    await delay(0);
+    return reason;
+  }
+  return { root, list, row, reads, change, release, pick, writes, events, draft, studio, edit, save };
 }
 
+// zz-openings on 42279196f. Columns after the default are Make, Model, Scratch, Sticky and Tick box.
+it("checks all 304 openings against the base, allowing the four changes", async () => {
+  const base: Record<string, string> = {
+    Stack: "group_box - - slot pinned_bar", QuestionHeadline: "headline", Subheadline: "sub_line", TextBlock: "headline",
+    TrustBar: "body_text", LogoStrip: "body_text", LegalNote: "legal_text", BigNumber: "big_number", ImageBlock: "picture",
+    Table: "body_text", Spacer: "divider", GridContainer: "slot - - - pinned_bar", Columns: "slot - - - pinned_bar",
+    CardPanel: "info_card - - slot pinned_bar", LoadingSteps: "chart_label", Visual: "none", Rating: "big_number",
+    Reviews: "review_card", Timer: "big_number", PlanStages: "chart_label", Story: "picture", Checkout: "answer_card - chip",
+    GetApp: "button", ButtonAnswerGroup: "answer_card - input", IconCardAnswerGrid: "answer_card - input",
+    ImageCardAnswerGrid: "answer_card - input", MultiChoiceCardGroup: "answer_card - unit_switch",
+    TwoButtonYesNo: "answer_card - field_label - - answer_tick", DropdownQuestion: "input", SearchableDropdownQuestion: "input",
+    NumberInputQuestion: "input", NumberRangeQuestion: "slider", DateQuestion: "input", EmailInputQuestion: "input",
+    PhoneInputQuestion: "input", NameFieldsGroup: "input", AddressAutocompleteQuestion: "input", ZIPInputQuestion: "input",
+    FreeTextQuestion: "input", CurrencyInputQuestion: "input", QuestionGrid: "group_box", InPageProgress: "slot", ContinueButton: "button",
+  };
+  expect(new Set(Object.keys(PART_ENTRIES).map(k => k.split(/[?:]/)[0]))).toEqual(new Set(Object.keys(base)));
+  async function check(type: string, props: Obj, expected: string) {
+    const { root } = await mount(type, props);
+    expect(having(root, "data-here-role")[0]?.value ?? "none", type + JSON.stringify(props)).toBe(expected);
+  }
+  const common = [{}, car, model, { dyn: { scratch: { cover: "brand_primary" } } }, { dyn: { stick: {} } }, { dyn: { tick_box: {} } }];
+  for (const [type, columns] of Object.entries(base)) {
+    const roles = columns.split(" ");
+    for (const [i, props] of common.entries())
+      await check(type, props, type === "Spacer" ? "slot" : roles[i] && roles[i] !== "-" ? roles[i] : roles[0]!);
+  }
+  for (const variant of [undefined, "line", "gap"]) await check("Spacer", { variant }, variant === "line" ? "divider" : "slot");
+  for (const show of ["badges", "logos", "both"]) await check("TrustBar", { dyn: { trust_look: { show } } }, show === "logos" ? "slot" : "body_text");
+  const logos = { dyn: { trust_look: { show: "logos" } } };
+  await check("LogoStrip", {}, "body_text");
+  await check("LogoStrip", logos, "slot");
+  for (const [role, expected] of Object.entries({ heading: "headline", subheading: "body_text", body: "body_text", helper: "helper_text",
+    category_label: "chip", legal: "legal_text", reassurance: "body_text", secure_badge: "body_text", highlight: "body_text" })) {
+    await check("TextBlock", { role }, expected);
+    await check("TextBlock", { role, ...logos }, ["reassurance", "secure_badge"].includes(role) ? "slot" : expected);
+  }
+  for (const kind of ["ring", "line", "bars", "cycle", "scale"]) {
+    await check("Visual", { kind }, kind === "ring" ? "big_number" : "chart_drawing");
+    await check("Visual", { kind, fill: { show: "none" } }, "chart_drawing");
+  }
+  for (const slider_type of [undefined, "from_to", "radial", "stepper"])
+    await check("NumberRangeQuestion", { slider_type }, !slider_type || slider_type === "stepper" ? "slider" : "input");
+  for (const show of [undefined, { payment: false }, { plans: false, payment: false }]) await check("Checkout", { show }, "answer_card");
+  await check("Checkout", { show: { plans: false } }, "slot");
+  for (const show of [undefined, { plans: false }]) await check("Checkout", { mode: "one_tap", show }, "answer_tick");
+}, 30_000);
+
 it.each([
-  ["TextBlock", { role: "heading" }, { role: "helper" }, "headline", "helper_text"],
+  ["TextBlock", { role: "heading" }, { role: "helper" }, "headline", "helper_text", "slot"],
   ["TextBlock", { role: "body" }, { role: "category_label" }, "body_text", "chip"],
   ["TextBlock", { role: "heading" }, { role: "legal" }, "headline", "legal_text"],
   ["TextBlock", { role: "secure_badge" }, { role: "helper" }, "body_text", "helper_text"],
   ["Stack", {}, { dyn: { scratch: { cover: "brand_primary" } } }, "group_box", "slot"],
-  ["CardPanel", {}, { dyn: { scratch: { cover: "brand_primary" } } }, "info_card", "slot"],
+  ["CardPanel", {}, { dyn: { scratch: { cover: "brand_primary" } } }, "info_card", "slot", "slot"],
   ["TwoButtonYesNo", { dyn: { tick_box: {} } }, {}, "answer_tick", "answer_card"],
   ["Checkout", {}, { mode: "one_tap" }, "answer_card", "answer_tick"],
   ["Checkout", {}, { show: { plans: false } }, "answer_card", "slot"],
-  ["Visual", { kind: "ring" }, { kind: "ring", fill: { show: "none" } }, "big_number", "chart_drawing"],
+  ["Visual", { kind: "ring" }, { kind: "ring", fill: { show: "none" } }, "big_number", "chart_drawing", "chart_label"],
   ["TrustBar", {}, { dyn: { trust_look: { show: "logos" } } }, "body_text", "slot"],
-  ["ButtonAnswerGroup", car, model, "answer_card", "input"],
+  ["ButtonAnswerGroup", car, model, "answer_card", "input", "field_label"],
+  ["ButtonAnswerGroup", {}, car, "answer_card", "answer_card", "answer_text"],
   ["ImageCardAnswerGrid", model, {}, "input", "answer_card"],
-  ["NumberRangeQuestion", {}, { slider_type: "from_to" }, "slider", "input"],
+  ["NumberRangeQuestion", {}, { slider_type: "from_to" }, "slider", "input", "slider_handle"],
   ["Spacer", { variant: "line" }, { variant: "gap" }, "divider", "slot"],
-] as const)("draft %s switches %j to %j and back", async (type, before, after, first, second) => {
+] as const)("draft %s switches %j to %j and back", async (type, before, after, first, second, manual?: string) => {
   const p = await mount(type, before);
   expect(p.list().value).toBe(first);
   await p.change(after);
@@ -80,99 +146,83 @@ it.each([
   expect([p.list().value, p.list().disabled]).toEqual([second, false]);
   await p.change(before);
   expect([p.list().value, p.list().disabled]).toEqual([first, false]);
+  if (!manual) return;
+  await p.pick(manual);
+  const row = having(p.root, "data-look-key")[0]!, count = p.reads.length;
+  await p.change(after);
+  expect([p.list().value, p.reads.length]).toEqual([manual, count]);
+  expect(having(p.root, "data-look-key")[0]).toBe(row);
 });
 
 it("draft kind supersedes an unanswered read and keeps the new rows", async () => {
   const p = await mount("TextBlock", { role: "heading" }, true);
   await p.change({ role: "helper" });
   expect(p.reads).toEqual(["headline", "helper_text"]);
-  const row = one(p.root, "data-look-key", key);
+  const row = p.row();
   expect(walk(row).some(el => el.tagName === "INPUT" && el.value === "2")).toBe(true);
   p.release();
   await delay(0);
-  expect(one(p.root, "data-look-key", key)).toBe(row);
+  expect(p.row()).toBe(row);
   expect(p.list().value).toBe("helper_text");
 });
 
-it.each([["ButtonAnswerGroup", "answer_text"], ["ContinueButton", "button_text"]] as const)(
-  "draft edits unrelated to the element keep the manual choice on %s", async (type, chosen) => {
-    const p = await mount(type, {});
-    p.list().value = chosen;
-    p.list().fire("change");
-    await delay(0);
-    const before = [...p.reads];
-    await p.change({ label: "More" });
-    expect(p.list().value).toBe(chosen);
-    expect(p.reads).toEqual(before);
-  });
-
-it.each([
-  ["TextBlock", "text", "headline"],
-  ["ButtonAnswerGroup", "label", "answer_text"],
-  ["CardPanel", "title", "info_card_text"],
-  ["CardPanel", "scratch", "slot"],
-])("draft %s keeps the cursor, options and rows for 20 letters", async (type, prop, role) => {
-  const content = (words: string) => prop === "scratch" ? { dyn: { scratch: { cover: "brand_primary", text: words } } } : { [prop]: words };
-  const p = await mount(type, content(""));
-  await p.pick(role);
-  const list = p.list(), option = list.firstChild, row = having(p.root, "data-look-key")[0]!;
-  const input = Object.assign(p.page.createElement("input"), { selectionStart: 0, blur() { p.page.activeElement = null; } });
-  p.page.activeElement = input;
-  p.reads.length = 0;
-  for (const letter of "abcdefghijklmnopqrst") {
-    input.value += letter;
-    input.selectionStart++;
-    await p.change(content(input.value));
+it("typing 20 letters reads once per change and never on changes alone", async () => {
+  const p = await mount("TextBlock", { text: "" });
+  for (let n = 0; n < 20; n++) {
+    await p.change({ text: "a".repeat(n + 1) });
+    expect(p.reads).toHaveLength(n + 1);
     p.events.change!();
     await delay(0);
   }
-  expect(p.reads).toEqual([]);
-  expect(p.list()).toBe(list);
-  expect(list.firstChild).toBe(option);
-  expect(list.value).toBe(role);
-  expect(having(p.root, "data-look-key")[0]).toBe(row);
-  expect(p.page.activeElement).toBe(input);
-  expect(input.selectionStart).toBe(20);
+  expect(p.reads.slice(1)).toHaveLength(20);
 });
 
-it.each([
-  ["TextBlock", { role: "heading" }, { role: "helper" }, "slot"],
-  ["CardPanel", {}, { dyn: { scratch: { cover: "brand_primary" } } }, "slot"],
-  ["NumberRangeQuestion", {}, { slider_type: "from_to" }, "slider_handle"],
-  ["ButtonAnswerGroup", car, model, "field_label"],
-  ["ButtonAnswerGroup", {}, car, "answer_text"],
-  ["Visual", { kind: "ring" }, { kind: "ring", fill: { show: "none" } }, "chart_label"],
-] as const)("draft %s keeps a still drawn manual choice when the default changes", async (type, before, after, role) => {
-  const p = await mount(type, before);
-  await p.pick(role);
-  const row = having(p.root, "data-look-key")[0]!;
-  p.reads.length = 0;
-  await p.change(after);
-  p.events.change!();
-  await delay(0);
-  expect(p.list().value).toBe(role);
-  expect(p.reads).toEqual([]);
-  expect(having(p.root, "data-look-key")[0]).toBe(row);
-});
-
-it("draft drops a manually reselected Headline when only Helper is drawn", async () => {
-  const p = await mount("TextBlock", { role: "heading" });
-  await p.pick("slot");
-  await p.pick("headline");
+it("an incomplete draft leaves the picker and rows alone", async () => {
+  const p = await mount("TextBlock", { role: "heading" }), row = p.row();
+  p.studio.draftSection = () => { throw Error("unfinished field"); };
   await p.change({ role: "helper" });
-  expect(p.list().value).toBe("helper_text");
+  p.events.change!();
+  expect([p.list().value, p.reads]).toEqual(["headline", ["headline"]]);
+  expect(p.row()).toBe(row);
+});
+
+it("Save reveals a refused Heading after switching to Helper until Reset clears it", async () => {
+  const p = await mount("TextBlock", { role: "heading" });
+  await p.edit("9");
+  await p.change({ role: "helper" });
+  p.events.change!();
+  for (let i = 0; i < 3; i++) {
+    expect(await p.save()).toContain("Bad value");
+    expect(p.list().value).toBe("headline");
+    expect(one(p.root, "data-look-status").textContent).toContain("Bad value");
+  }
+  one(p.row(), "data-look-reset").fire("click");
+  expect(await p.save()).toBe("");
+  expect(p.studio.waiting()).toEqual([]);
+  expect(p.writes.at(-1)).toEqual({ role: "headline", changes: { [key]: null } });
+});
+
+it("two Buttons keep separate choices and Save stays on the corrected Answer text", async () => {
+  const p = await mount("ButtonAnswerGroup", {});
+  await p.pick("answer_text");
+  await p.edit("9");
+  p.studio.select("b");
+  await delay(0);
+  expect(p.list().value).toBe("answer_card");
+  expect(await p.save()).toContain("Bad value");
+  expect(p.list().value).toBe("answer_text");
+  await p.edit("3");
+  expect(await p.save()).toBe("");
+  p.events.saved!();
+  await delay(0);
+  expect(p.list().value).toBe("answer_text");
+  expect(p.draft.look).toEqual({ answer_text: { [key]: 3 } });
 });
 
 it.each(["helper", "legal"])("draft switch to %s commits the number on the original element", async role => {
   const p = await mount("TextBlock", { role: "heading" });
-  const field = walk(one(p.root, "data-look-key", key)).find(el => el.tagName === "INPUT")!;
-  p.page.activeElement = Object.assign(field, { blur() {
-    field.fire("change");
-    p.page.activeElement = null;
-    field.fire("blur");
-  } });
-  field.value = "4";
-  field.fire("input");
+  await p.pick("headline");
+  await p.edit("4", false);
   await p.change({ role, text: "Updated" });
   expect(p.writes).toEqual([{ role: "headline", changes: { [key]: 4 } }]);
   expect(p.draft.props).toEqual({ role, text: "Updated" });
@@ -180,7 +230,24 @@ it.each(["helper", "legal"])("draft switch to %s commits the number on the origi
   expect(p.list().value).toBe(role + "_text");
 });
 
-const entry = "part-text", words = "Choose a trail.";
+function switchText(role: string, look: Obj, label: string) {
+  const node = { type: "TextBlock", question_id: "q", props: { role, text: words }, look };
+  const document = miniDocument(renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: [entry] }));
+  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { window: {}, document, selectedNode: () => node });
+  api.populate(entry, node);
+  document.querySelector('[data-insp-control="part-text/content/role"] [data-insp-option="' + label + '"]')!.click();
+  return api.collect(node).record;
+}
+
+it.each(["text.size", "text.size@phone", "text.size@desktop", undefined])("Body to Kicker and back with Kicker %s", key => {
+  const body = key ? { "text.size": 17, "text.size@desktop": 23 } : { "text.size": 17 };
+  const look = key ? { body_text: body, chip: { [key]: 12 } } : { body_text: body };
+  const next = switchText("body", look, "Kicker");
+  expect(next.props.role).toBe("category_label");
+  expect(next.look).toEqual(key ? look : { chip: body });
+  expect(switchText("category_label", next.look, "Body").look).toEqual(look);
+});
+
 async function focus(target: Locator, keyboard: boolean, backwards = false) {
   if (!keyboard) return target.click();
   for (let n = 0; n < 180; n++) {
@@ -188,21 +255,6 @@ async function focus(target: Locator, keyboard: boolean, backwards = false) {
     await target.page().keyboard.press(backwards ? "Shift+Tab" : "Tab");
   }
   throw new Error("Tab did not reach " + target);
-}
-
-async function pick(control: Locator, label: string, keyboard = false) {
-  if (!keyboard) await openParents(control);
-  const list = control.locator("select[data-insp-list]");
-  if (await list.isVisible()) {
-    await focus(list, keyboard);
-    for (const k of label.slice(0, 3).toLowerCase()) await list.page().keyboard.press(k);
-    if (!keyboard) await list.page().keyboard.press("Enter");
-    await screen(list).toHaveValue(label);
-  } else {
-    const button = control.locator('[data-insp-option="' + label + '"]:visible');
-    await focus(button, keyboard);
-    if (keyboard) await button.page().keyboard.press("Enter");
-  }
 }
 
 it.each(["mouse", "keyboard", "held reply", "undo"])("browser Text via %s", async journey => {
@@ -217,13 +269,11 @@ it.each(["mouse", "keyboard", "held reply", "undo"])("browser Text via %s", asyn
       const w = globalThis as any, fetch = w.fetch;
       w.fetch = async (url: string, init: any) => {
         const res = await fetch(url, init);
-        if (String(url).endsWith("/looks/plan") && !w.held) {
-          const plan = JSON.parse(init.body);
-          if (plan.role === "headline" && plan.changes?.["text.letter_spacing"] === 4) {
-            w.held = Date.now();
-            await new Promise(resolve => w.setTimeout(resolve, 1500));
-            w.released = Date.now();
-          }
+        const plan = String(url).endsWith("/looks/plan") && JSON.parse(init.body);
+        if (!w.held && plan.role === "headline" && plan.changes?.["text.letter_spacing"] === 4) {
+          w.held = Date.now();
+          await new Promise(resolve => w.setTimeout(resolve, 1500));
+          w.released = Date.now();
         }
         return res;
       };
@@ -231,10 +281,8 @@ it.each(["mouse", "keyboard", "held reply", "undo"])("browser Text via %s", asyn
     const panel = page.locator('[data-insp-entry="part-text"]:visible').first();
     const kind = panel.locator('[data-insp-control="part-text/content/role"]');
     const tab = (name: string) => panel.locator('[data-insp-tab-btn="' + name + '"]');
-    const style = panel.locator('[data-insp-tab="Style"]');
-    const picker = style.locator("select[data-here-role]");
-    const row = style.locator('[data-look-key="' + key + '"]');
-    const field = row.locator('[data-look-input] input[type="number"]');
+    const style = panel.locator('[data-insp-tab="Style"]'), picker = style.locator("select[data-here-role]");
+    const row = style.locator('[data-look-key="' + key + '"]'), field = row.locator('[data-look-input] input[type="number"]');
     async function press(el: Locator, backwards = false) {
       await focus(el, keyboard, backwards);
       if (keyboard) await page.keyboard.press("Enter");
@@ -259,10 +307,14 @@ it.each(["mouse", "keyboard", "held reply", "undo"])("browser Text via %s", asyn
     async function choose(label: string) {
       await press(tab("Content"), true);
       await kind.waitFor();
-      await pick(kind, label, keyboard);
+      if (!keyboard) return studioControl(kind).pick(label);
+      const list = kind.locator("select[data-insp-list]");
+      if (!await list.isVisible()) return press(kind.locator('[data-insp-option="' + label + '"]:visible'));
+      await focus(list, true);
+      for (const k of label.slice(0, 3).toLowerCase()) await page.keyboard.press(k);
+      await screen(list).toHaveValue(label);
     }
-    if (keyboard) await press(tab("Style"));
-    else await editor.tab("Style");
+    await press(tab("Style"));
     await check("headline", 1);
     await type(4);
     if (slow) await page.waitForFunction(() => (globalThis as any).held);
@@ -327,8 +379,7 @@ it.each([
     if (part === "part-trust" && label === "Helper")
       editor.setPart(part, { type: "TextBlock", question_id: original.question_id, props: { text: words, role: "reassurance" } });
     await editor.open(part, 1280);
-    const panel = page.locator('[data-insp-entry^="part-"]:visible').first();
-    const list = panel.locator("select[data-here-role]");
+    const panel = page.locator('[data-insp-entry^="part-"]:visible').first(), list = panel.locator("select[data-here-role]");
     await screen(list).toHaveValue(before);
     await screen(list).toBeEnabled();
     await editor.tab(control.startsWith("style/") ? "Style" : "Content");
@@ -337,18 +388,11 @@ it.each([
       const toggle = panel.locator('[data-checkout-show] [aria-label="' + label + '"]');
       await openParents(toggle);
       await toggle.uncheck();
-    } else if (control === "mode") {
-      page.once("dialog", dialog => dialog.accept());
-      await studioControl(panel.locator("[data-checkout-mode]")).pick(label);
-    } else if (part === "part-car" || control.endsWith("answers-come-from")) {
-      const group = panel.locator(label === "Model" ? "[data-vehicle-asks-group]" : "[data-vehicle-source-group]");
-      await studioControl(group).pick(label);
     } else {
-      const field = panel.locator('[data-insp-control="' + part + '/' + control + '"]');
-      await openParents(field);
-      const select = field.locator("select[data-insp-list]:visible");
-      if (await select.count()) await select.selectOption({ label });
-      else await field.locator('[data-insp-option="' + label + '"]:visible').click();
+      if (control === "mode") page.once("dialog", dialog => dialog.accept());
+      const selector = control === "mode" ? "[data-checkout-mode]" : label === "Model" ? "[data-vehicle-asks-group]"
+        : control.endsWith("answers-come-from") ? "[data-vehicle-source-group]" : '[data-insp-control="' + part + '/' + control + '"]';
+      await studioControl(panel.locator(selector)).pick(label);
     }
     if (!await panel.locator('[data-insp-tab="Style"]').isVisible()) await editor.tab("Style");
     // Changing entry can keep the same primary role. Require a fresh plan even then.

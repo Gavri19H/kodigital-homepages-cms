@@ -63,12 +63,8 @@ const partRoles = Object.fromEntries([...new Set(Object.values(PART_ENTRIES))].m
 // The element a part draws by its kind of text, as its mapped settings say (look/project.ts rowFor).
 const drawnByKind = Object.fromEntries(MAP_ROWS.filter(r => r.role_by_node).map(r => [r.entry, { role: r.role, kinds: r.role_by_node! }]));
 
-// Older Style controls store values alongside the copy in props.
-const lookProps = [...new Set(MAP_ROWS.flatMap(({ binding }) => [binding.path, ...(binding.owns ?? [])])
-  .filter(path => path.startsWith("props.")).map(path => path.split(".$row")[0]!))].map(path => path.split("."));
-
 function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf, types: typeof PART_ENTRIES,
-  roles: typeof partRoles, lookProps: string[][], draw: typeof hereTabs, shell: typeof lookTabs, refusals: typeof lookRefusals,
+  roles: typeof partRoles, draw: typeof hereTabs, shell: typeof lookTabs, refusals: typeof lookRefusals,
   older: string, noFunnel: string, drawn: typeof drawnByKind, panel: ReturnType<typeof partPanel>, kinds?: unknown) {
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
@@ -163,8 +159,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   }
   async function plan(qid: string, type: string, funnelId: string | undefined, role: string, pending?: Waiting) {
     const draft = drafted(), { node, index } = partOf(qid, draft);
-    // A new entry may no longer offer the row being committed. Plan it against
-    // the form it came from, then take only the look into the current draft.
+    // If the new entry lost this row, plan on its old form and keep only the look.
     const removed = pending?.props && !roles[entryOf(types, node) || ""]?.some(choice => choice.role === role);
     const current = removed && { ...node };
     if (removed) node.props = pending.props;
@@ -628,7 +623,6 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     }
   }
   function elements(selected: any) {
-    if (!selected) return;
     const entry = entryOf(types, selected) || "", choices = roles[entry];
     if (!choices?.length) return;
     // Opens on the part's own look, not on a role that is drawn beside it.
@@ -644,10 +638,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       entry === "part-checkout" && props.show?.plans === false;
     const role = slotOnly ? "slot" : text ? text.kinds[props.role || "heading"] || text.role
       : (choices.find(choice => !beside.includes(choice.role) && !hidden.includes(choice.role)) || choices[0]!).role;
-    return { choices, role, text, keeps: (pick: string) => pick === "slot" || !slotOnly &&
-      (!text || pick === role || pick === "highlight") && !hidden.includes(pick) && choices.some(choice => choice.role === pick) };
+    return { choices, role, text, keeps: (pick: string) => choices.some(choice => choice.role === pick) &&
+      (pick === "slot" || !slotOnly && (!text || pick === role || pick === "highlight") && !hidden.includes(pick)) };
   }
-  let picked = "";
+  let picked: { qid: string; role: string } | undefined;
   function select() {
     if (own) return; // the change came from here: the panel already shows it
     leave();
@@ -668,8 +662,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const open = studio.state();
     const targetId = open.public_id;
     const partType = selected.type;
-    const entry = entryOf(types, selected) || "";
-    if (!targetId) return;
+    const entry = entryOf(types, selected) || "", choices = roles[entry];
+    if (!choices?.length || !targetId) return;
 
     if (home && home.dataset.inspEntry !== entry) return;
     const style = home?.querySelector('[data-insp-tab="Style"]');
@@ -681,15 +675,16 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const label = add(root, "label", "Different here ");
     const picker = add(label, "select");
     picker.setAttribute("data-here-role", "");
-    function offer(choices: typeof partRoles[string]) {
+    let kind = initial;
+    function offer(choices: typeof kind.choices) {
       while (picker.firstChild) picker.removeChild(picker.firstChild);
       for (const choice of choices) add(picker, "option", choice.label).value = choice.role;
     }
-    let kind = initial;
     offer(kind.choices);
     const waiting = all().filter(h => h.qid === qid && !isTiming(h) && reasons[id(h)]).pop();
-    if (timingId !== qid || !kind.keeps(picked)) picked = "";
-    picker.value = waiting && kind.keeps(waiting.role) ? waiting.role : picked || kind.role;
+    if (picked && (picked.qid !== qid || !kind.keeps(picked.role))) picked = undefined;
+    if (waiting && kind.choices.some(choice => choice.role === waiting.role)) picked = { qid, role: waiting.role };
+    picker.value = picked?.role || kind.role;
     const tabs = add(root, "fieldset");
     const status = add(root, "output");
     status.setAttribute("data-look-status", "");
@@ -755,9 +750,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         writeHeight(field, write, repeatedStep);
       home.writeAnswerHeight = (write: () => any) => writeHeight(null, write);
     }
-    const lookNow = (node = partOf(qid).node) => JSON.stringify([
-      node?.look, lookProps.map(path => path.reduce((value, key) => value?.[key], node)), node?.design_overrides, node?.layout,
-    ]);
+    const lookNow = () => {
+      const node = partOf(qid).node;
+      return JSON.stringify([node?.look, node?.props, node?.design_overrides, node?.layout]);
+    };
     let shown = "";
     markShown = () => { shown = lookNow(); };
     const notes: any[] = [];
@@ -944,25 +940,25 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     };
     reload = (kindOnly = false) => {
       if (turn !== generation || own || reading || studio.selected()?.question_id !== qid) return;
-      // Read the cached draft without collecting widgets on each keystroke.
-      let node: any;
-      if (inspector.draftInPlace) inspector.draftInPlace(() => { node = studio.selected(); }, true, true);
-      else node = partOf(qid).node;
-      const next = elements(node);
+      let next;
+      try { next = elements(partOf(qid).node); } catch { return; } // Another field is incomplete.
       if (!next) return;
       if (next.choices !== kind.choices || next.role !== kind.role) {
-        if (!next.keeps(picked)) picked = "";
-        const replace = next.choices !== kind.choices;
-        kind = next;
+        if (picked && !next.keeps(picked.role)) picked = undefined;
         if (!picked) leave();
-        if (replace) offer(kind.choices);
-        picker.value = picked || kind.role;
-        if (picked) { shown = lookNow(node); return; }
-        label.hidden = root.hidden = false;
-        if (loads) load();
-      } else if (!kindOnly && !loading && !label.hidden && lookNow(node) !== shown) load();
+        if (next.choices !== kind.choices) offer(next.choices);
+        kind = next;
+        picker.value = picked?.role || kind.role;
+        if (!picked) {
+          label.hidden = root.hidden = false;
+          if (loads) load();
+        }
+      }
+      if (kindOnly) return;
+      if (turn !== generation || loading || label.hidden || own || lookNow() === shown) return;
+      load();
     };
-    picker.addEventListener("change", () => { picked = picker.value; load(); });
+    picker.addEventListener("change", () => { picked = { qid, role: picker.value }; load(); });
     loading = picker.disabled = tabs.hidden = true;
     Promise.resolve(inspector.funnelContext?.()).then(row => {
       if (turn !== generation) return;
@@ -1041,7 +1037,7 @@ export const differentHereModule = {
 [data-here-dot]{margin-right:4px;color:var(--c-primary)}`,
   script: `window.__LG_INSPECTOR__.module('different-here', { mount: function(root, studio) {
     ${embedFn(mountHere)}(root, studio, window, ${embedFn(lookEntryOf)}, ${jsonForScriptTag(PART_ENTRIES)},
-      ${jsonForScriptTag(partRoles)}, ${jsonForScriptTag(lookProps)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)}, ${embedFn(lookRefusals)},
+      ${jsonForScriptTag(partRoles)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)}, ${embedFn(lookRefusals)},
       ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${jsonForScriptTag(drawnByKind)}, ${embedFn(partPanel)}(root.ownerDocument, ${jsonForScriptTag(lookCaptions)}), ${kindsSource()});
   } });`,
 } as const;
