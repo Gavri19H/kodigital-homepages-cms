@@ -124,7 +124,7 @@ export const scratchCanvasScript = `
     if (!computed || computed.position === 'static') host.style.position = 'relative';
     cover.style.cssText = 'position:absolute;inset:0;z-index:2;border-radius:inherit;overflow:hidden;display:grid;place-content:center;text-align:center;' +
       'background:var(--lg-dyn-role-' + role + ',var(--lg-brand));color:var(--lg-dyn-role-button_primary_text,white);font-size:1.25em;font-weight:700';
-    if (scratch.cover_pattern === 'stripes') cover.style.backgroundImage = 'repeating-linear-gradient(135deg,transparent 0 10px,#0002 10px 20px)';
+    if (scratch.cover_pattern === 'planted') cover.style.backgroundImage = 'repeating-linear-gradient(135deg,transparent 0 10px,#0002 10px 20px)';
     if (scratch.cover_pattern === 'sparkles') {
       cover.style.backgroundImage = 'radial-gradient(circle at 25% 25%,#fff7 0 2px,transparent 3px)';
       cover.style.backgroundSize = '20px 20px';
@@ -155,7 +155,7 @@ export const scratchCanvasScript = `
       var text = doc.createElement('span');
       text.style.position = 'relative'; text.textContent = scratch.text; cover.appendChild(text);
     }
-    if (scratch.hint) {
+    if (scratch.hint && !doc) {
       var hint = doc.createElement('span');
       hint.setAttribute('data-lg-scratch-hint', '');
       hint.setAttribute('aria-hidden', 'true');

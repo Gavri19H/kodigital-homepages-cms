@@ -57,7 +57,7 @@ const displayDetails: DynOptionGroupDef = {
     const css = attrs.style ? [attrs.style] : [];
     if (details?.title_size_px) {
       attrs["data-lg-fold-size"] = "exact";
-      css.push("--lg-fold-title-size:" + details.title_size_px + "px");
+      css.push("--lg-fold-title-size:" + (details.title_size_px + 3) + "px");
     }
     if (details?.title_weight) {
       attrs["data-lg-fold-weight"] = details.title_weight;
