@@ -41,7 +41,9 @@ for (const [name, one, back] of [["Card", card(), "No"], ["Columns", columns(), 
 /* ---------- left alone: as recorded on 2db55158a ---------- */
 
 const known = RECORDED as unknown as Record<string, Placed[]>;
-function same(name: string, now: Placed[]): string[] {
+/** Parts go by their number in order: ids of stored sections stay out of the record. */
+function same(name: string, read: Placed[]): string[] {
+  const now = read.map((x, i) => [i + 1, ...x.slice(1)] as unknown as Placed);
   const then = known[name]; if (!then) { process.stdout.write(`CORNER | record | ${JSON.stringify({ [name]: now })}\n`); return [`${name}: nothing is recorded`]; }
   if (then.map(x => x[0]).join() !== now.map(x => x[0]).join()) return [`${name}: other parts are drawn: ${now.map(x => x[0]).join()}`];
   return now.flatMap((x, i) => x.slice(1).some((v, k) => Math.abs(Number(v) - Number(then[i]![k + 1])) > 1) ? [`${name}, ${x[0]}: ${then[i]!.slice(1).join()} → ${x.slice(1).join()}`] : []); }

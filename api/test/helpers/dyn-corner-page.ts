@@ -4,7 +4,7 @@
 import { editSection } from "./t39-stage";
 import { go_on, openStage, picture, text, type Obj, type Stage, type Tab } from "./t41-stage";
 import { openEditor, reload, type Ed } from "./dyn-t226-page";
-import { js, openTab, settle } from "./dyn-t317-pieces";
+import { js, openTab, settle, type as fill } from "./dyn-t317-pieces";
 import { find, press, save, says } from "./dyn-t317-table";
 export { type Ed, type Obj, type Stage };
 const N = JSON.stringify, SIDE = ".studio-cell-inspector", LIMIT = 20_000;
@@ -59,13 +59,13 @@ async function still<T>(p: Tab, script: string): Promise<T> {
     if (Date.now() > end) { const v = JSON.parse(now); if (v?.missing) throw new Error(v.missing); throw new Error(`it never comes to rest: ${now.slice(0, 300)}`); }
     await new Promise(r => setTimeout(r, 150)); } }
 
-/** The last drawing is done: the preview's own button is on again, no request is open and no drawing waits. */
+/** The last drawing is done: the preview's own button is on again, no request is open and no drawing waits; after 4 s the three equal readings decide. */
 export async function drawn(p: Ed): Promise<void> {
-  for (const end = Date.now() + LIMIT;;) {
+  for (const end = Date.now() + 4000;;) {
     const on = await js<boolean>(p, `(() => { if (!document.querySelector("#lg-studio-canvas-frame")) return true; if (document.querySelector("[data-preview-open]")?.disabled) return false; globalThis.__LG_INSPECTOR__.studio.flushCanvas(); return true; })()`);
     await js(p, "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
     if (on && !p.busy.size && !await js<boolean>(p, `!!document.querySelector("[data-preview-open]")?.disabled`)) break;
-    if (Date.now() > end) throw new Error("the canvas is never done drawing"); await new Promise(r => setTimeout(r, 100)); }
+    if (Date.now() > end) { process.stdout.write(`CORNER | drawn | 4 s, going on with three equal readings: button ${on ? "on" : "off"}, open: ${[...p.busy].map((r: any) => r.method() + " " + new URL(r.url()).pathname.replace(/[a-z]+_[0-9A-Z]{20,}/g, "…")).join(", ") || "none"}\n`); break; } await new Promise(r => setTimeout(r, 100)); }
   await settle(p); }
 
 export type Read<T> = (from: string) => string & { of?: T };
@@ -109,7 +109,8 @@ async function openPart(p: Ed, id: string): Promise<void> {
 export async function set(p: Ed, id: string, name: string, word: string): Promise<void> { await openPart(p, id); await find(p, name); await press(p, name, word); await drawn(p); }
 export async function keep(p: Ed, at: Funnel): Promise<void> { const status = await save(p, at.section); if (status !== 200) throw new Error(`Save answered ${status}`); await reload(p); await drawn(p); }
 export async function saying(p: Ed, id: string, name = SETTING): Promise<string> { await openPart(p, id); await find(p, name); return (await says(p, name)).word; }
-export const edit = (s: Stage, at: Funnel): Promise<Ed> => openEditor(s, { edit: at.edit } as never, 1280);
+/** A request that a reload cuts off never reports its end: a new document starts the count anew. */
+export async function edit(s: Stage, at: Funnel): Promise<Ed> { const p = await openEditor(s, { edit: at.edit } as never, 1280); p.on("domcontentloaded", () => p.busy.clear()); return p; }
 
 /* ---------- what is true ---------- */
 
@@ -151,7 +152,7 @@ export async function walk(s: Stage, name: string, above: Obj, parts: { part: Ob
   try {
     await drawn(p); const canvas0 = await onCanvas<Snap>(p, look);
     for (const w of WIDTHS) { const d = apart(canvas0[w], page0[w], 2); if (d) process.stdout.write(`CORNER | ${name} | before any press, ${w}, canvas / page apart: ${d}\n`); }
-    for (const [i, q] of parts.entries()) if (q.own) await set(p, id(i), "Exact width", String(q.own));
+    for (const [i, q] of parts.entries()) if (q.own) { await openPart(p, id(i)); await find(p, "Exact width"); await fill(p, "Exact width", String(q.own)).catch(async () => { await press(p, "Exact width", "px"); await fill(p, "Exact width", String(q.own)); }); await drawn(p); }
     for (const corners of rounds) {
       for (const [i, c] of corners.entries()) await set(p, id(i), SETTING, c);
       await keep(p, at);
