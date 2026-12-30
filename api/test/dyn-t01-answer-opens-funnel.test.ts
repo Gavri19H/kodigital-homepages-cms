@@ -105,10 +105,16 @@ const progress = (page: Page): Promise<number | null> => page.evaluate(() => {
   return bar?.hasAttribute("aria-valuenow") ? Math.round(1000 * Number(bar.getAttribute("aria-valuenow")) / Number(bar.getAttribute("aria-valuemax") ?? 100)) / 10 : null;
 });
 
+/** T455.2-9 (engine.ts): a press at the same place within 400 ms of the last one is the second tap of a double tap and does nothing. */
+const DOUBLE_TAP = 400;
+
 async function visit(slug: string) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: UA }), page = await ctx.newPage(), errors: string[] = [];
   page.setDefaultTimeout(8000);
   page.on("pageerror", e => errors.push(String(e)));
+  await page.addInitScript(() => (globalThis as any).addEventListener("click", (e: any) => { (globalThis as any).lastPress = e.timeStamp; }, true));
+  /** A person reads the screen before the next press. Counted from the last press, so a screen that comes slowly gets no time on top. */
+  const reads = () => page.waitForFunction(ms => performance.now() - ((globalThis as any).lastPress ?? -Infinity) > ms, DOUBLE_TAP);
   const given: Record<string, string> = {}, lost: string[] = [];
   const res = await page.goto(`${origin}/lg/${slug}`);
   if (res?.status() !== 200) throw new Error("visitor page: " + res?.status());
@@ -124,6 +130,7 @@ async function visit(slug: string) {
     /** Answers the open screen (or leaves the answer as it stands) and presses Continue; the screen that comes. */
     async on(choice?: string) {
       const from = at;
+      await reads();
       if (choice) { await tap(choice); given[GOAL] = choice; }
       else if (from in TYPED && !(from in given)) { await page.locator("input:visible").first().fill(TYPED[from]!); given[from] = TYPED[from]!; }
       await tap("Continue");
@@ -132,6 +139,7 @@ async function visit(slug: string) {
     },
     async back() {
       const from = at, button = page.locator("[data-lg-back]:visible").first();
+      await reads();
       if (await button.count()) await button.click(); else await page.goBack();
       at = await rests(page, from);
       return check();

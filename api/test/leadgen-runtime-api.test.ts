@@ -1337,11 +1337,12 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     const document = Object.assign(new EventTarget(), { getElementById: (id: string) => page.querySelector("#" + id) });
     const CSS = { supports: vi.fn(() => apple) };
     const requestAnimationFrame = vi.fn();
+    const setInterval = vi.fn();
     const window = { __LG_PREHYDRATE_QUEUE__: [] as { el: ParsedEl }[], CSS, requestAnimationFrame };
     const register = vi.spyOn(document, "addEventListener");
     expect(stub.textContent).toMatch(/^\(function\(\w+,\w+\)\{try\{if\(!CSS\.supports\(/);
     expect(stub.textContent).not.toContain("lg-selected");
-    runInNewContext(stub.textContent, { document, window, CSS, requestAnimationFrame });
+    runInNewContext(stub.textContent, { document, window, CSS, requestAnimationFrame, setInterval });
     expect(CSS.supports).toHaveBeenCalledExactlyOnceWith("(-webkit-touch-callout:none) or (font:-apple-system-body)");
     expect(register.mock.calls.map(([type, , capture]) => [type, capture]))
       .toEqual(apple ? [["click", true]] : [["click", true], ["click", true]]);
@@ -1352,13 +1353,17 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     const choice = nodes.find(el => el.tag === "button" && el.attrs.has("data-lg-choice"))!;
     Object.assign(choice, { dataset: { lgChoice: choice.attrs.get("data-lg-choice") } });
     const next = nodes.find(el => el.tag === "button" && el.attrs.has("data-lg-continue"))!;
+    const nextData = { lgContinue: next.attrs.get("data-lg-continue"), loading: next.attrs.get("data-loading") };
+    Object.assign(next, { dataset: nextData, closest: () => null });
+    expect(nextData).toEqual({ lgContinue: "", loading: "false" });
     const select = nodes[option.parent!]!;
     expect(select.tag).toBe("select");
     const offerLabel = nodes.at(-1)!;
-    // Before hydration both kinds of answer click reach the queue immediately.
-    // Apple WebKit also passes trusted Continue taps. A replay is untrusted.
+    // Before hydration both kinds of answer click reach the queue immediately,
+    // and so does a trusted Continue tap in every browser (T455: outside Apple
+    // WebKit it waited for a frame). A replay is untrusted.
     for (const [node, isTrusted] of [
-      [select, true], [option, true], [offerLabel, true], [choice, true], [choice, false], [next, apple],
+      [select, true], [option, true], [offerLabel, true], [choice, true], [choice, false], [next, true],
     ] as const) {
       const target = { closest(selector: string) {
         return [node, ...node.ancestors.map(i => nodes[i]!)].find(el =>
@@ -1375,6 +1380,9 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     }
     expect(requestAnimationFrame).not.toHaveBeenCalled();
     expect(window.__LG_PREHYDRATE_QUEUE__.map(({ el }) => el)).toEqual([choice, choice, next]);
+    // T455: the waiting Continue shows its spinner at once, on Apple WebKit too.
+    expect(nextData.loading).toBe("true");
+    expect(setInterval).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 100);
   });
 
   it("the KV-cached shell body is BYTE-IDENTICAL across two different visitors (sentinel discipline preserved)", async () => {
