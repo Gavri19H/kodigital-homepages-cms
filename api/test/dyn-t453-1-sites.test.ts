@@ -68,11 +68,11 @@ function oldPageOnly(line: string, old: RegExp): boolean {
 }
 
 /** What the group's pages print: nothing old on the builder's, each state really drawn, and release 1's words on the old one. */
-function printed(group: Group, old: RegExp, states: string[], release1: string[]): string[] {
+function printed(group: Group, old: RegExp, states: (string | RegExp)[], release1: string[]): string[] {
   return [
     ...drawn.builder[group].split("\n").filter(line => !/^\s*\/\//.test(line) && old.test(line))
       .map(line => "the builder's " + group + " page prints " + line.slice(Math.max(0, line.search(old) - 20)).trim().slice(0, 110)),
-    ...states.filter(state => !drawn.builder[group].includes(state)).map(state => "the builder's " + group + " page was not drawn with " + state),
+    ...states.filter(state => typeof state === "string" ? !drawn.builder[group].includes(state) : !state.test(drawn.builder[group])).map(state => "the builder's " + group + " page was not drawn with " + state),
     ...release1.filter(text => !drawn.old[group].includes(plain(text))).map(text => "the old " + group + " page lost release 1's " + text),
   ];
 }
@@ -185,13 +185,15 @@ describe("piece 4", () => {
       [studio, /box\.className\s*=\s*['"]alert alert-warning/]]],
   ];
   // The builder's pages in the states that show each note, and release 1's own classes on the old ones.
-  const pages: Record<string, [Group, RegExp, string[], string[]]> = {
+  const pages: Record<string, [Group, RegExp, (string | RegExp)[], string[]]> = {
     "T453.2-15 S0:NOTE-AUCTIONS": ["auctions", /<(?=[^>]*(?:data-share-missing|data-mixed-payout-warn|l8-price-list-gaps))[^>]*class="[^"]*(?:alert-warning|lg-warn\b)|className = 'alert alert-warning'/,
       [" data-share-missing>", " data-mixed-payout-warn>", 'id="l8-price-list-gaps"', "note.className = "],
       ['<p class="alert alert-warning" data-share-missing>', '<div class="lg-warn" data-mixed-payout-warn>',
         '<div id="l8-price-list-gaps" class="alert alert-warning" role="status"', "note.className = 'alert alert-warning';"]],
     "T453.2-18 S0:NOTE-OFFERS": ["offers", /<[^>]*class="[^"]*lg-(?:eligibility-banner|dup-banner)/,
-      ['data-eligibility-banner="eligible"', 'data-eligibility-banner="blocked"', " data-dup-banner "],
+      // each of the three is the shared note itself, in any tone
+      [/<(?=[^>]* data-eligibility-banner="eligible")[^>]* class="studio-note\b/, /<(?=[^>]* data-eligibility-banner="blocked")[^>]* class="studio-note\b/,
+        /<(?=[^>]* data-dup-banner\b)[^>]* class="studio-note\b/],
       ['<div class="lg-eligibility-banner lg-eligible"', '<div class="lg-eligibility-banner lg-blocked"', '<div class="lg-dup-banner" data-dup-banner']],
   };
   for (const [key, rows] of places) it(key + " — T230 places", () => {
