@@ -18,6 +18,11 @@ const NEW_TEXT = "Words and more";
 
 interface Place { url: string; section: string; funnel: string; ready?: string }
 let made = 0;
+// PROBE
+const P = process.env.P ?? "none", Q = process.env.Q ?? "old";
+const plant = { on: false, t0: 0, ev: [] as string[] };
+const mark = (w: string) => { if (plant.on) plant.ev.push(`${Date.now() - plant.t0}:${w}`); };
+const nap = (ms: number) => new Promise(r => setTimeout(r, ms));
 async function liveFunnel(): Promise<Place> {
   const n = ++made;
   const screen = (i: number) => ({ headline: `Screen ${i}`, continue_mode: "auto_advance", parts: [
@@ -65,7 +70,7 @@ async function openTab(at: Place): Promise<Tab> {
   page.removeAllListeners("dialog");
   page.on("dialog", d => { t.dialogs.push(d.type()); d.accept().catch(() => {}); });
   page.on("framenavigated", f => { if (f === page.mainFrame()) t.loads++; });
-  await page.exposeFunction("__saw", (s: Omit<Seen, "at">) => { t.seen.push({ at: Date.now(), ...s }); });
+  await page.exposeFunction("__saw", (s: Omit<Seen, "at">) => { t.seen.push({ at: Date.now(), ...s }); mark(`SEEN dot=${s.dot} saved=${s.saved} q=${s.question} notes=${JSON.stringify(s.notes)}`); });
   await page.addInitScript(SAMPLER);
   await page.route("**/*", async (route: Route) => {
     const r = route.request(), u = new URL(r.url()), method = r.method();
@@ -79,6 +84,18 @@ async function openTab(at: Place): Promise<Tab> {
     const body = Buffer.from(await res.arrayBuffer()), i = t.held.findIndex(h => h.method === method && h.path.test(u.pathname));
     if (i >= 0) { const [h] = t.held.splice(i, 1); h!.arrive(); await h!.gate; }
     await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body }).catch(() => {});
+  });
+  const open = new Set<any>(); (t as any).open = open; (t as any).loading = false;
+  const short = (r: any) => `${r.method()} ${r.resourceType()} ${new URL(r.url()).pathname.replace(API, "").replace(/[a-z]+_[0-9A-Z]{20,}/g, "ID")}`;
+  page.on("request", r => { open.add(r); if (r.isNavigationRequest() && r.frame() === page.mainFrame() || r.method() !== "GET" && stores(r.method(), r.url())) mark("> " + short(r)); });
+  for (const e of ["requestfinished", "requestfailed"] as const) page.on(e as any, (r: any) => { open.delete(r); if (r.isNavigationRequest() && r.frame() === page.mainFrame() || r.method() !== "GET" && stores(r.method(), r.url())) mark((e === "requestfailed" ? "x " : "< ") + short(r)); });
+  page.on("framenavigated", f => { if (f === page.mainFrame()) { (t as any).loading = true; mark("COMMIT"); } });
+  page.on("domcontentloaded", () => mark("DCL")); page.on("load", () => { (t as any).loading = false; mark("LOAD"); });
+  await page.route("**/*", async route => {
+    const r = route.request(), u = new URL(r.url());
+    if (plant.on && P.startsWith("doc") && r.isNavigationRequest() && r.frame() === page.mainFrame()) await nap(Number(P.slice(3)));
+    if (plant.on && P === "frame" && r.method() === "GET" && /\/leadgen\/(quotes|funnels)/.test(u.pathname) && r.resourceType() === "fetch") await nap(4000);
+    return route.fallback();
   });
   await page.goto(at.url);
   await page.locator(at.ready ?? "[data-outline-row=part]").first().waitFor();
@@ -155,6 +172,7 @@ async function came(h: Held) {
   await Promise.race([h.came, new Promise<never>((_, no) => { clock = setTimeout(() => no(new Error("set-up: the section's request never came")), 15_000); })]);
   clearTimeout(clock);
 }
+const short2 = (r: any) => `${r.method()} ${new URL(r.url()).pathname.slice(-40)}`;
 /** Waits until nothing was sent, loaded or shown for a while. */
 async function quiet(t: Tab, ms = 2500) {
   const state = () => `${t.sent.map(s => s.status)}|${t.loads}|${t.seen.length}`;
@@ -162,7 +180,7 @@ async function quiet(t: Tab, ms = 2500) {
   for (let was = state(), since = Date.now(); Date.now() < end && Date.now() - since < ms;) {
     await t.page.waitForTimeout(100);
     const now = state();
-    if (now !== was) { was = now; since = Date.now(); }
+    if (now !== was || Q === "new" && ((t as any).open.size || (t as any).loading)) { was = now; since = Date.now(); }
   }
 }
 const standing = (t: Tab, s: Setting) => s.box(t.page).inputValue({ timeout: 1000 }).catch(() => "(field gone)");
@@ -220,8 +238,16 @@ const typedMeanwhile = (rowName: string, s: Setting, first: string | null, half:
   await p.keyboard.type(rest, { delay: 20 });
   await p.waitForTimeout(300);
   c.is("sent before the second press", list(t, from), []);
+  plant.ev = []; plant.t0 = Date.now(); plant.on = true;
+  if (P.startsWith("cpu")) await (await p.context().newCDPSession(p)).send("Emulation.setCPUThrottlingRate", { rate: Number(P.slice(3)) });
   c.ok("the live question did not come at the second press", await press(t));
+  mark("PRESSED");
   await quiet(t);
+  mark(`QUIET-END saved=${savedShown(t, seen2)} open=${[...(t as any).open].map(short2).join(",")}`);
+  { const said = savedShown(t, seen2); for (const end = Date.now() + 30_000; !savedShown(t, seen2) && Date.now() < end;) await nap(50);
+    mark(`LATER saved=${savedShown(t, seen2)}`); if (P === "frame") await nap(6000);
+    console.log(`PROBE ${P} ${Q} saidAtQuiet=${said} later=${savedShown(t, seen2)} || ${plant.ev.join(" | ")}`); plant.on = false;
+    if (!said) t.seen.splice(seen2); }
   c.note(`second press sent [${list(t, from).join(", ")}], 'Saved' ${savedShown(t, seen2)}`);
   c.is("sent for the second press", list(t, from).filter(x => x.startsWith(s.name)), [`${s.name}=${done}`]);
   c.ok("no 'Saved' after the second press", savedShown(t, seen2));

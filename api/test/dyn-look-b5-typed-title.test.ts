@@ -19,6 +19,10 @@ import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-
 
 const ORIGIN = "https://studio.test";
 type Obj = Record<string, any>;
+// PROBE
+const D = Number(process.env.D ?? 0), H = Number(process.env.H ?? 0), Q = process.env.Q ?? "old";
+let t0 = 0, ev: string[] = [], holding = false;
+const mark = (w: string) => { ev.push(`${Date.now() - t0}:${w}`); };
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("typing in the editor, at %i", width => {
   let db: SqliteDb, browser: Browser, context: BrowserContext, page: Page, variant = "", screen = "";
@@ -68,6 +72,15 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     context.on("page", p => p.on("dialog", d => { d.accept().catch(() => {}); }));
     said.length = 0;
     page = await context.newPage();
+    ev = []; t0 = Date.now(); holding = false;
+    const mine = page;
+    if (D) await page.addInitScript(d => { const f = window.fetch.bind(window); (window as any).fetch = (u: any, o: any) => { const r = f(u, o); return o && o.method === "PATCH" ? r.then((x: any) => new Promise(ok => setTimeout(() => ok(x), d))) : r; }; }, D);
+    if (H) await page.route("**/*", async route => { const r = route.request(); if (holding && r.isNavigationRequest() && r.frame() === mine.mainFrame()) await new Promise(ok => setTimeout(ok, H)); return route.fallback(); });
+    const main = (r: any) => r.method() === "PATCH" || r.isNavigationRequest() && r.frame() === mine.mainFrame(), name = (r: any) => r.method() + " " + new URL(r.url()).search.replace(/[a-z]+_[0-9A-Z]{20,}/g, "ID");
+    page.on("request", r => { if (main(r)) mark("> " + name(r)); });
+    page.on("requestfinished", r => { if (main(r)) mark("< " + name(r)); });
+    page.on("requestfailed", r => { if (main(r)) mark("x " + name(r) + " " + r.failure()?.errorText); });
+    page.on("framenavigated", f => { if (f === mine.mainFrame()) mark("COMMIT"); });
     const heard = (line: string) => { said.push(line); if (endless().length) browser.close().catch(() => {}); }; // the case ends there
     page.on("console", m => { heard(m.text()); });
     page.on("pageerror", e => { heard(String(e.stack ?? e)); });
@@ -151,9 +164,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   it("a title with quotes, an ampersand and a closing tag comes back exactly as typed", async () => {
     const words = `5 "best" cards & </textarea> 'more' &amp; <b>`;
     await typeTitle(words);
-    await save();
+    ev = []; t0 = Date.now(); holding = true;
+    if (Q === "new") await Promise.all([waitForSectionSaved(page, 20_000, true), save()]); else await save();
     expect.soft((db.prepare("SELECT headline_text FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).headline_text, "stored").toBe(words);
-    await page.reload();
+    mark("RELOAD-CALL");
+    try { await page.reload(); mark("RELOAD-OK"); } catch (e) { mark("RELOAD-FAILED " + String(e).split("\n")[0]); throw e; }
+    finally { await new Promise(ok => setTimeout(ok, 300)); console.log(`PROBE D=${D} H=${H} ${Q} || ${ev.join(" | ")}`); }
     await page.locator("[data-outline-path]").first().waitFor();
     await page.waitForTimeout(1_500);
     expect.soft(await page.locator("#lg-section-headline").inputValue(), "the section's own box").toBe(words);
