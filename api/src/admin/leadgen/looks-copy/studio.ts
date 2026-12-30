@@ -223,6 +223,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         }
         const rest = all().filter(one => one !== now);
         if (left) { const kept = { ...h, edits: left }; reasons[id(kept)] = message; rest.push(kept); }
+        inspector.lookAccepted?.(h.qid, h.role, h.edits, left);
         own = true;
         try { studio.settle(rest, h.qid, reply.node); } finally { own = false; }
       }
@@ -835,6 +836,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         onRedraw: panel.sync,
         onTyping(active) { typing = active; unsettled(); },
         onChange(key, value) {
+          inspector.lookPicked?.(qid, role, key, data.controls ?? []);
           oldColours.delete(key);
           if (home?.isAnswerHeight?.(role, key)) home.writeAnswerHeight(() => change(at, key, value));
           else change(at, key, value);

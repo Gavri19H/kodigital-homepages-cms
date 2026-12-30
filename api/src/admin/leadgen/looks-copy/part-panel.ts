@@ -283,6 +283,13 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     // An enum and its named shortcuts are one choice. Include any values
     // offered only by the exact list (e.g. Justify) in the same bar/list.
     for (const tab of data.model.tabs) for (const preset of tab.presets) {
+      // The shell's empty preset clears the border keys together. Forwarding Theme to the
+      // original instead leaves a touched clear that the inspector replays on the next pick.
+      if (preset.options.some((o: any) => Object.hasOwn(o.values, "box.border.colour")) &&
+          !preset.options.some((o: any) => o.label === "Theme") &&
+          panel.querySelector('[data-insp-control="' + preset.control + '"] [data-insp-option="Theme"]')) {
+        preset.options.push({ label: "Theme", values: {} });
+      }
       const key = preset.field;
       const exact = tab.keys.find((k: any) => k.key === key);
       if (exact?.control.kind !== "select" || !preset.options.every((o: any) => Object.keys(o.values).length <= 1)) continue;
@@ -802,6 +809,12 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (preset) {
         const bar = preset.querySelector('[data-look-control="chips"]');
         if (!bar) continue;
+        const theme = bar.querySelector('[data-look-chip="Theme"]');
+        if (theme && preset.dataset.lookKey === "box.border.colour") {
+          preset.querySelector("[data-look-desktop]")?.addEventListener("click", () => {
+            theme.hidden = preset.dataset.lookEditing.endsWith("@desktop");
+          });
+        }
         const height: any = field.querySelector('[data-insp-widget-slot="r6-m04"]');
         if (height && !bar.heightChips) {
           bar.heightChips = true;

@@ -213,7 +213,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
   }
 
   // One input for one control; done(value) on an edit, done(null) when cleared.
-  function input(control: any, value: unknown, greyValue: unknown, done: (v: unknown) => void): any {
+  function input(control: any, value: unknown, greyValue: unknown, done: (v: unknown) => void, resetGroup?: () => void): any {
     var notSet = unset(greyValue, control);
     if (control.kind === "colour") {
       var box = el("span", { "data-look-control": "colour" });
@@ -221,14 +221,20 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       option(roles, "", notSet);
       control.roles.forEach(function (role: string) { option(roles, role, words(role)); });
       var hex = el("input", { type: "text", placeholder: "#RRGGBB", "aria-label": "Hex colour" });
-      roles.value = typeof value === "string" && !HEX.test(value) ? value : "";
       hex.value = typeof value === "string" && HEX.test(value) ? value : "";
+      // Layout shortens literal colour options to the code. Keep this display-only choice distinct from Theme.
+      if (hex.value) option(roles, "off-theme", "Off theme · " + hex.value.toUpperCase());
+      roles.value = hex.value ? "off-theme" : typeof value === "string" ? value : "";
       if (studioPart) {
         box.setAttribute("data-inherited", typeof greyValue === "string" ? greyValue : "");
-        hex.placeholder = roles.value ? words(roles.value) : "Theme";
+        hex.placeholder = !hex.value && roles.value ? words(roles.value) : "Theme";
       }
       track(hex);
-      roles.addEventListener("change", function () { done(roles.value === "" ? null : roles.value); });
+      roles.addEventListener("change", function () {
+        if (roles.value === "off-theme") return;
+        if (!roles.value && hex.value && resetGroup) resetGroup();
+        else done(roles.value || null);
+      });
       hex.addEventListener("change", function () {
         var v = String(hex.value).trim();
         if (v === "") done(null);
@@ -322,7 +328,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
           Object.keys(control.fields).forEach(function (k) { whole[k] = parts[k]; });
           done(whole);
         }
-      }));
+      }, function () { done(null); })); // A state shadow is one value. Theme resets it like the row's Reset.
       group.appendChild(item);
     });
     return group;
@@ -511,6 +517,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
           return (keys.length > picks[i]!.length || keys.length === picks[i]!.length && j < i) && matches(j);
         }));
       }, function (i) {
+        if (studioPart && picks[i]!.includes("box.border.colour") &&
+            !Object.keys(preset.options[i]!.values).length && matches(i)) return;
         picks[i]!.forEach(function (key) { set(key + line.end, preset.options[i]!.values[key] ?? null); });
       });
       line.row = row;

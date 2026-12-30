@@ -816,15 +816,20 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function unmatchedPreset(record, id) {
     return !!record && Array.isArray(record.unmatched_presets) && record.unmatched_presets.indexOf(id) !== -1;
   }
-  function dropUnmatchedLook(record, id) {
+  function dropUnmatchedLook(record, id, keep) {
     if (!unmatchedPreset(record, id)) return;
+    var kept = false;
     var roles = data.presetLooks[id + '@' + ((record.props || {}).role || 'heading')] || data.presetLooks[id] || {};
     Object.keys(roles).forEach(function (role) {
       if (!own(record, 'look') || !own(record.look, role)) return;
-      roles[role].forEach(function (key) { delete record.look[role][key]; });
+      roles[role].forEach(function (key) {
+        if (keep?.role === role && keep.keys.includes(key) && own(record.look[role], key)) kept = true;
+        else delete record.look[role][key];
+      });
       if (!Object.keys(record.look[role]).length) delete record.look[role];
       if (!Object.keys(record.look).length) delete record.look;
     });
+    if (kept) return;
     record.unmatched_presets = record.unmatched_presets.filter(function (other) { return other !== id; });
     if (!record.unmatched_presets.length) delete record.unmatched_presets;
   }
@@ -1787,6 +1792,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function syncPair(id, session) {
     var pair = (data.pairs || []).find(function (one) { return one.name === id || one.exact === id; });
     if (!pair || inputSessions[pair.name] !== session || inputSessions[pair.exact] !== session) return;
+    session.state.lookPicks?.delete(id === pair.name ? pair.exact : pair.name);
     var box = fields[pair.exact].querySelector('[data-insp-input]');
     var binding = session.bindings[pair.name], opened = session.owner.snapshot;
     // A colour list has its own word for no colour ("Theme"); a number box takes it as empty.
@@ -1835,6 +1841,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     if (!session) return;
     if (!allowScreenHide(id, session.owner.record)) return;
+    session.state.lookPicks?.delete(id);
     touch(session.state, id);
     if (id === rememberId && readControl(id) && !session.owner.record.remember) touch(session.state, daysId);
     if (session === primary && lastCollected) lastCollected.touched.add(id);
@@ -2085,7 +2092,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       }
     });
     removeEmptyAnswerLook(record, result.paths);
-    (result.dropped || []).forEach(function (id) { dropUnmatchedLook(record, id); });
+    (result.dropped || []).forEach(function (id) { dropUnmatchedLook(record, id, session.state.lookPicks?.get(id)?.keep); });
   }
   function projectEdits(session, record, result) {
     // The canvas may have edited siblings or children since this selection.
@@ -2774,6 +2781,27 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         (phones ? 'Phones too' : 'Desktop only') : 'Not moved.';
     },
     inNestedView: function () { return views.length > 0; },
+    // The plan maps both the named and exact originals to the same role and width-specific key.
+    // Mark only touches older than this pick. Editing an original again cancels its mark.
+    lookPicked: function (qid, role, key, controls) {
+      if (primaryOwner !== 'part' || activeRecord?.question_id !== qid || !state.touched.size) return;
+      var picks = state.lookPicks ||= new Map();
+      for (var field of controls) {
+        if (field.compound || !field.keys.includes(key) || !state.touched.has(field.id)) continue;
+        if (picks.get(field.id)?.role !== role) picks.set(field.id, { role: role, keys: new Set(), count: field.keys.length });
+        picks.get(field.id).keys.add(key);
+      }
+    },
+    lookAccepted: function (qid, role, edits, pending) {
+      if (primaryOwner !== 'part' || activeRecord?.question_id !== qid || views.length) return;
+      state.lookPicks?.forEach(function (pick, id) {
+        if (pick.role !== role) return;
+        var accepted = Array.from(pick.keys).filter(function (key) { return own(edits, key) && !own(pending, key); });
+        if (accepted.length === pick.count) state.touched.delete(id);
+        // A preset such as card Border also clears style. Keep replaying the other keys.
+        else if (accepted.length) pick.keep = { role: role, keys: accepted };
+      });
+    },
     draftInPlace: draftInPlace, select: select, reread: reread, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
     collectOwners: collectOwners, saveOwners: saveOwners, notePress: notePress, unread: unread, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
