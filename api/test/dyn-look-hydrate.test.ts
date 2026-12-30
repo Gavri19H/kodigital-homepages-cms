@@ -15,6 +15,8 @@ import { partLookRows, partReadBack } from "../src/public/leadgen/look/write-thr
 import { serveFunnelShell } from "../src/public/leadgen/serve";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { withoutFirstMoment } from "./helpers/recorded-page";
+import { SCRIPT_NAMES } from "./helpers/script-names";
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -175,9 +177,10 @@ it("I1: keeps the parsed array and the served bytes for a dynamic page without l
   expect(draw).toHaveBeenCalledOnce();
   expect(parse.mock.results.map(r => r.value)).toContain(draw.mock.calls[0]![2]!.storedComponents);
   // The full response at 2817a8442, before the hydration change, but for the page script's own file name: that moves with every build
-  // (dyn-r7-live-render pins the names); the visit's script (l12) stands under the name it had then. Measured in this file: the same number on 3d404339, where the whole was still 57e7ee060fb1.
+  // (dyn-r7-live-render pins the names); the visit's script (l12) and the browser history's (f-history, changed by T455) stand under the names they had then. Today's three names are written out in helpers/script-names.ts, so a changed script is seen. Measured in this file: the same number on 3d404339, where the whole was still 57e7ee060fb1.
+  // T455.2-10 and T455.2-11 added the line behind Back and the waiting of an early Continue: exactly these are taken out first.
   expect(html.split(LG_DYN_ENGINE_FILE)).toHaveLength(3);
-  expect(createHash("sha256").update(html.replaceAll(LG_DYN_ENGINE_FILE, "engine.js").replaceAll(LG_DYN_PACKS.l12!.file, "l12.4c617857.js")).digest("hex")).toBe("181dc22f399c2d71542454048bba10722645d705ad201bbe4bbc1123b18da552");
+  expect(createHash("sha256").update(withoutFirstMoment(html).replaceAll(SCRIPT_NAMES.engine, "engine.js").replaceAll(SCRIPT_NAMES.l12, "l12.4c617857.js").replaceAll(SCRIPT_NAMES["f-history"], "f-history.8c8ad29d.js")).digest("hex")).toBe("181dc22f399c2d71542454048bba10722645d705ad201bbe4bbc1123b18da552");
 });
 
 it("builds no markup on a classic page, even for a look that would create a dynamic group", async () => {

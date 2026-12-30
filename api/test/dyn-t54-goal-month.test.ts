@@ -1,5 +1,6 @@
 import type { Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { reads, readsFirst } from "./helpers/reads-first";
 import { VISITOR, WIDTHS } from "./helpers/t02-nothing-lost";
 import { next, setUp as startEditor, words, type SetUp } from "./helpers/t37-set-up";
 
@@ -151,6 +152,7 @@ async function setUp() {
       const { url } = await kit.send("POST", "/dyn/l8/test-link", { quote: quote.id, mark: true });
       expect(new URL(url).origin).toBe(VISITOR);
       const visitor = await kit.open(width);
+      await readsFirst(visitor);
       try {
         const response = await visitor.goto(url);
         expect(response?.status()).toBe(200);
@@ -174,6 +176,8 @@ async function enterGoal(page: Page, day: string) {
   await date.fill(day);
   await date.blur();
   expect(await date.inputValue()).toBe(day);
+  // After Back this is the same Continue once more, at the same place.
+  await reads(page);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByText("Your walk.", { exact: true }).waitFor();
 }

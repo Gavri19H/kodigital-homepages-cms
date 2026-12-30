@@ -25,6 +25,7 @@ import { PRESETS } from "../src/public/leadgen/dynamic/l11/shared/presets";
 import { PriceSide } from "./helpers/t07-checkout";
 import { addSite, call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { reads, readsFirst } from "./helpers/reads-first";
 import { studioControl } from "./helpers/part-style";
 import { saveSection } from "./helpers/dyn-look-section-save";
 import { startBoth, WIDTHS, type Obj } from "./helpers/dyn-look-editor-page";
@@ -245,6 +246,7 @@ async function visit(slug: string, work: (page: Page, side: PriceSide, read: () 
     await page.exposeFunction("fixturePay", (secret: string) => side.browser("pay", secret, false));
     await page.exposeFunction("fixtureRead", (secret: string) => side.browser("read", secret, false));
     await page.addInitScript(observe);
+    await readsFirst(page);
     await page.route("**/*", route => {
       const url = new URL(route.request().url());
       if (url.origin === origin) return route.continue();
@@ -326,6 +328,7 @@ function firstLead(t: Trace, mail: string) {
 
 async function proceed(page: Page, email?: string) {
   if (email) await page.locator(emailBox).pressSequentially(email);
+  await reads(page);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.locator(pay).waitFor();
 }

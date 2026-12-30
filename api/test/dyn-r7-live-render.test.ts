@@ -1,5 +1,6 @@
-import { withNumber23, withoutNameInk } from "./helpers/recorded-page";
+import { withNumber23, withoutFirstMoment, withoutNameInk } from "./helpers/recorded-page";
 import { withLogoChip } from "./helpers/no-logo-chip";
+import { SCRIPT_NAMES } from "./helpers/script-names";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -31,10 +32,8 @@ if (probe.error) throw probe.error;
 // The old comparison supplied the live JS manifests to both builds. Pin only
 // the changed asset filenames, in the generated modules, before rendering.
 // Script selection, order and every byte of the resulting tags remain covered.
-const liveAssets = {
-  "l2.ea6fd156.js": "l2.0022179c.js",
+const liveAssets: Record<string, string> = {
   "l3-place.4db467a1.js": "l3-place.7678c630.js",
-  "l9.db337250.js": "l9.541baca0.js",
   "l9-payment.7d4797ef.js": "l9-payment.b1946cb7.js",
   "l9-onetap.63ec315d.js": "l9-onetap.4728aacf.js",
   // Release 3 filenames that no longer occur in the current manifests.
@@ -55,7 +54,6 @@ const liveAssets = {
   "l1.803226f8.js": "l1.aeb6d54f.js",
   "l1-slider.17f30bec.js": "l1-slider.b8df4a6e.js",
   "l2-units.61ee7d80.js": "l2-units.4c5edb83.js",
-  "l3-fold.7352c148.js": "l3-fold.5df7b469.js",
   "l3-layout.76b0b917.js": "l3-layout.8515e041.js",
   "l3-place.eb666516.js": "l3-place.7678c630.js",
   "l3-scratch.629dfaa7.js": "l3-scratch.fefc6b6b.js",
@@ -92,7 +90,6 @@ const liveAssets = {
   "story.94208c92.js": "story.8935c182.js",
   "engine.921ca1d6.js": "engine.bbd5ca1c.js",
   "highlight.2ae61e00.js": "highlight.c2d56779.js",
-  "l1.508d2c73.js": "l1.6caa1ef8.js",
   "l1-inputs.3da4c751.js": "l1-inputs.c2cff0db.js",
   "l1-inputs.1136e84f.js": "l1-inputs.c2cff0db.js",
   "l1-slider.66982077.js": "l1-slider.a6411cc7.js",
@@ -111,7 +108,6 @@ const liveAssets = {
   "l6.2e50927e.js": "l6.8c734910.js",
   "l6-charts.de9879d2.js": "l6-charts.752922c2.js",
   "l6-cycle.29b788ef.js": "l6-cycle.5b39a588.js",
-  "l6-text.9df1ab56.js": "l6-text.92081353.js",
   "l9.f673959a.js": "l9.541baca0.js",
   "l9.c79e0110.js": "l9.541baca0.js",
   "l10.c6df5e09.js": "l10.9e27b8c8.js",
@@ -179,7 +175,6 @@ const liveAssets = {
   "l10-addons.41d922d4.js": "l10-addons.b042b6cd.js",
   "l10-paypro-addons.36d10389.js": "l10-paypro-addons.a35c513b.js",
   "l10-stripe.d07530b4.js": "l10-stripe.2fb68a21.js",
-  "l9-layout.3602b1ff.js": "l9-layout.44da06f4.js",
   "l10.d7fb2314.js": "l10.9e27b8c8.js",
   "l10-checkout.3b36f65e.js": "l10-checkout.929736d6.js",
   "l10-paypro.8a73f481.js": "l10-paypro.058b39ff.js",
@@ -188,7 +183,6 @@ const liveAssets = {
   "l10-paypro.68c95ba0.js": "l10-paypro.058b39ff.js",
   "l10-paypro-addons.38866071.js": "l10-paypro-addons.a35c513b.js",
   "l9.af9d0f49.js": "l9.541baca0.js",
-  "l1-prior.8e2403e6.js": "l1-prior.8f48bae6.js",
   "l9.18f51ba2.js": "l9.541baca0.js",
   "l10.a6f12942.js": "l10.9e27b8c8.js",
   "l10-paypro.f1962c5e.js": "l10-paypro.058b39ff.js",
@@ -227,51 +221,47 @@ const liveAssets = {
   "l9-onetap.844ec0f4.js": "l9-onetap.4728aacf.js",
   "l9-payment.8f301863.js": "l9-payment.b1946cb7.js",
   "l10.160cc964.js": "l10.9e27b8c8.js",
-  "l10-addons.5ab26765.js": "l10-addons.b042b6cd.js",
   "l10-checkout.e4c1c137.js": "l10-checkout.929736d6.js",
   "l10-form.f91b2bcd.js": "l10-form.6bbc4825.js",
   "l10-paypro.34006800.js": "l10-paypro.058b39ff.js",
-  "l10-paypro-addons.40f6eb90.js": "l10-paypro-addons.00ef608b.js",
-  "l10-stripe.84ef0a85.js": "l10-stripe.2fb68a21.js",
   "l9-guards.221132dc.js": "l9-guards.38ce3464.js",
   "l9-memory.6d034d5b.js": "l9-memory.857d4f5c.js",
   "l9-payment.d0dd45a1.js": "l9-payment.b1946cb7.js",
   "l10.38659f0e.js": "l10.9e27b8c8.js",
   "l10.c12d9bb8.js": "l10.9e27b8c8.js",
-  "l10-paypro.f21b010c.js": "l10-paypro.058b39ff.js",
-  "l10.3be9f1e0.js": "l10.9e27b8c8.js",
-  "l10-checkout.ccf10b42.js": "l10-checkout.929736d6.js",
-  "l10-form.4c016d6e.js": "l10-form.6bbc4825.js",
-  "highlight.06266355.js": "highlight.9f8691e8.js",
-  "inpage-progress.9e434156.js": "inpage-progress.46b4a809.js",
   "l12.ce950319.js": "l12.4c617857.js",
-  "l2-units.7ec92b5e.js": "l2-units.4c5edb83.js",
-  "l3-compare.6f9619ef.js": "l3-compare.f77816ec.js",
-  "l3-containers.66131a84.js": "l3-containers.afabc8dd.js",
-  "l3-layout.9fed8941.js": "l3-layout.8515e041.js",
-  "l3-place.7214486c.js": "l3-place.7678c630.js",
-  "l3-scratch.36262f17.js": "l3-scratch.d0b2b14c.js",
-  "l3-stick.ce80bc5a.js": "l3-stick.afd79e49.js",
-  "l6-bars.8e762bb3.js": "l6-bars.cd892ee5.js",
-  "l6-cycle.9f868ee4.js": "l6-cycle.5b39a588.js",
-  "l6-progress.ad6bd503.js": "l6-progress.a88a3096.js",
-  "l7.03bc00e8.js": "l7.e1442eab.js",
-  "l7-triggers.5947735f.js": "l7-triggers.c61e478d.js",
-  "l9-onetap.6818a8da.js": "l9-onetap.4728aacf.js",
-  "l9-payment.114b5281.js": "l9-payment.b1946cb7.js",
-  "legal.474a2848.js": "legal.6dc3d5d0.js",
-  "loading-steps.daa15f85.js": "loading-steps.8b573329.js",
-  "r6-p03.5fea1709.js": "r6-p03.0ff6140b.js",
-  "r6-p06-trust.aea3d1f6.js": "r6-p06-trust.35f6a274.js",
-  "r6-p08-story.1fc72d16.js": "r6-p08-story.8734ff48.js",
-  "r6-p09.1b852502.js": "r6-p09.cac582a3.js",
-  "r6-p10.8dfe693c.js": "r6-p10.11584b32.js",
-  "r6-p11.87822c84.js": "r6-p11.cdfc46ce.js",
-  "r6-p13.f824bfc4.js": "r6-p13.923c4776.js",
   "r6-p14.29024eab.js": "r6-p14.0a830eaf.js",
-  "story.af7fdfa7.js": "story.8935c182.js",
-  "timer.dad99700.js": "timer.41c23ad7.js",
 };
+// The recorded name of every script of today, under which the hashes were taken; today's names stand in helpers/script-names.ts.
+const recordedNames: Record<keyof typeof SCRIPT_NAMES, string> = {
+  engine: "engine.bbd5ca1c.js", "f-history": "f-history.8c8ad29d.js", "get-app": "get-app.e6b2891a.js", highlight: "highlight.9f8691e8.js",
+  iconlist: "iconlist.327d81fc.js", "inpage-progress": "inpage-progress.46b4a809.js", l1: "l1.6caa1ef8.js", "l1-calc": "l1-calc.2892f1cc.js",
+  "l1-inputs": "l1-inputs.c2cff0db.js", "l1-maps": "l1-maps.8f44f7eb.js", "l1-phone": "l1-phone.199d65da.js", "l1-prior": "l1-prior.8f48bae6.js",
+  "l1-slider": "l1-slider.a6411cc7.js", "l1-stepper": "l1-stepper.e520a419.js", "l1-text": "l1-text.6264e851.js", l10: "l10.9e27b8c8.js",
+  "l10-addons": "l10-addons.b042b6cd.js", "l10-checkout": "l10-checkout.929736d6.js", "l10-form": "l10-form.6bbc4825.js",
+  "l10-paypro": "l10-paypro.058b39ff.js", "l10-paypro-addons": "l10-paypro-addons.00ef608b.js", "l10-stripe": "l10-stripe.2fb68a21.js",
+  l11: "l11.ba3beb0e.js", "l11-account": "l11-account.420fa1c2.js", "l11-pixels": "l11-pixels.285069c6.js", l12: "l12.4c617857.js",
+  "l12-nav": "l12-nav.a94caddd.js", l2: "l2.0022179c.js", "l2-choice": "l2-choice.0a4a2ded.js", "l2-media": "l2-media.0f48360c.js",
+  "l2-secret": "l2-secret.254969a3.js", "l2-secret-guard": "l2-secret-guard.9ca2fc71.js", "l2-units": "l2-units.4c5edb83.js", l3: "l3.0a81cf2a.js",
+  "l3-compare": "l3-compare.f77816ec.js", "l3-containers": "l3-containers.afabc8dd.js", "l3-fold": "l3-fold.5df7b469.js",
+  "l3-layout": "l3-layout.8515e041.js", "l3-picture": "l3-picture.9f32cc55.js", "l3-place": "l3-place.7678c630.js",
+  "l3-prefetch": "l3-prefetch.f5e6508b.js", "l3-scratch": "l3-scratch.d0b2b14c.js", "l3-stick": "l3-stick.afd79e49.js", l4: "l4.ac8e0270.js",
+  "l4-secret": "l4-secret.6193fb85.js", "l4-timing": "l4-timing.fa030e0d.js", l5: "l5.d0ad4e5e.js", "l5-look": "l5-look.089afbc8.js",
+  l6: "l6.8c734910.js", "l6-bars": "l6-bars.cd892ee5.js", "l6-charts": "l6-charts.752922c2.js", "l6-cycle": "l6-cycle.5b39a588.js",
+  "l6-progress": "l6-progress.a88a3096.js", "l6-rating": "l6-rating.fb43c225.js", "l6-text": "l6-text.92081353.js", l7: "l7.e1442eab.js",
+  "l7-triggers": "l7-triggers.c61e478d.js", l9: "l9.541baca0.js", "l9-guards": "l9-guards.38ce3464.js", "l9-layout": "l9-layout.44da06f4.js",
+  "l9-memory": "l9-memory.857d4f5c.js", "l9-onetap": "l9-onetap.4728aacf.js", "l9-payment": "l9-payment.b1946cb7.js", legal: "legal.6dc3d5d0.js",
+  "loading-steps": "loading-steps.8b573329.js", "plan-stages": "plan-stages.c88a5dac.js", "r6-m08": "r6-m08.3789095d.js",
+  "r6-p01": "r6-p01.e7a61d4c.js", "r6-p02-answers": "r6-p02-answers.149a75c1.js", "r6-p02-binary": "r6-p02-binary.ba07b7b5.js",
+  "r6-p02-multi": "r6-p02-multi.b085995a.js", "r6-p03": "r6-p03.0ff6140b.js", "r6-p04": "r6-p04.0970b0a3.js",
+  "r6-p05-highlight": "r6-p05-highlight.a346f129.js", "r6-p05-iconlist": "r6-p05-iconlist.58613264.js",
+  "r6-p05-picture": "r6-p05-picture.a86fb86f.js", "r6-p06": "r6-p06.64dd3613.js", "r6-p06-trust": "r6-p06-trust.35f6a274.js",
+  "r6-p07": "r6-p07.fb925783.js", "r6-p08": "r6-p08.193d2497.js", "r6-p08-stages": "r6-p08-stages.9eebca6a.js",
+  "r6-p08-story": "r6-p08-story.8734ff48.js", "r6-p09": "r6-p09.cac582a3.js", "r6-p10": "r6-p10.11584b32.js", "r6-p11": "r6-p11.cdfc46ce.js",
+  "r6-p12": "r6-p12.7ffbb6ac.js", "r6-p13": "r6-p13.923c4776.js", "r6-p14": "r6-p14.0a830eaf.js", reviews: "reviews.b2d2d34a.js",
+  story: "story.8935c182.js", table: "table.c44fa73a.js", timer: "timer.41c23ad7.js", trust: "trust.6679db4f.js",
+};
+for (const [script, today] of Object.entries(SCRIPT_NAMES)) liveAssets[today] = recordedNames[script as keyof typeof SCRIPT_NAMES];
 
 // Build the two complete dependency graphs independently. Expose the private
 // shell and bundle builders only in these test modules. In particular, never
@@ -451,7 +441,7 @@ function checkHashes(pages: Rendered, current = false) {
   let stored = 0, total = 0;
   for (const [label, { html: today, ids, themed }] of pages) {
     const recorded = current ? outlineMarkup(today, label, false) : today;
-    const html = withoutNameInk(withNumber23(themed ? recorded : withLogoChip(recorded))); // a page with a saved theme never had the chip
+    const html = withoutFirstMoment(withoutNameInk(withNumber23(themed ? recorded : withLogoChip(recorded)))); // a page with a saved theme never had the chip
     const starts = [...html.matchAll(/<section data-lg-section /g)].map(match => match.index);
     expect(starts, label).toHaveLength(ids.length);
     total += ids.length;

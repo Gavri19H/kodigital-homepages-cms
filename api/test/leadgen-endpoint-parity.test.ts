@@ -32,6 +32,7 @@ import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import type { LeadgenSectionRow } from "../src/admin/leadgen/db-types";
+import { withoutFirstMoment } from "./helpers/recorded-page";
 
 // --- node:sqlite harness (repo pattern) --------------------------------------
 
@@ -454,7 +455,9 @@ describeDb("endpoint parity (13 §13.5, Phase D) — item 1: variants/:id/previe
     // splices (Maps key, assignment, GA4) ride the config script/head OUTSIDE
     // #lg-funnel-root, and this implementation stamps no data-lg-preview
     // marker inside the body, so the equality is EXACT bytes.
-    expect(preview.preview.html).toBe(servedRoot);
+    // T455.2-10: only the visitor's page has the line behind Back that hides it before the first paint; a preview runs no script and keeps Back
+    // (designs/frame.ts visitorPage). Exactly that line is taken out of the served page.
+    expect(preview.preview.html).toBe(extractRootBody(withoutFirstMoment(servedHtml)));
     expect(preview.preview.css).toBe(servedCss);
     // §4.3-11: the composed count now includes the quote's shared-page
     // section (this fixture seeds one) — 2 variant sections + 1 shared = 3.
@@ -487,7 +490,8 @@ describeDb("endpoint parity (13 §13.5, Phase D) — item 2: sections/preview + 
     const served = await app.request(`${TENANT_ORIGIN}/lg/parity-e2e`, {}, fx.env);
     expect(served.status, await served.clone().text()).toBe(200);
     const servedHtml = await served.text();
-    const servedSplit = splitSections(extractRootBody(servedHtml));
+    // Without the line behind Back, which only the visitor's page has (T455.2-10, designs/frame.ts visitorPage).
+    const servedSplit = splitSections(extractRootBody(withoutFirstMoment(servedHtml)));
     // §4.3-11: the served shell now composes the quote's shared-page section
     // FIRST, ahead of the variant's own 2 sections — 3 blocks total.
     expect(servedSplit.blocks).toHaveLength(3);

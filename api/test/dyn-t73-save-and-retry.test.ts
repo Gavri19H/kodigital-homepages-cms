@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { API, EDITOR, openKit } from "./helpers/t02-nothing-lost";
 import { closeBrowser, openClub, THANKS, type Club } from "./helpers/dyn-t64-club";
 import { DAY } from "./helpers/t20-card-company";
+import { reads } from "./helpers/reads-first";
 
 // Scroll once, let layout settle, then tap the physical spot even if something else covers it.
 async function centre(button: Locator) {
@@ -211,6 +212,7 @@ async function buy(fault: Fault, next: Next, trialDays = 0) {
     await page.getByRole("button", { name: "Continue", exact: true }).tap();
     await page.getByText(text, { exact: true }).waitFor();
     await page.getByText("Test card", { exact: true }).waitFor();
+    await reads(page);
     await page.getByRole("button", { name: trialDays ? "Pay $0.00" : "Pay $6.99", exact: true }).tap();
     if (fault !== "none") await retry.waitFor();
     else await thanks.waitFor();
