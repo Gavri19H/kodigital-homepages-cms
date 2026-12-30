@@ -58,7 +58,12 @@ const EYES = `(() => { const M = window.T119 = {}; const undo = [];
   M.add = (root, css, t) => { const d = document.createElement("div"); d.style.cssText = css; d.textContent = t; root.append(d); undo.push(() => d.remove()); };
   M.back = () => { while (undo.length) undo.pop()(); };
 })()`;
-const CUT = `(() => { const real = window.fetch; window.fetch = async (...a) => { const r = await real(...a); if (r.headers.get("x-t119") !== "cut") return r; const t = await r.text();
+const CUT = `(() => { const real = window.fetch; window.fetch = async (...a) => {
+  // Reset at dispatch. Each reply records its own rows just before saveFetch gets it, even if an older reply arrives late.
+  const own = String(a[0]).includes("/check-save") ? (window.__t119Own = {}) : null;
+  const r = await real(...a);
+  if (own) own.before = window.__studio?.checks?.rows;
+  if (r.headers.get("x-t119") !== "cut") return r; const t = await r.text();
   return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(t.slice(0, t.length / 2))); setTimeout(() => c.error(new TypeError("network error")), 60); } }), { status: 200, headers: r.headers }); }; })()`;
 
 export type Which = "own" | "funnel";
@@ -116,15 +121,46 @@ export async function startWorld(width: number, o: { bay?: boolean; clean?: bool
   w.close = async () => { for (const h of w.held) h.go(); await s.close(); };
   return w;
 }
-/** Both checks have answered (the n-th time), either order. A check that isn't asked at all when the page opens ends here with what was asked;
- *  one that "Check again" doesn't ask is a finding, and the row goes on with what came. */
-export async function answered(w: World, n = 1, which: Which[] = ["own", "funnel"], ready?: () => Promise<string[]>) {
-  for (let i = 0; i < (n > 1 ? 120 : 300) && !which.every(x => w.asked.some(a => a.which === x && a.n >= n && a.done)); i++) await w.page.waitForTimeout(100);
-  const silent = which.filter(x => !w.asked.some(a => a.which === x && a.n >= n && a.done)), what = `the checks answer ${n} times: ${j(w.asked.map(a => [a.which, a.n, a.done]))}`;
+// A failure masks the other pending check in state(). renderIssues replaces rows even on failure,
+// and refresh sets wait to Checking… before sending the funnel request, including on Check again.
+type CheckStatus = { state: string; own: boolean; funnel: boolean };
+const CHECK_STATUS = `(() => {
+  const c = window.__studio?.checks;
+  if (!c?.state) return null;
+  const before = window.__t119Own?.before;
+  return { state: c.state(), own: !!before && c.rows !== before, funnel: c.wait !== "Checking…" };
+})()`;
+
+/** Both checks have answered (the n-th time), either order. A missing initial request throws.
+ *  One that "Check again" doesn't ask is a finding, and the row goes on with what came. */
+export async function answered(w: World, n = 1, which: Which[] = ["own", "funnel"], ready?: () => Promise<string[]>): Promise<void> {
+  const deadline = Date.now() + (n > 1 ? 12_000 : 30_000);
+  const done = (x: Which): boolean => w.asked.some(a => a.which === x && a.n >= n && a.done);
+  const applied = (seen: CheckStatus): boolean => {
+    if (!which.every(x => seen[x])) return false;
+    if (seen.state === "" || seen.state === LINE.notLoaded) return true;
+    // Only one result is observable if the other request is held or absent. A retry can redraw both.
+    if (seen.state !== "Checking…" || which.length !== 1) return false;
+    const other: Which = which[0] === "own" ? "funnel" : "own";
+    return !w.asked.some(a => a.which === other && a.n >= n) || w.held.some(h => h.which === other && h.n >= n);
+  };
+  while (Date.now() < deadline) {
+    let noStudio = false;
+    if (which.every(done)) {
+      if (ready) break;
+      // Never reuse a state sampled before this round's routes finished.
+      const seen = await w.page.evaluate(CHECK_STATUS) as CheckStatus | null;
+      if (seen && applied(seen)) break;
+      noStudio = seen === null;
+    }
+    const left = deadline - Date.now();
+    if (left <= 0) break;
+    await w.page.waitForTimeout(Math.min(noStudio ? 350 : 100, left));
+    if (noStudio) break;
+  }
+  const silent = which.filter(x => !done(x)), what = `the checks answer ${n} times: ${j(w.asked.map(a => [a.which, a.n, a.done]))}`;
   if (silent.length && n < 2) throw new Error(what); expect.soft(silent, what).toEqual([]);
-  // Fulfilling a route can precede the page drawing its answer.
   if (ready) await expect.poll(ready, { timeout: 30_000 }).toEqual([]);
-  else await w.page.waitForTimeout(350);
 }
 export const badge = (w: World) => js<{ text: string; n: number; tick: boolean } | null>(w.page, "T119.count()");
 export const rows = (w: World) => js<Row[]>(w.page, "T119.plain()");
