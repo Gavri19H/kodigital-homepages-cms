@@ -890,8 +890,6 @@ function nativeAfterHostScript(page: NativePage): string {
   if (!inspector || !host || !inspector.hostSave) return;
   var formSelector = ${JSON.stringify(NATIVE_FORMS[page])};
   if (host.getAttribute('data-insp-native') === 'traffic-split') {
-    var splitHelp = document.querySelector('[data-bk-split-help]');
-    if (splitHelp) splitHelp.textContent = 'Use one share per offer.';
     var conditions = document.getElementById('lg-bk-conditions');
     if (conditions && conditions.parentElement) {
       var hint = conditions.parentElement.querySelector('.form-help');
