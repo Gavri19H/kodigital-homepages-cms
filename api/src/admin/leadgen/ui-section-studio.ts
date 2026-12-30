@@ -1897,7 +1897,7 @@ export function renderStudioCanvas(
       // Start with the HTML. The widget script can block Preview from mounting.
       frame.openingTimer = setTimeout(function () {
         frame.style.visibility = '';
-        if (frame.onFrameTimeout) frame.onFrameTimeout();
+        if (frame.onOpeningSlow) frame.onOpeningSlow();
         else {
           frame.openingTimer = 0;
           document.querySelector('[data-preview-status]').textContent = 'Still loading the page frame…';
@@ -6687,7 +6687,7 @@ ${ENGINE_WAY_SCRIPT}
   // S2-R6-2 (check 7: the canvas is one of the four places): with a funnel picked in the Preview pane and its "Page
   // frame" on, the canvas draws that funnel's frame around the section, as the Preview pane does; else the frameless
   // card. An unresolved choice (undefined) is distinct from a settled frameless choice ('null').
-  var canvasFrameKey;
+  var canvasFrameKey, canvasShownKey; // the choice being drawn, and the one of the drawing that stands
   function canvasFrameContext() {
     var funnel = document.querySelector('[data-preview-in]'), toggle = document.querySelector('[data-preview-frame]');
     if (!funnel || !trimStr(funnel.value) || !toggle || !toggle.checked) { return null; }
@@ -6700,13 +6700,15 @@ ${ENGINE_WAY_SCRIPT}
   function redrawCanvasDraft() {
     if (!drawingCanvasDraft && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
   }
-  inspectorApi.studio.previewContextChanged = function (ready, frameless) {
-    var key = ready ? JSON.stringify(frameless ? null : canvasFrameContext()) : undefined;
-    if (key !== canvasFrameKey) {
+  inspectorApi.studio.canvasStands = function () { return canvasShownKey !== undefined; };
+  inspectorApi.studio.previewContextChanged = function (ready, frameless, again) {
+    // Until the next choice is known the canvas stays in the frame it stands in, and draws edits there.
+    var key = ready ? JSON.stringify(frameless ? null : canvasFrameContext()) : canvasShownKey;
+    if (again || key !== canvasFrameKey) {
       canvasFrameKey = key;
       // Invalidate in-flight and press-held paints as soon as the choice changes.
-      if (!ready) { canvasModelRev += 1; return true; }
       scheduleCanvasRender();
+      if (!ready) { return true; }
       inspectorApi.studio.flushCanvas();
       return true;
     } else if (ready && /"(button_look|hidden_typing|Checkout|Visual|Rating)"/.test(JSON.stringify(state.content))) {
@@ -10447,8 +10449,10 @@ ${inspector ? `  function renderBindBanner() {
         return;
       }
       var paintNow = function () {
-        if (typeof acceptCanvasPaint !== 'undefined' && !acceptCanvasPaint(renderingRev)) { return; }
-${inspector ? "        region.drawnParts = res.body.preview.drawn_parts;\n" : ""}        region.innerHTML = '<style>' + res.body.preview.css + '</style>' + (res.body.preview.html || res.body.preview.desktop || '');
+${inspector ? `        // Words being typed on the canvas are never drawn over: it is drawn again when they are done.
+        if (inlineEditing) { emitStudioEvent('canvasSettled'); scheduleCanvasRender(); return; }
+` : ""}        if (typeof acceptCanvasPaint !== 'undefined' && !acceptCanvasPaint(renderingRev)) { return; }
+${inspector ? "        region.drawnParts = res.body.preview.drawn_parts;\n        canvasShownKey = canvasFrameKey;\n" : ""}        region.innerHTML = '<style>' + res.body.preview.css + '</style>' + (res.body.preview.html || res.body.preview.desktop || '');
         if (typeof canvasPaintedJson !== 'undefined') { canvasPaintedJson = canvasBody.content_json; }
         if (typeof canvasBehindNoted !== 'undefined' && canvasBehindNoted && canvasIsCurrent()) { clearCanvasBehindNote(); }
         applyCanvasDecoration();
