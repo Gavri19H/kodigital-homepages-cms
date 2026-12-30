@@ -4,6 +4,7 @@ import type { Page } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
 import { closeBrowser, openShop, READER, type Shop } from "./helpers/t07-checkout";
 import { BUYERS, manyBuyers } from "./helpers/t26-member";
+import { reads, readsFirst } from "./helpers/reads-first";
 
 const paywall = "Your membership";
 const success = "Payment successful!";
@@ -21,6 +22,7 @@ interface Frame { words: string; plan: boolean; pay: boolean; proceed: boolean }
 interface Recordings { purchases: string[]; submissions: string[]; frames: Frame[] }
 
 async function observe(page: Page, seen: Recordings) {
+  await readsFirst(page);
   page.on("request", req => {
     if (req.method() === "POST" && new URL(req.url()).pathname === "/lg/auction") seen.submissions.push(req.url());
   });
@@ -191,6 +193,7 @@ for (const width of [390, 1280]) describe(`T47 at ${width}`, () => {
 
   row(width, "1.3 unavailable offer still ends in no match", async ({ page, side }) => {
     await page.getByText("This offer isn't available right now.", { exact: true }).waitFor();
+    await reads(page);
     await next(page).click();
     await end(page);
     const words = await text(page);
@@ -224,6 +227,7 @@ for (const width of [390, 1280]) describe(`T47 at ${width}`, () => {
     await shop.page.goto(plain(shop));
     await welcome(shop.page);
     await done(shop.page, seen);
+    await reads(shop.page);
     await next(shop.page).click();
     await paid(shop.page, seen);
     const starts = /^POST api\/v1\/(?:(?:subscriptions|payment_intents|setup_intents)(?:\/[^/]+\/confirm)?|invoices\/[^/]+\/pay)$/;

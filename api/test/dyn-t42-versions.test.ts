@@ -123,7 +123,7 @@ describe.each([390, 1280])("T42 at %i", width => {
 });
 
 // Entire document response and the public id in the browser's attempt request, recorded
-// in memory at b756fbf1b714a4ae88dbae8b422664f596614fb6. No HTML normalisation.
+// in memory at b756fbf1b714a4ae88dbae8b422664f596614fb6. Only the two pieces of T455 are undone (helpers/recorded-page.ts withoutFirstMoment); of these the pages here hold the early script.
 // 29 Dec: recorded anew, only the names of variables in the packed page scripts changed (with the older packs.generated.ts the old values stand).
 it.each([390, 1280])("T42.2.6 fixed sessions at %i preserve single A and both running arms", async width => {
   const samples = await fixedSessions(width);

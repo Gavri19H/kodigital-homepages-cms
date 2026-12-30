@@ -80,6 +80,9 @@ export function createBack({ engine, back, busy, purchased, defer, byBack }: Bac
   return {
     back(): true | undefined {
       if (back.size === 0 && !byBack) return;
+      // From the end the engine shows the last screen. Its own choice is for a Back on that screen.
+      const { document: page } = globalThis as typeof globalThis & { document?: { querySelector?(selector: string): unknown } };
+      if (page?.querySelector?.("#lg-funnel-root:is([data-lg-complete],[data-lg-auction=pending])")) return;
       const at = engine.current();
       const target = back.get(at);
       if (target === at) return true;

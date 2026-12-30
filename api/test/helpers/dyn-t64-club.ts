@@ -8,6 +8,7 @@ import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { vaultPut } from "../../src/leadgen/dyn-vault";
 import { mintTestToken, testVisitSecret } from "../../src/public/leadgen/dynamic/shared/test-visit-server";
+import { readsFirst } from "./reads-first";
 import { cardScript, memoryKv } from "./t07-checkout";
 import type { Coupon, Fields } from "./t20-card-company";
 import { Side } from "./t20-shop";
@@ -134,6 +135,7 @@ export async function openClub({ spring, trialDays, text, width = 390, couponOff
   const context = await browser.newContext({ viewport: { width, height: 900 }, locale: "en-US", hasTouch,
     userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36" });
   const page = await context.newPage();
+  await readsFirst(page);
   page.setDefaultTimeout(10_000);
   await page.route(/^https?:\/\//, route => {
     const { hostname } = new URL(route.request().url());

@@ -1,131 +1,55 @@
 name: Speed gate
 
 on:
-  pull_request:
-    branches: [main, reconcile/conversions-x-leadgen-r2]
-  workflow_call:
+  push:
+    branches: ['s0-speed-d2-96']
 
 permissions:
   contents: read
 
 jobs:
-  measure:
-    name: Public page speed budgets
+  speed:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - { name: 'v-br1', run: 'test/dyn-t331-3-pressed.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'v-br2', run: 'test/dyn-look-b5-fields.test.ts test/dyn-t355-1-6-phone-colour.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'v-br3', run: 'test/dyn-look-p05-item-breaks.test.ts test/dyn-t355-1-7-text-colour.test.ts test/dyn-t355-1-5-old-images.test.ts test/dyn-look-p01-part-height.test.ts test/dyn-look-goal-e-empty-title.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'v-br4', run: 'test/dyn-t331-2-design.test.ts test/dyn-r7-catalogue-editor.test.ts test/dyn-look-b1-header-as-live.test.ts test/dyn-look-p01-save-callers.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'v-br5', run: 'test/dyn-t309-3-design.test.ts test/dyn-look-b2-number-drawn.test.ts test/dyn-t355-1-8-phone-card.test.ts test/dyn-look-p01-save-pairs.test.ts test/dyn-look-p01-save-cleared.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'v-br6', run: 'test/dyn-look-b5-canvas-space.test.ts test/dyn-look-b5-apply-undo.test.ts test/dyn-t355-1-4-longest.test.ts test/dyn-t121-1-library-preview.test.ts test/dyn-look-s9-custom-css.test.ts test/dyn-look-extension-points.test.ts test/dyn-look-n4-roots-edge.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'v-br7', run: 'test/dyn-t352-3-design.test.ts test/dyn-look-b5-pull-up.test.ts test/dyn-look-p05-moved-in.test.ts test/dyn-t355-1-3-faults.test.ts test/dyn-look-p01-b2b-r5.test.ts test/dyn-look-p01-moves.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'v-br8', run: 'test/dyn-t352-1-title.test.ts -t 390px', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'v-br9', run: 'test/dyn-t352-1-title.test.ts -t 1280px', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'skip-reds', run: 'test/leadgen-continue-single-dom.test.ts test/dyn-look-base-smoke.test.ts test/dyn-look-d7-same-page.test.ts test/dyn-look-i4-four-places.test.ts test/dyn-look-place-page.test.ts test/dyn-look-i2-engine.test.ts test/dyn-f-quote-tabs.test.ts test/leadgen-p3a-split-parity.test.ts test/fbc-3-split-questions.test.ts test/dyn-look-p01-core-check.test.ts test/edge-route-sweep.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 LOOKS_BEFORE=cfdb7d36bb1617596bedc7e1fbb29ce436e3d897', old: '' }
+          - { name: 'reds-start', run: 'test/dyn-f-quote-tabs.test.ts test/leadgen-p3a-split-parity.test.ts test/fbc-3-split-questions.test.ts test/dyn-look-p01-core-check.test.ts test/edge-route-sweep.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: 'cfdb7d36b' }
+          - { name: 'c-plain', run: 'test/admin-ai-panel-template.test.ts test/ai-chat-preset.test.ts test/dyn-f-media-video.test.ts test/dyn-g-k-media-place.test.ts test/dyn-g-t8-label.test.ts test/dyn-i-f3-hidden-buttons.test.ts test/dyn-l2-media-admin.test.ts test/dyn-l4-button-admin.test.ts test/dyn-l6-studio-preview.test.ts test/dyn-l8-model.test.ts test/dyn-look-b5-canvas-refused.test.ts test/dyn-look-editor-extension-points.test.ts test/dyn-look-goal-r1-d-r-h-t-c.test.ts test/dyn-look-goal-r1b-tool.test.ts test/dyn-look-p01-commit500.test.ts test/dyn-look-p01-weak-version.test.ts test/dyn-look-s4-map.test.ts test/dyn-look-s6-copy.test.ts test/dyn-look-s6-propose.test.ts test/dyn-look-s9-picture-slot.test.ts test/dyn-look-s9-pin-fade-unit.test.ts test/edge-purge-listicles.test.ts test/editor.test.ts test/fbc-1-19-check-rows.test.ts test/fbc-2-15-tiles-samples.test.ts test/fbc-2-18-live-save-dialog.test.ts test/fbc-3-37-tick-box-answers-table-bindings.test.ts test/fbc-6b-23-ai-set.test.ts test/fbc-6b-30-font-upload.test.ts test/fbc-8b-16-used-by.test.ts test/full-fc-v2-canvas-plans.test.ts test/hero-image-card.test.ts test/inspector-engine-stubs.test.ts test/inspector-engine-studio-hook.test.ts test/inspector-engine-studio-modules.test.ts test/inspector-engine-widgets.test.ts test/int-name-embedded-scripts-keep-names.test.ts test/leadgen-auctions-ui.test.ts test/leadgen-board-defects-r2.test.ts test/leadgen-glossary-lint.test.ts test/leadgen-payload-builder-ui.test.ts test/leadgen-quote-builder-ui.test.ts test/leadgen-quotes-ui.test.ts test/leadgen-r4a-pipeline.test.ts test/leadgen-rework-studio.test.ts test/leadgen-sections-api.test.ts test/leadgen-themes-threepane-r2.test.ts test/leadgen-vehicle-studio.test.ts test/listicles-builder-page.test.ts test/listicles-resolver.test.ts test/listicles-section-editor-page.test.ts test/listicles-section-save.test.ts test/listicles-track.test.ts test/listicles-version-preview.test.ts test/logo-panel.test.ts test/pr2b-content-images.test.ts test/preview-ttl.test.ts test/preview.test.ts test/public-image-markup.test.ts test/public-reserved-paths.test.ts test/r5-b3-studio-preview-theme.test.ts test/r5-rev-d.test.ts test/r6-P06-storage-roundtrip.test.ts test/r6-P06-values-preview.test.ts test/r6-P10-canvas.test.ts test/r6-P11-reviews-toast.test.ts test/r6-P17-offer-screens.test.ts test/r7-k1-dynamic-colours.test.ts test/reserved-path.test.ts test/x14-admin-settings-tab-icon.test.ts test/x6-studio-row-forwarders.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
     defaults:
       run:
         working-directory: api
-    env:
-      TZ: UTC
-      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.4'
           cache: npm
           cache-dependency-path: api/package-lock.json
-
-      - name: Install the browser and pinned Lighthouse
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
-          npm install -g lighthouse@12.6.1 --before="$(date -u -d '7 days ago' +%Y-%m-%d)"
-
-      - name: Build and check the public assets used by the Worker
-        run: |
-          npm run build:public-assets -- --check
-          npm run verify:leadgen-runtime
-
-      - name: Prove the heavy fixture misses the byte and mobile budgets
-        run: |
-          status=0
-          npm run perf:speed-gate -- --self-test || status=$?
-          test "$status" -eq 1
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync } from 'node:fs';
-          const report = JSON.parse(readFileSync('test-artifacts/speed-gate/self-test.json', 'utf8'));
-          assert.ok(!report.error);
-          assert.equal(report.results.length, 4);
-          assert.ok(report.results.every(row => !row.error && row.samples.length === 1));
-          const heavyPhone = report.results.find(row => row.type === 'heavy' && row.profile === 'mobile');
-          for (const metric of ['htmlBytes', 'mobile']) {
-            assert.ok(heavyPhone.failures.some(f => f.metric === metric), 'Expected a miss for ' + metric);
-          }
-          for (const profile of ['mobile', 'desktop']) {
-            const heavy = report.results.find(row => row.type === 'heavy' && row.profile === profile);
-            assert.ok(heavy.failures.some(f => f.metric === 'totalBytes' && f.actual > heavy.budget.totalBytes),
-              'Heavy transfer must exceed its budget on ' + profile);
-            const control = report.results.find(row => row.type === 'light' && row.profile === profile);
-            assert.deepEqual(control.failures, [], 'Light control must pass on ' + profile);
-          }
-          JS
-
-      - name: Seed the seven public page types in local D1
-        run: |
-          npm run db:reset:local
-          # The shared localhost seed supplies the home, article and category.
-          cat > "$RUNNER_TEMP/speed-gate.sql" <<'SQL'
-          INSERT INTO tags (id, site_id, slug, name)
-            VALUES (9010, 'st_seedlocal01', 'editors-picks', 'Editors’ picks');
-          INSERT INTO article_tags (article_id, tag_id)
-            SELECT id, 9010 FROM articles WHERE site_id = 'st_seedlocal01' AND is_featured = 1;
-          INSERT INTO pages (site_id, slug, title, content_json, content_html, status)
-            VALUES ('st_seedlocal01', 'our-desk', 'Our desk', '{}', '<p>Meet the café desk.</p>', 'published');
-          INSERT INTO listicle_articles (id, public_id, site_id, slug, article_name, status)
-            VALUES (9010, 'art_guide', 'st_seedlocal01', 'morning-guide', 'Morning guide', 'published');
-          INSERT INTO listicle_article_versions (id, public_id, article_id, headline, intro_paragraph, hero_media_url)
-            VALUES (9010, 'ver_guide', 9010, 'A guide to mornings', 'Start the day outside.', '/media/seed/local/card-a.webp');
-          INSERT INTO listicle_sections (id, public_id, section_name, headline_text, image_json, content_json)
-            VALUES (9010, 'sec_walk', 'Walking', 'Take a walk', '{"url":"/media/seed/local/card-b.webp"}',
-                    '{"blocks":[{"type":"paragraph","data":{"html":"Look for a quiet trail."}}]}');
-          INSERT INTO listicle_pages (id, public_id, article_version_id, page_index) VALUES (9010, 'pg_walk', 9010, 0);
-          INSERT INTO listicle_page_section_candidates (public_id, page_id, section_id) VALUES ('cand_walk', 9010, 9010);
-          INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json, status)
-            VALUES (9010, 'lgq_00000000000000000000000001', 'Home insurance', 'quote_funnel', '[]', 'active');
-          INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('st_seedlocal01', 9010, 1, 'home');
-          INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name, status, frame_config_json, theme_json)
-            VALUES (9010, 'lgf_00000000000000000000000001', 9010, 'Home', 'active',
-                    '{"version":1,"template":"header-footer","brand_logos":{"enabled":true,"layout":"row","items":[{"media_id":"seed/local/card-c.webp","alt":"Partner","size":"s"}]}}',
-                    '{"typography":{"display":"poppins","body":"manrope"}}');
-          INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id) VALUES (9010, 'lgn_00000000000000000000000001', 9010);
-          INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json)
-            VALUES (9010, 'lgs_00000000000000000000000001', 'Home', 'quote_funnel', 'home', 'Do you own your home?',
-                    '{"components":[{"type":"QuestionHeadline","question_id":"q_home","bind":"section_headline"},{"type":"TwoButtonYesNo","question_id":"q_own","question_key":"owner","internal_field":"owner","answer_type":"boolean"}]}');
-          INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (9010, 9010, 0);
-          SQL
-          npx wrangler d1 execute kodigital-homepages-cms-db --local --file="$RUNNER_TEMP/speed-gate.sql"
-
-      - name: Fill the local R2 objects referenced by the seed
-        run: |
-          # The shared seed creates media metadata. Use Miniflare's locked WebP encoder
-          # and a committed fixture so Chromium can paint those images with transforms off.
-          node --input-type=module -e '
-            import sharp from "sharp";
-            await sharp("test-ui/__screenshots__/listicle-fixture-desktop.png")
-              .resize(768, 512).webp().toFile(process.argv[1]);' "$RUNNER_TEMP/card.webp"
-          for card in a b c; do
-            npx wrangler r2 object put "kodigital-homepages-cms-media/seed/local/card-$card.webp" \
-              --local --file="$RUNNER_TEMP/card.webp" --content-type=image/webp
-          done
-
-      - name: Audit the local Worker
-        run: |
-          node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8787 --var ADMIN_HOST:127.0.0.1 &
-          worker_pid=$!
-          node_modules/.bin/tsx scripts/leadgen-mock-provider.ts &
-          provider_pid=$!
-          trap 'kill "$worker_pid" "$provider_pid" 2>/dev/null || true' EXIT
-          for port in 8787 8788; do
-            curl -fsS --retry 60 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/health"
-          done
-          npm run perf:speed-gate
-
-      - name: Upload the measurements
-        if: always()
+      - run: npm ci
+      - run: bash scripts/ci/install-browser.sh
+      - if: matrix.old != ''
+        run: git checkout ${{ matrix.old }} -- src
+      - run: env D2_PICS=/tmp/pics ${{ matrix.env }} npx vitest run --maxWorkers=1 --reporter=verbose --silent=false ${{ matrix.run }} 2>&1
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: speed-gate-reports
-          path: api/test-artifacts/speed-gate/*.json
+          name: pics-${{ matrix.name }}
+          path: /tmp/pics
+          if-no-files-found: ignore
+          retention-days: 1

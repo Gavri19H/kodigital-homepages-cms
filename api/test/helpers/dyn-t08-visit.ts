@@ -7,6 +7,7 @@ import { DYN_MOMENTS } from "../../src/public/leadgen/dynamic/shared/moments";
 import { resetVehicleStoreMemo } from "../../src/leadgen/vehicles/store";
 import { startRig } from "./dyn-t11-rig";
 import { ctxCapture } from "./leadgen-analytics-harness";
+import { reads, readsFirst } from "./reads-first";
 
 type Obj = Record<string, any>;
 export type Kind = "single choice" | "several choices" | "slider" | "slider with two handles" | "tick box" | "drop-down";
@@ -155,7 +156,7 @@ export async function startT08(): Promise<T08> {
   async function visit(o: VisitOptions): Promise<Visit> {
     const kind = KINDS[o.kind], slug = await (funnels[JSON.stringify(o)] ??= make(o));
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: UA, hasTouch: true, isMobile: true });
-    const page: Page = await ctx.newPage(); page.setDefaultTimeout(8000);
+    const page: Page = await ctx.newPage(); page.setDefaultTimeout(8000); await readsFirst(page);
     const began = rig.everything().length, fromPage: Array<{ partner: 1 | 2; at: number; body: string }> = [], seen: string[] = [], errors: string[] = [];
     let last = Date.now();
     // Every moment is a POST of its own that waits for no other, so they may reach a partner in another order than the page sent them.
@@ -204,7 +205,8 @@ export async function startT08(): Promise<T08> {
       while (missing().length) { if (Date.now() > end) throw new Error(`partner 1 was never told ${missing().join(", ")}; the page stands on ${await screen()}`); await page.waitForTimeout(25); }
     };
     const settled = async () => { const s = await screen(); await hears(["screen_seen", ...Array(s === "1" || o.makeAs ? 3 : 2).fill("part_seen")]); };
-    const press = async (name: string) => { const [x, y] = await middle(name); since = log().length; await page.touchscreen.tap(x, y); };
+    /** On a screen that has just come the visitor reads first; Back waits for nothing, and the two taps of tapSkipTwice do not come through here. */
+    const press = async (name: string) => { if (name !== "Back") await reads(page); const [x, y] = await middle(name); since = log().length; await page.touchscreen.tap(x, y); };
     const choose = (label: string) => page.locator("[data-lg-choice]:visible").filter({ hasText: label }).first().tap();
     const track = async () => { const t = page.locator(".lg-range-track:visible").first(); await t.scrollIntoViewIfNeeded(); return (await t.boundingBox())!; };
     /** A finger on a handle that slides along the track. */

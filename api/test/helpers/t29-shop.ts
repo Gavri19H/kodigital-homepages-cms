@@ -12,6 +12,7 @@ import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { vaultPut } from "../../src/leadgen/dyn-vault";
 import { ctxCapture } from "./leadgen-analytics-harness";
+import { reads as readsScreen, readsFirst } from "./reads-first";
 import { hasBrowser, PriceSide } from "./t07-checkout";
 import { addSite, createDb, env as sqliteEnv } from "./x06-a2-sqlite";
 
@@ -264,6 +265,7 @@ export async function openShop(setup: Setup = {}) {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(12_000);
+  await readsFirst(page);
   page.on("pageerror", error => errors.push("page error " + error.message));
   await page.exposeFunction("__standInCards", (operation: "read" | "pay", secret: string) => side.card(operation, secret));
   if (setup.signedIn) await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: TOKEN, userId: BUYER.id, email: BUYER.email });
@@ -306,6 +308,7 @@ export async function openShop(setup: Setup = {}) {
       const box = page.locator("input:visible").first();
       await box.waitFor();
       if (!await box.inputValue()) await box.pressSequentially(BUYER.email, { delay: 10 });
+      await readsScreen(page);
       await press(GO);
       return payReady(name);
     },

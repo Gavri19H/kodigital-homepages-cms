@@ -1176,23 +1176,33 @@ export function renderVariantSectionsHtml(
 
 // Outside Apple WebKit, show the Continue spinner for one paint and restore it
 // before replay. Answer taps go straight to the queue or the hydrated engine.
+// Before the engine is ready, a pressed Continue waits in the queue once (its last press) and shows the spinner until
+// the press is carried out: the screen went, an answer is missing, or the first request is in. Without an engine the
+// spinner ends 3 s after the page has loaded, and after 30 s in any case. x.w is the timer of a Continue that waits;
+// readyState is loading, interactive or complete, and only complete sorts before "i". The queue holds a Continue once at most.
 // STATIC (no interpolation) so nothing here needs escaping.
 const LEADGEN_PREHYDRATE_JS =
-  '(function(d,b){try{if(!CSS.supports("(-webkit-touch-callout:none) or (font:-apple-system-body)")&&requestAnimationFrame)l(function(x,e){' +
-  'var a=x.dataset;if(a.lgContinue==null)return;' +
-  // focusSection uses the first input. A textarea's native type is "textarea".
-  'var n=x.closest("section[data-lg-section]"),f=n&&(n=n.nextElementSibling)&&n.tagName=="SECTION"&&n.querySelector("[data-lg-input]");' +
-  'if(f&&/^(text(area)?|email|tel|number|search|url|password)$/.test(f.type))return;' +
-  'e.stopImmediatePropagation();if(b)return;b=1;' +
-  'var v=a.loading,p=v!="true";if(p)a.loading="true";' +
-  'requestAnimationFrame(function(){setTimeout(function(){b=0;' +
-  'if(p){if(v==null)delete a.loading;else a.loading=v}x.click()},0)})},1)}catch(_){}' +
+  '((d,b,r)=>{try{CSS.supports("(-webkit-touch-callout:none) or (font:-apple-system-body)")||(r=requestAnimationFrame)&&' +
+  // Only this listener requires a trusted event: the replayed x.click() goes on to the queue or the engine.
+  // focusSection uses the first input. A textarea's native type is "textarea". n ends as that input's type, if there is one;
+  // a form control's type is one of a fixed set, and only the eight that open a keyboard hold one of these words.
+  'l((x,e,n=x.closest("section[data-lg-section]"),a=x.dataset,v=a.loading)=>{if(e.isTrusted&&a.lgContinue!=null&&o()&&' +
+  '!/text|email|tel|number|search|url|password/.test(n&&(n=n.nextElementSibling)&&n.tagName=="SECTION"&&(n=n.querySelector("[data-lg-input]"))&&n.type))' +
+  // A Continue that already shows its spinner keeps it: the sign is then set and taken back on an empty object.
+  'e.stopImmediatePropagation(),b||(b=1,v=="true"&&(a={}),a.loading="true",r(()=>setTimeout(()=>{b=0;' +
+  'v==null?delete a.loading:a.loading=v;x.click()})))})}catch(_){}' +
   // A missing or throwing feature probe leaves the pre-hydration queue active.
-  'var q=window.__LG_PREHYDRATE_QUEUE__=[];l(function(x){var r=d.getElementById("lg-funnel-root");' +
-  'if(!r||r.getAttribute("data-lg-ready")!="1")q.push({el:x,t:Date.now()})});' +
-  // Both listeners capture clicks on the same controls. Only the first requires a trusted event.
-  'function l(f,t){d.addEventListener("click",function(e){var x=e.target;' +
-  'if((!t||e.isTrusted)&&x&&typeof x.closest=="function"&&(x=x.closest("[data-lg-choice]:not(option),[data-lg-continue]")))f(x,e)},true)}})(document);';
+  'var k=0,o=r=>(r=d.getElementById("lg-funnel-root"))&&r.getAttribute("data-lg-ready")=="1",' +
+  'q=window.__LG_PREHYDRATE_QUEUE__=[];l((x,e)=>{if(o())return x.w&&e.stopImmediatePropagation();' +
+  'let a=x.dataset,t=e.timeStamp;if(a.lgContinue!=null&&(q.map((r,i)=>r.el==x&&q.splice(i,1)),a.loading=="false"))' +
+  'a.loading="true",x.w=setInterval(()=>{' +
+  'if(performance.now()-t>3e4||(o()?x.closest("[hidden]")||d.querySelector(".lg-error:not(p):not([data-lg-error-for])")||' +
+  'window.__LG_ENGINE__.getState().funnel_attempt_id:d.readyState<"i"&&++k>30))' +
+  'a.loading="false",x.w=clearInterval(x.w)},100);q.push({el:x,t})});' +
+  // Both listeners capture clicks on the same controls. l is hoisted: it is used above this line.
+  // Of the types a page element's closest can have, only "function" sorts before "g".
+  'function l(f){d.addEventListener("click",(e,x=e.target)=>x&&typeof x.closest<"g"&&' +
+  '(x=x.closest("[data-lg-choice]:not(option),[data-lg-continue]"))&&f(x,e),!0)}})(document);';
 
 // Meta's capture listener stamps the offer URL and queues Purchase. Give the
 // card one paint in the bubble phase, then follow its current URL.
@@ -1357,6 +1367,18 @@ export function openingLander(variant: Pick<ResolvedActivatedFunnel["variant"],
     (title ? "<h1>" + escapeHtml(title) + "</h1>" : "") + (sub ? "<p>" + escapeHtml(sub) + "</p>" : "") +
     '<form method="dialog"><button type="submit">' + escapeHtml(label) + "</button></form></dialog>" +
     "<script>document.currentScript.previousElementSibling.showModal()</script>";
+}
+
+// What the page needs before its first paint to know a visit l12/client/progress.ts
+// brings back: nothing, unless the funnel remembers its visitors or a link opens a screen for anyone.
+function savedVisitFor(config: LeadgenPublicConfig): { remembered?: string; screenLinks?: import("./designs/frame").ScreenLinks } {
+  const flow = config.dyn?.quote?.flow as { remember?: unknown; links?: { section: string; who: string }[] } | undefined;
+  const links = (flow?.links ?? []).filter(link => config.sections.some(section => section.section_public_id === link.section));
+  if (!flow?.remember && !links.some(link => link.who === "anyone")) return {};
+  return {
+    remembered: config.section_order_hash,
+    screenLinks: links.length ? { remembers: !!flow?.remember, by: Object.fromEntries(links.map(link => [link.section, link.who === "anyone" ? 1 : 0])) } : undefined,
+  };
 }
 
 // Render the pristine funnel shell (v2.4 03 §3.2): scoped chrome CSS from the
@@ -1555,6 +1577,8 @@ function renderFunnelShell(
           sectionCount: (resolved.own_sections ?? resolved.sections).length,
           headerSlots,
           headerScreen: headerScreenFor(config),
+          visitorPage: true,
+          ...savedVisitFor(config),
           progressCounter: (config.dyn?.quote?.progress as import("./dynamic/l6/progress-types").ProgressSettings | undefined)?.counter,
           root: { funnelId, funnelVariantId, quoteId, contentVersion },
         });
