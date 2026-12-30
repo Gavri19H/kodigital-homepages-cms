@@ -569,7 +569,12 @@ describe("several picks, one save: only the last one is kept", () => {
   const SHADOW = "theme-popups/pop-up-frame/shadow";
   const NONE = { "box.shadow.x": 0, "box.shadow.y": 0, "box.shadow.blur": 0, "box.shadow.spread": 0 };
   const chip = (kind: Node, control: string, name: string) => one(one(kind, "data-look-preset", control), "data-look-chip", name);
-  const type = (kind: Node, key: string, value: string) => {
+  const type = (kind: Node, key: string, value: string, unit = "px") => {
+    if (key === "text.size") {
+      const list = one(one(kind, "data-look-key", key), "aria-label", "Unit");
+      list.value = list.children.find(option => option.textContent === unit)!.value;
+      list.fire("change");
+    }
     const input = numberInput(kind, key);
     input.value = value;
     input.fire("change");
@@ -610,6 +615,18 @@ describe("several picks, one save: only the last one is kept", () => {
       await save(p, text);
       expect(await looks(f, "answer_text")).toEqual(stored);
     }
+  });
+
+  it("saves two text sizes with different units in one Save", async () => {
+    const f = await setup({ newer: true });
+    const p = await bootPanel(f, "themes"), text = await openKind(p, "answer_text");
+    expect(numberInput(text, "text.size")).toBeUndefined();
+    type(text, "text.size", "17");
+    one(one(text, "data-look-key", "text.size"), "data-look-desktop").fire("click");
+    expect(numberInput(text, "text.size")).toBeUndefined();
+    type(text, "text.size", "1.25", "rem");
+    await save(p, text);
+    expect(await looks(f, "answer_text")).toEqual({ "text.size": 17, "text.size@desktop": "1.25rem" });
   });
 
   it("the desktop value has its own pick", async () => {

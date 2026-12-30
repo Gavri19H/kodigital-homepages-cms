@@ -13,6 +13,7 @@
 // The browser sends them in order (a part save carries the revision
 // as If-Match). An older-engine funnel's looks are not edited: changes there are refused (409).
 // Bad input → 400 with the issue; an unknown saved theme, funnel, section or part → 404.
+import { COLOR_TYPED_OVERRIDE_KEYS } from "../../../public/leadgen/components/content-schema";
 import { withFunnelOwnValues } from "../../../public/leadgen/designs/theme";
 import { getThemeRecord } from "../../../public/leadgen/designs/theme-store";
 import { readEngineMarker } from "../../../public/leadgen/look/engine";
@@ -45,6 +46,20 @@ import { SHADOW_STEPS, lookPanelRole, shadowChanges, type ShadowLevels } from ".
 type Obj = Record<string, unknown>;
 type Engine = "dyn" | "classic";
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function expandEditorColours(node: Obj): Obj {
+  const overrides = node["design_overrides"];
+  if (!isObj(overrides)) return node;
+  let expanded: Obj | undefined;
+  for (const key of COLOR_TYPED_OVERRIDE_KEYS) {
+    const code = overrides[key];
+    if (typeof code !== "string" || !/^#[0-9a-f]{4}$/i.test(code)) continue;
+    expanded ??= { ...overrides };
+    expanded[key] = code.toUpperCase().replace(/[0-9A-F]/g, "$&$&");
+  }
+  return expanded ? { ...node, design_overrides: expanded } : node;
+}
+
 const words = (s: string) => s.replace(/[._]/g, " ");
 const looksOf = (record: unknown): Looks | undefined => isObj(record) && isObj(record["looks"]) ? record["looks"] as Looks : undefined;
 const TARGET: Readonly<Record<LookScope, string>> = { theme: "saved theme", funnel: "funnel", part: "section" };
@@ -212,7 +227,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     }
     engine = funnel?.engine ?? null;
     grey = funnel?.src ?? { rows: MAP_ROWS };
-    const partOld = { node: at.node, section };
+    // Both editor reads need #rrggbbaa before projection. Keep the original node for saves and visitor precedence.
+    const partOld = { node: expandEditorColours(at.node), section };
     const entry = lookEntryOf(PART_ENTRIES, at.node);
     rows = MAP_ROWS.map(r => rowFor(r, at.node));
     if (entry) partRows = rowsFor(entry).map(r => rowFor(r, at.node));

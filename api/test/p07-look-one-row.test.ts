@@ -122,6 +122,24 @@ async function save(role: string): Promise<Record<string, unknown>> {
 }
 
 describe.each([390, 1280])("the theme at %i", width => {
+  it("waits for a size unit and saves the base and Desktop sizes together", async () => {
+    await openTheme(width);
+    await openElement("answer_text");
+    await openGroup("text");
+    const row = panel().locator('[data-look-key="text.size"]');
+    const unit = row.locator('select[aria-label="Unit"]');
+    const box = row.locator('input[type="number"]');
+    for (const [label, digits] of [["px", "17"], ["rem", "1.25"]] as const) {
+      if (label === "rem") await row.locator("[data-look-desktop]").click();
+      expect(await unit.inputValue()).toBe("");
+      expect(await box.count()).toBe(0);
+      await unit.selectOption({ label });
+      await box.fill(digits);
+      await box.press("Tab");
+    }
+    expect(await save("answer_text")).toMatchObject({ "text.size": 17, "text.size@desktop": "1.25rem" });
+  });
+
   it.each(Object.keys(THEME))("%s: every name stands once, with its chips first and its field beside them", async role => {
     await openTheme(width);
     await openElement(role);

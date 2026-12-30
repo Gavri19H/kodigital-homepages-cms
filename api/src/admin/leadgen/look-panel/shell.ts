@@ -91,6 +91,11 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     if (value === undefined) return "";
     if (typeof value === "boolean") return value ? "on" : "off";
     if (typeof value === "number") {
+      // A list like px / Own / Screen has one numeric unit, even before a local choice.
+      if (control?.kind === "switch") {
+        var numbers = control.alts.filter(function (alt: any) { return alt.kind === "number"; });
+        if (numbers.length === 1) control = numbers[0];
+      }
       var unit = control && control.kind === "number" ? control.unit : "";
       return value + (unit ? (unit === "%" || unit === "x" ? unit : " " + unit) : "");
     }
@@ -224,9 +229,9 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       option(roles, "", notSet);
       control.roles.forEach(function (role: string) { option(roles, role, words(role)); });
       var hex = el("input", { type: "text", placeholder: "#RRGGBB", "aria-label": "Hex colour" });
-      hex.value = typeof value === "string" && HEX.test(value) ? value : "";
+      hex.value = typeof value === "string" && HEX.test(value) ? value.toUpperCase() : "";
       // Layout shortens literal colour options to the code. Keep this display-only choice distinct from Theme.
-      if (hex.value) option(roles, "off-theme", "Off theme · " + hex.value.toUpperCase());
+      if (hex.value) option(roles, "off-theme", "Off theme · " + hex.value);
       roles.value = hex.value ? "off-theme" : typeof value === "string" ? value : "";
       if (studioPart) {
         box.setAttribute("data-inherited", typeof greyValue === "string" ? greyValue : "");
@@ -239,8 +244,10 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         else done(roles.value || null);
       });
       hex.addEventListener("change", function () {
+        if (hex.readOnly) return;
         var v = String(hex.value).trim();
-        if (v === "") done(null);
+        if (v === "" && studioPart && resetGroup) resetGroup();
+        else if (v === "") done(null);
         else if (HEX.test(v)) done(v.toUpperCase());
       });
       if (!studioPart) {
@@ -254,8 +261,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         box.appendChild(swatch);
       }
       box.appendChild(roles);
-      if (!studioPart || hex.value) box.appendChild(hex);
-      if (studioPart) hex.readOnly = true;
+      box.appendChild(hex);
+      if (studioPart) hex.readOnly = !hex.value;
       return box;
     }
     if (control.kind === "toggle" && !studioPart) {
@@ -347,8 +354,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         clear(slot);
         if (c && c.word === undefined) slot.appendChild(input(c.alt, v, undefined, done));
       };
-      // Keep the empty pixels field available on older numeric controls.
-      if (!picked && choices.some(c => c.label === "rem") && choices.some(c => c.label === "em"))
+      // Only letter spacing starts with an empty px box. Text size waits for a choice.
+      if (!picked && o.model.tabs.some(tab => tab.keys.some(k => k.key === "text.letter_spacing" && k.control === control)))
         picked = choices.find(c => c.label === "px");
       unitPick.value = picked ? picked.id : "";
       drawAlt(picked, value);
@@ -482,6 +489,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
   var openGroup: string = host.getAttribute("data-look-open") || "";
   if (!groups.some(function (group) { return group === openGroup; })) openGroup = groups[0] || "";
   var openers: Array<() => void> = [];
+  var baseRows: Record<string, any> = {};
   var heads: any[] = [];
 
   clear(host);
@@ -618,7 +626,28 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         states[s] = group;
         body.appendChild(group);
       });
-      states.normal.appendChild(el("span", {}, "Normal uses base settings. Set time and curve per state."));
+      var bases: Record<string, string[]> = {
+        fill: ["box.fill.colour"], border_colour: ["box.border.colour"], border_width: ["box.border.width"],
+        text_colour: ["text.colour"], text_weight: ["text.weight"], visible: ["box.visible"],
+        shadow: Object.keys(baseRows).filter(key => key.startsWith("box.shadow.")),
+        above: ["place.above"], min_height: ["size.min_height"], pad_y: ["box.pad.top", "box.pad.bottom"],
+        left: ["place.left"], right: ["place.right"], max_width: ["size.max_width"]
+      };
+      new Set(tab.keys.flatMap(k => bases[k.key.split(".")[2]!] || [])).forEach(function (key) {
+        var row = baseRows[key], slot = el("span", { hidden: "" });
+        if (!row) return;
+        function move(): void {
+          if (openGroup === "state" && !slot.parentNode) {
+            row.parentNode.insertBefore(slot, row);
+            states.normal.appendChild(row);
+          } else if (openGroup !== "state" && slot.parentNode) {
+            slot.parentNode.insertBefore(row, slot);
+            slot.parentNode.removeChild(slot);
+          }
+        }
+        openers.push(move);
+        move();
+      });
     }
     tab.keys.forEach(function (k) {
       if (tab.presets.some(function (p) { return p.pair && p.pair[0] === k.key && p.field !== k.key; })) return; // held by the chips' row
@@ -627,6 +656,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       // The chips' own value where the field edits another one (a minimum height beside the exact height).
       var hiddenKey: string = line && line.preset.pair && line.preset.pair[0] !== k.key ? line.preset.pair[0] : "";
       row.setAttribute("data-look-key", k.key);
+      if (!studioPart && tab.group !== "state") baseRows[k.key] = row;
       var label = el("span", {}, k.label);
       var seconds = studioPart && k.key.endsWith("_ms") && k.control.kind === "number";
       var holder = el("span", { "data-look-input": "" });
@@ -639,6 +669,14 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       /** The stored values this row shows. */
       function held(): string[] {
         return [key()].concat(line ? line.own() : []).filter(function (name, i, all) { return values[name] !== undefined && all.indexOf(name) === i; });
+      }
+      // Progress has no words. Its size row stays solely for Reset, even for a phone-only value.
+      function resetKeys(): string[] {
+        var active = held();
+        if (active.length || (k.key !== "text.size" && k.key !== "text.scale") ||
+            studioPart?.getAttribute("data-insp-entry") !== "part-in-page-progress") return active;
+        var stored = [k.key + "@phone", k.key, k.key + DESKTOP].find(function (name) { return values[name] !== undefined; });
+        return stored ? [stored] : [];
       }
       function draw(): void {
         var focusedSwitch = k.control.kind === "toggle" && holder.contains?.(doc.activeElement);
@@ -684,7 +722,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
           if (typeof bleed === "boolean") holder.appendChild(el("span", { "data-look-note": "" },
             "Edge to edge " + (bleed ? "Yes" : "No") + " wins. Clear it for Exact width."));
         }
-        reset.hidden = !held().length;
+        reset.hidden = !resetKeys().length;
         row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
       }
       desktop.addEventListener("click", function () {
@@ -694,7 +732,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         draw();
         if (desktop.parentNode !== row) desktop.focus(); // moving it lost the focus
       });
-      reset.addEventListener("click", function () { held().forEach(function (name) { set(name, null); }); });
+      reset.addEventListener("click", function () { resetKeys().forEach(function (name) { set(name, null); }); });
       refreshers.push(draw);
       (line ? [holder, desktop, reset] : [label, holder, desktop, reset]).forEach(function (node) { row.appendChild(node); });
       draw();

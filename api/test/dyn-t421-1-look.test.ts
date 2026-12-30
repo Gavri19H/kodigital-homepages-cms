@@ -17,19 +17,17 @@ for(const [i,width] of [390,1280].entries()) describe(i===0?"piece 8":"piece 9",
     kit=await openKit();
     const q=await kit.quote("Headline",[{headline:"First",parts:[text("before","Above"),title("title","Measured title"),go_on()]}]);
     const id=(await kit.send("POST","/themes",{name:"Headline",...THEME})).item.id;
-    await kit.send("PATCH","/themes/"+id,{looks:{headline:{"size.width":"212px","text.italic":false}}});
+    await kit.send("PATCH","/themes/"+id,{looks:{headline:{"size.width":"212px","text.italic":false},answer_card:{"box.fill.colour":"accent"}}});
     await kit.send("PUT","/funnels/"+q.funnel+"/theme",{theme_json:{theme_id:id}});
     p=await kit.open(width,width===390?844:900);
-    await visit(p,EDITOR+"/admin/leadgen/themes?theme="+id);
-    await p.locator("[data-look-kind]:visible").first().waitFor();
+    await visit(p,EDITOR+"/admin/leadgen/themes?theme="+id+"&screen=part-defaults");
+    await p.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').click();
   },90000);
   afterAll(async()=>{await kit?.close();});
   // Same role and tab controls as dyn-look-panel. Use the real saved theme to exercise layout and keyboard.
-  async function reveal(selector:string,role?:string){
-    const host=role?'[data-look-kind="'+role+'"]':"[data-look-kind]";
-    const kind=p.locator(host).filter({has:p.locator(selector)}).filter({visible:true}).first();
-    check("Open "+selector,await kind.count(),"a role offering the setting",await kind.count()===1);
-    await open(kind.locator("[data-look-kind-toggle]").first());
+  async function reveal(selector:string,role="headline"){
+    await open(p.locator('[data-look-kind-toggle="'+role+'"]'));
+    const kind=p.locator('[data-look-kind="'+role+'"]');
     const tab=kind.locator("[data-look-tab]").filter({has:p.locator(selector)}).first();
     await open(tab.locator("[data-look-tab-toggle]").first());
     await settle(p);
@@ -77,13 +75,36 @@ for(const [i,width] of [390,1280].entries()) describe(i===0?"piece 8":"piece 9",
     const inspected=new Set<string>();
     for(const state of states){
       const selector=state==="Normal"?'[data-look-key^="state."]':'[data-look-key^="state.'+state.toLowerCase()+'."]';
-      const {tab,root}=await reveal(selector);
+      const role=state==="Pressed"||state==="Off"?"button":"answer_card";
+      const {tab,root,kind}=await reveal(selector,role);
       const choice=tab.getByText(state,{exact:true}).filter({visible:true}).first();
       check("Open States",await tab.innerText(),state+" switch",await choice.count()===1);
       await choice.click();await settle(p);
       const keys=await tab.locator('[data-look-key^="state."]:visible').evaluateAll((es:any[])=>es.map(e=>String(e.dataset.lookKey)));
       const words=await tab.innerText();
-      check("Pick "+state,[keys,words],"only this state, change time and curve", (state==="Normal"||keys.length>0)&&keys.every(k=>k.startsWith("state."+state.toLowerCase()+"."))&&/time|duration/i.test(words)&&/curve/i.test(words));
+      if(state==="Normal"){
+        const normal=tab.locator('[data-look-state-group="normal"]');
+        const fill=key("box.fill.colour")+' select[aria-label="Theme colour"]';
+        const field=normal.locator(fill);
+        const visible=await normal.locator("[data-look-key]:visible").count();
+        check("Open Normal",[keys,visible],"ten base rows only",keys.length===0&&visible===10);
+        check("Read Answer card fill",await field.inputValue(),"accent",await field.isVisible()&&await field.inputValue()==="accent");
+        await design(p,"states-Normal",root);
+        inspected.add(root);
+        await field.selectOption("brand_primary");
+        await tab.locator('[data-look-chip="Hover"]').click();
+        check("Pick Hover",await field.isVisible(),"Normal fill hidden",await field.isHidden());
+        // Normal holds the base rows. The transition labels live on the destination state.
+        const hover=tab.locator('[data-look-state-group="hover"]');
+        const time=await hover.locator(key("state.hover.time_ms")+":visible").innerText();
+        const curve=await hover.locator(key("state.hover.curve")+":visible").innerText();
+        check("Leave Normal for Hover",[time,curve],"change time and curve",/time|duration/i.test(time)&&/curve/i.test(curve));
+        await open(kind.locator('[data-look-tab-toggle="box"]'));
+        const restored=kind.locator('[data-look-tab="box"] '+fill);
+        check("Return to Box",await restored.inputValue(),"brand_primary",await restored.isVisible()&&await restored.inputValue()==="brand_primary");
+        continue;
+      }
+      check("Pick "+state,[keys,words],"only this state, change time and curve",keys.length>0&&keys.every(k=>k.startsWith("state."+state.toLowerCase()+"."))&&/time|duration/i.test(words)&&/curve/i.test(words));
       if(!inspected.has(root)){await design(p,"states-"+state,root);inspected.add(root);}
     }
   },90000);

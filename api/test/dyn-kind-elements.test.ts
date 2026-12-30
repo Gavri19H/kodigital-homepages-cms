@@ -80,20 +80,22 @@ it("checks the opening element for all 304 part and property combinations", asyn
   const base: Record<string, string> = {
     Stack: "group_box - - slot pinned_bar", QuestionHeadline: "headline", Subheadline: "sub_line", TextBlock: "headline",
     TrustBar: "body_text", LogoStrip: "body_text", LegalNote: "legal_text", BigNumber: "big_number", ImageBlock: "picture",
-    Table: "body_text", Spacer: "divider", GridContainer: "slot - - - pinned_bar", Columns: "group_box - - - pinned_bar",
+    Table: "body_text", Spacer: "divider", GridContainer: "slot - - - pinned_bar", Columns: "slot - - - pinned_bar",
     CardPanel: "info_card - - slot pinned_bar", LoadingSteps: "chart_label", Visual: "none", Rating: "big_number",
     Reviews: "review_card", Timer: "big_number", PlanStages: "chart_label", Story: "picture", Checkout: "answer_card - chip",
     GetApp: "button", ButtonAnswerGroup: "answer_card - input", IconCardAnswerGrid: "answer_card - input",
-    ImageCardAnswerGrid: "answer_card - input", MultiChoiceCardGroup: "answer_card - answer_picture",
-    TwoButtonYesNo: "answer_card - answer_picture - - answer_tick", DropdownQuestion: "input", SearchableDropdownQuestion: "input",
+    ImageCardAnswerGrid: "answer_card - input", MultiChoiceCardGroup: "answer_card - unit_switch",
+    TwoButtonYesNo: "answer_card - field_label - - answer_tick", DropdownQuestion: "input", SearchableDropdownQuestion: "input",
     NumberInputQuestion: "input", NumberRangeQuestion: "slider", DateQuestion: "input", EmailInputQuestion: "input",
     PhoneInputQuestion: "input", NameFieldsGroup: "input", AddressAutocompleteQuestion: "input", ZIPInputQuestion: "input",
-    FreeTextQuestion: "input", CurrencyInputQuestion: "input", QuestionGrid: "group_box", InPageProgress: "progress_track", ContinueButton: "button",
+    FreeTextQuestion: "input", CurrencyInputQuestion: "input", QuestionGrid: "group_box", InPageProgress: "slot", ContinueButton: "button",
   };
   expect(new Set(Object.keys(PART_ENTRIES).map(k => k.split(/[?:]/)[0]))).toEqual(new Set(Object.keys(base)));
+  let checked = 0;
   async function check(type: string, props: Obj, expected: string) {
     const { root } = await mount(type, props);
     expect.soft(having(root, "data-here-role")[0]?.value ?? "none", type + JSON.stringify(props)).toBe(expected);
+    checked++;
   }
   const common = [{}, car, model, { dyn: { scratch: { cover: "brand_primary" } } }, { dyn: { stick: {} } }, { dyn: { tick_box: {} } }];
   for (const [type, columns] of Object.entries(base)) {
@@ -120,7 +122,25 @@ it("checks the opening element for all 304 part and property combinations", asyn
   for (const show of [undefined, { payment: false }, { plans: false, payment: false }]) await check("Checkout", { show }, "answer_card");
   await check("Checkout", { show: { plans: false } }, "slot");
   for (const show of [undefined, { plans: false }]) await check("Checkout", { mode: "one_tap", show }, "answer_tick");
+  expect(checked).toBe(304);
 }, 30_000);
+
+it.each([
+  ["Columns", {}, "slot", "slot group_box"],
+  ["InPageProgress", {}, "slot", "slot progress_track"],
+  ["Timer", {}, "big_number", "big_number slot pinned_bar"],
+  ["Stack", { dyn: { show_as: { mode: "slides" } } }, "slot", "slot slide_control"],
+  ["TwoButtonYesNo", { dyn: { tick_box: {} } }, "answer_tick", "field_label error_text answer_tick slot answer_picture"],
+  ["TwoButtonYesNo", model, "field_label", "field_label error_text answer_list answer_card answer_text answer_tick slot answer_picture"],
+  ["MultiChoiceCardGroup", model, "unit_switch", "field_label error_text answer_list answer_card answer_text answer_tick unit_switch slot answer_picture"],
+  ["ImageBlock", { dyn: { compare: {} } }, "picture", "picture slot compare_handle compare_label"],
+  ["Rating", {}, "big_number", "big_number slot rating_mark rating_avatar"],
+  ["Reviews", {}, "review_card", "review_card review_text slot review_byline"],
+] as const)("%s %j opens on %s with new elements last", async (type, props, opening, order) => {
+  const { list } = await mount(type, props);
+  expect(list().children.map(option => option.value)).toEqual(order.split(" "));
+  expect(list().value).toBe(opening);
+});
 
 it.each([
   ["TextBlock", { role: "heading" }, { role: "helper" }, "headline", "helper_text", "slot"],
@@ -185,6 +205,36 @@ it("an incomplete draft leaves the picker and rows alone", async () => {
   p.events.change!();
   expect([p.list().value, p.reads]).toEqual(["headline", ["headline"]]);
   expect(p.row()).toBe(row);
+});
+
+it("Tick box keeps Answer picture last after a refused Answer card on Yes/No", async () => {
+  const p = await mount("TwoButtonYesNo", {});
+  await p.pick("answer_card");
+  await p.edit("9");
+  expect(await p.save()).toContain("Bad value");
+  await p.change({ dyn: { tick_box: {} } });
+  const order = () => p.list().children.map(option => option.value);
+  expect(order()).toEqual(["field_label", "error_text", "answer_tick", "slot", "answer_card", "answer_picture"]);
+  // Hold planning until Save sees both edits, just like edits made while a previous save finishes.
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  Object.assign(p.studio, { saving: () => gate });
+  await p.pick("answer_tick");
+  await p.edit("4");
+  await p.pick("answer_card");
+  await p.edit("3");
+  const before = p.writes.length;
+  expect(p.studio.waiting()).toHaveLength(2);
+  const saved = p.save();
+  resume();
+  expect(await saved).toBe("");
+  expect(p.writes.slice(before)).toEqual(expect.arrayContaining([
+    { role: "answer_tick", changes: { [key]: 4 } },
+    { role: "answer_card", changes: { [key]: 3 } },
+  ]));
+  expect(p.draft.look.answer_tick[key]).toBe(4);
+  expect(p.draft.look.answer_card[key]).toBe(3);
+  expect(p.draft.props).toEqual({ dyn: { tick_box: {} } });
 });
 
 it("Save reveals a refused Heading after switching to Helper until Reset clears it", async () => {
@@ -339,6 +389,41 @@ async function logState({ page, errors }: Editor) {
   }))).catch(String);
   console.error("Studio state", JSON.stringify({ url: page.url(), viewport: page.viewportSize(), controls, errors }));
 }
+
+it.each([390, 1280])("browser part openings and manual Progress track at %ipx", async width => {
+  const editor = await startEditor();
+  try {
+    for (const [entry, opening, added] of [
+      ["part-columns", "slot", "group_box"],
+      ["part-timer", "big_number", "pinned_bar"],
+      ["part-slides", "slot", "slide_control"],
+      ["part-tick-box", "answer_tick", "answer_picture"],
+      ["part-multi-select", "unit_switch", "answer_picture"],
+      ["part-yes-no", "field_label", "answer_picture"],
+      ["part-in-page-progress", "slot", "progress_track"],
+    ] as const) {
+      if (entry === "part-multi-select" || entry === "part-yes-no")
+        editor.setPart(entry, { ...editor.part(entry), props: model });
+      await editor.open(entry, width);
+      const panel = editor.page.locator(`[data-insp-entry="${entry}"]:visible`);
+      const picker = panel.locator("select[data-here-role]");
+      await screen(picker).toHaveValue(opening);
+      await screen(picker).toBeEnabled();
+      if (!await panel.locator('[data-insp-tab="Style"]').isVisible()) await editor.tab("Style");
+      await screen(picker.locator("option").last()).toHaveAttribute("value", added);
+      if (entry !== "part-in-page-progress") continue;
+      const sizes = panel.locator('[data-look-key="text.size"],[data-look-key="text.scale"]');
+      await screen(sizes).toHaveCount(0);
+      await openParents(picker);
+      await screen(picker).toBeVisible();
+      await picker.selectOption(added);
+      await screen(picker).toBeEnabled();
+      await screen(picker).toHaveValue(added);
+      await screen(panel.locator('[data-look-key="size.height"]')).toBeAttached();
+      await screen(sizes).toHaveCount(0);
+    }
+  } finally { await editor.stop(); }
+}, 120_000);
 
 it.each(["mouse", "keyboard", "held reply", "undo"])("browser Text via %s", async journey => {
   const editor = await startEditor(), { page } = editor;
