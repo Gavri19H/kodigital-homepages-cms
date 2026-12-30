@@ -504,9 +504,9 @@ export function studioRecordsScript(): string {
       });
     });
   }
-  function pickFunnel(rows) {
+  function pickFunnel(rows, isCurrent) {
     if (!rows.length) return null;
-    if (rows.length === 1) return rows[0];
+    if (rows.length === 1 || !isCurrent()) return rows[0];
     if (root.querySelector('[data-insp-funnel-pick]')) return rows[0]; // a second answer to the same question
     var label = document.createElement('label');
     var themes = Array.isArray(themeFunnels);
@@ -541,23 +541,23 @@ export function studioRecordsScript(): string {
     else root.appendChild(label);
     return rows[0];
   }
-  function resolveFunnel() {
+  function resolveFunnel(isCurrent) {
     var search = window.location && window.location.search;
     var requested = search ? new URLSearchParams(search).getAll('funnel') : [];
-    if (!requested.length) return defaultFunnel();
-    var fallback = function () { return sectionRef() ? defaultFunnel() : null; };
+    if (!requested.length) return defaultFunnel(isCurrent);
+    var fallback = function () { return sectionRef() ? defaultFunnel(isCurrent) : null; };
     if (requested.length !== 1 || requested[0].indexOf('lgf_') !== 0) return Promise.resolve(fallback());
     return funnelRow(requested[0]).then(function (row) { return row || fallback(); }, function (error) {
-      if (error.status === 404 && sectionRef()) return defaultFunnel();
+      if (error.status === 404 && sectionRef()) return defaultFunnel(isCurrent);
       throw error;
     });
   }
-  function defaultFunnel() {
+  function defaultFunnel(isCurrent) {
     // X3 (ruling 3c): the Themes page edits the funnels that show the selected theme (ui-theme-manager.ts).
     if (!quote && Array.isArray(themeFunnels)) {
       return Promise.all(themeFunnels.map(function (id) {
         return funnelRow(id).catch(function () { return null; });
-      })).then(function (rows) { return pickFunnel(rows.filter(Boolean)); });
+      })).then(function (rows) { return pickFunnel(rows.filter(Boolean), isCurrent); });
     }
     var editor = document.getElementById('lg-quote-editor');
     var hash = editor && window.location && String(window.location.hash || '').match(/[#&]funnel=([^&]*)/);
@@ -565,10 +565,10 @@ export function studioRecordsScript(): string {
     if (quote && selected && selected.indexOf('lgf_') === 0) return funnelRow(selected);
     var pid = sectionRef();
     return (quote ? quoteFunnels(quote) : Promise.resolve(null)).then(function (rows) {
-      if (rows && (rows.length < 2 || !pid)) return pickFunnel(rows);
+      if (rows && (rows.length < 2 || !pid)) return pickFunnel(rows, isCurrent);
       if (!pid) return null;
       return sectionFunnels(pid, rows, quote).then(function (using) {
-        return pickFunnel(using.length ? using : rows || []);
+        return pickFunnel(using.length ? using : rows || [], isCurrent);
       });
     });
   }
@@ -609,16 +609,17 @@ export function studioRecordsScript(): string {
   // again: Retry asks anew when the first question was never answered.
   function funnelContext(again) {
     if (contextRequest && !(again && contextRequest.open)) return contextRequest;
-    var asked = contextRequest = resolveFunnel().then(function (row) {
+    function isCurrent() { return contextRequest === asked; }
+    var asked = contextRequest = resolveFunnel(isCurrent).then(function (row) {
       asked.open = false;
-      if (contextRequest !== asked) return row;
+      if (!isCurrent()) return row;
       // An address that names a funnel wrongly finds none either: that says nothing about the section.
       if (!row && inspector.studio && !new URLSearchParams(window.location.search).has('funnel') && !quoteEditor && !Array.isArray(themeFunnels) && !root.querySelector('[data-insp-entry="screen-settings"]>[data-insp-funnel-note]')) {
         leaveOutFunnelRows(['screen-settings'], function (owner) { return owner !== 'section' && owner !== 'part'; }, 'No funnel uses this section yet.', true);
       }
       return row;
     }).catch(function (error) {
-      if (contextRequest === asked) contextRequest = null;
+      if (isCurrent()) contextRequest = null;
       throw error;
     });
     asked.open = true;
