@@ -323,6 +323,20 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (row.dataset.lookKey) for (const key of (row.dataset.lookEditing || row.dataset.lookKey).split(" ")) keys.set(key, row);
       if (row.dataset.lookPreset) presets.set(row.dataset.lookPreset, row);
     }
+    // Measured: these elements draw no words themselves, so these keys change nothing. A value of its own stays, to be reset.
+    const idle = new Set<any>();
+    for (const [part, role, dead] of [
+      ["part-multi-select", "answer_card", ["text.size", "text.scale", "text.colour"]],
+      ["part-picture-answers", "answer_card", ["text.size", "text.scale"]],
+      ["part-slider", "slider", ["text.size", "text.scale"]],
+      ["part-question-group", "group_box", ["text.size", "text.scale"]],
+      ["part-picture", "picture", ["text.size", "text.scale"]],
+      ["part-in-page-progress", "slot", ["text.size", "text.scale"]],
+    ] as [string, string, string[]][]) if (part === entry && role === data.role) for (const key of dead) {
+      if (!keys.has(key) || data.values[key] !== undefined || data.values[key + "@desktop"] !== undefined) continue;
+      idle.add(keys.get(key));
+      keys.delete(key);
+    }
     const original = (id: string) => {
       const field = panel.querySelector('[data-insp-control="' + id + '"]');
       return field?.heightWidget || field;
@@ -908,6 +922,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       hold(field);
     }
     for (const row of rows) {
+      if (idle.has(row)) { row.remove(); continue; }
       const key = row.dataset.lookKey || "", id = row.dataset.lookPreset || "";
       const motion = key.startsWith("motion.") || id.includes("/animation/");
       if (key === "motion.in.start" || key === "motion.in.delay_ms" ||
