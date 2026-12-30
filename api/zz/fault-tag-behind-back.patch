@@ -1,0 +1,13 @@
+diff --git a/api/src/public/leadgen/serve.ts b/api/src/public/leadgen/serve.ts
+index 046f861c1..356289a1d 100644
+--- a/api/src/public/leadgen/serve.ts
++++ b/api/src/public/leadgen/serve.ts
+@@ -1373,7 +1373,7 @@ export function openingLander(variant: Pick<ResolvedActivatedFunnel["variant"],
+ function savedVisitFor(config: LeadgenPublicConfig): { remembered?: string; screenLinks?: import("./designs/frame").ScreenLinks } {
+   const flow = config.dyn?.quote?.flow as { remember?: unknown; links?: { section: string; who: string }[] } | undefined;
+   const links = (flow?.links ?? []).filter(link => config.sections.some(section => section.section_public_id === link.section));
+-  if (!flow?.remember && !links.some(link => link.who === "anyone")) return {};
++  if (!flow?.remember && !links.some(link => link.who === "anyone")) return { remembered: config.section_order_hash };
+   return {
+     remembered: config.section_order_hash,
+     screenLinks: links.length ? { remembers: !!flow?.remember, by: Object.fromEntries(links.map(link => [link.section, link.who === "anyone" ? 1 : 0])) } : undefined,

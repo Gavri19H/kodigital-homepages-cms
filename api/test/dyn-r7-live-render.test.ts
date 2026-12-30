@@ -1,4 +1,4 @@
-import { withNumber23, withoutNameInk } from "./helpers/recorded-page";
+import { withNumber23, withoutFirstMoment, withoutNameInk } from "./helpers/recorded-page";
 import { withLogoChip } from "./helpers/no-logo-chip";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -271,6 +271,19 @@ const liveAssets = {
   "r6-p14.29024eab.js": "r6-p14.0a830eaf.js",
   "story.af7fdfa7.js": "story.8935c182.js",
   "timer.dad99700.js": "timer.41c23ad7.js",
+  // T455
+  "engine.c3d00e69.js": "engine.bbd5ca1c.js",
+  "f-history.911b4787.js": "f-history.8c8ad29d.js",
+  "l1-inputs.cd4a0f53.js": "l1-inputs.c2cff0db.js",
+  "l1-slider.37458f7e.js": "l1-slider.a6411cc7.js",
+  "l11.299cd5c4.js": "l11.ba3beb0e.js",
+  "l11-account.8d2b0639.js": "l11-account.420fa1c2.js",
+  "l11-pixels.9a5b0cdf.js": "l11-pixels.285069c6.js",
+  "l12.1c1881f0.js": "l12.4c617857.js",
+  "l4.261504d5.js": "l4.ac8e0270.js",
+  "l9-guards.9d6e9986.js": "l9-guards.38ce3464.js",
+  "l9-memory.17c59524.js": "l9-memory.857d4f5c.js",
+  "r6-p14.da24981b.js": "r6-p14.0a830eaf.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private
@@ -451,7 +464,7 @@ function checkHashes(pages: Rendered, current = false) {
   let stored = 0, total = 0;
   for (const [label, { html: today, ids, themed }] of pages) {
     const recorded = current ? outlineMarkup(today, label, false) : today;
-    const html = withoutNameInk(withNumber23(themed ? recorded : withLogoChip(recorded))); // a page with a saved theme never had the chip
+    const html = withoutFirstMoment(withoutNameInk(withNumber23(themed ? recorded : withLogoChip(recorded)))); // a page with a saved theme never had the chip
     const starts = [...html.matchAll(/<section data-lg-section /g)].map(match => match.index);
     expect(starts, label).toHaveLength(ids.length);
     total += ids.length;
