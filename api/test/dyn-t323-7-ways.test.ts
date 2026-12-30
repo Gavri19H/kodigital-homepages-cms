@@ -184,12 +184,17 @@ for (const width of WIDTHS) describe(`${width}`, () => {
     const say = new Lines("a pop-up", width), f = await start(width), id = await popup(f, { header: "hide" }), was = await bytes(kit!, f), from = kit!.sent.length;
     say.is("the pop-up's row is stored", { header: "hide" }, (({ section: _, ...rest }) => rest)(f.screens().find(s => s.section === id) ?? { section: "" }));
     await f.open(id); const pages = await previewed(f);
-    say.is("Preview draws a page", "at least one", Object.keys(pages).join("+") || "none", Object.keys(pages).length > 0);
-    for (const [page, saw] of Object.entries(pages)) {
-      const old = BEFORE[`${page} ${width}`];
-      if (old) say.is(`Preview, ${page}: as on the start version`, old, saw.replaceAll(id, "ID")); else say.note(`BEFORE ${page}`, N(saw));
+    say.is("Preview draws both its pages", ["desktop", "phone"], Object.keys(pages).sort());
+    for (const page of ["phone", "desktop"]) say.is(`Preview, ${page}: the header, the logo and all the rest at their places`, PREVIEW[page], pages[page] ?? "not drawn");
+    await kept(say, kit!, was, from, f);
+    // The same pop-up once more, with no row among the funnel's screens: its Preview is the same, letter by letter.
+    await f.seed(f.mine()); say.is("beside it: the pop-up has no row", [f.middle], f.screens().map(s => s.section));
+    await f.open(id); const plain = await previewed(f);
+    for (const page of ["phone", "desktop"]) {
+      say.is(`Preview, ${page}, the pop-up with no row: at the same places`, PREVIEW[page], plain[page] ?? "not drawn");
+      say.is(`Preview, ${page}: with the hidden header as with no row`, plain[page] ?? "not drawn", pages[page] ?? "nothing");
     }
-    await kept(say, kit!, was, from, f); say.end();
+    say.end();
   }, TIME);
 
   it(`T323 ways: a pop-up not saved yet ${width}`, async () => {
@@ -202,11 +207,21 @@ for (const width of WIDTHS) describe(`${width}`, () => {
     drawn(say, "'A pop-up' not saved: the canvas draws header and logo", before, both);
     const no = await panel(f, "background"), c = choice("background", "A theme colour");
     if (no) say.note("NOT HERE", `Background on a pop-up: ${no}`);
-    else if (await f.pick(say, "background", c)) {
-      const colour = await f.themeColour("canvas"), w: Partial<Seen> = { ...both, colour };
-      say.is("Background: the panel says", `${c.name} ${ROLE}`, await f.says("background"));
-      drawn(say, "Background 'A theme colour', not saved: the canvas follows", await f.canvas(x => fits(x, w)), w);
-      say.is("Background: another colour than before", "not " + before.colour, colour, !!colour && colour !== before.colour);
+    else {
+      // A pop-up never paints the page behind it, not saved either: the ground stays the one this same draft had without the choice.
+      // On a screen the same choice does change the ground: "ways: opened from the quote editor" and "ways: half filled" above.
+      const at = kit!.sent.length;
+      if (await f.pick(say, "background", c)) {
+        const colour = await f.themeColour("canvas"), w: Partial<Seen> = { ...both, colour: before.colour };
+        say.is("Background: the panel says", `${c.name} ${ROLE}`, await f.says("background"));
+        say.is("Background: another colour than the ground", "not " + before.colour, colour, !!before.colour && !!colour && colour !== before.colour);
+        // The ground is right before the canvas is drawn anew, so the drawing that was asked for with this choice is awaited first.
+        const asked = () => kit!.sent.slice(at).some(s => s.status === 200 && s.body?.canvas_screen?.popup === true && s.body.canvas_screen.row?.background === "role" && s.body.canvas_screen.row.background_role === ROLE);
+        for (const end = Date.now() + 7000; !asked() && Date.now() < end;) await f.editor!.waitForTimeout(100);
+        say.is("Background: the canvas was drawn anew with the choice, as a pop-up", true, asked());
+        await f.editor!.waitForTimeout(2500); // a late drawing has come by then
+        drawn(say, "Background 'A theme colour' on a pop-up, not saved: the canvas keeps header, logo and its ground", await f.canvas(x => fits(x, w)), w);
+      }
     }
     const mode = (kit!.database.prepare("SELECT display_mode FROM leadgen_sections WHERE public_id = ?").get(f.middle) as Obj).display_mode;
     say.is("the section is still stored as a screen", "screen", mode ?? "screen");
@@ -214,10 +229,10 @@ for (const width of WIDTHS) describe(`${width}`, () => {
   }, TIME);
 });
 
-/** The Preview of the pop-up as the start version 44786ac7a draws it: "<phone|desktop> <width>". Filled from the BEFORE lines of the run on that version. */
-const BEFORE: Record<string, string> = {
-  "phone 390": "header -; logo -; back -; sections 24,325,342,194; pop-up 0,0,390,844; ground rgba(0, 0, 0, 0); words A pop-up Words of the pop-up Continue ✕",
-  "desktop 390": "header -; logo -; back -; sections 430,295,420,211; pop-up 0,0,1280,800; ground rgba(0, 0, 0, 0); words A pop-up Words of the pop-up Continue ✕",
-  "phone 1280": "header -; logo -; back -; sections 24,325,342,194; pop-up 0,0,390,844; ground rgba(0, 0, 0, 0); words A pop-up Words of the pop-up Continue ✕",
-  "desktop 1280": "header -; logo -; back -; sections 430,295,420,211; pop-up 0,0,1280,800; ground rgba(0, 0, 0, 0); words A pop-up Words of the pop-up Continue ✕",
+/** The Preview of the pop-up, whatever the window's width. Sections, pop-up, ground and words as the start version 44786ac7a draws them.
+ *  That version lost the header of a pop-up whose row says "hide"; visitors see it (a pop-up is no screen: headerScreenFor, l6/progress-types.ts),
+ *  so header and logo stand here: across the whole page, the logo (48 wide) in its middle. */
+const PREVIEW: Record<string, string> = {
+  phone: "header 0,0,390,64; logo 171,16,48,32; back -; sections 24,325,342,194; pop-up 0,0,390,844; ground rgba(0, 0, 0, 0); words A pop-up Words of the pop-up Continue ✕",
+  desktop: "header 0,0,1280,64; logo 616,16,48,32; back -; sections 430,295,420,211; pop-up 0,0,1280,800; ground rgba(0, 0, 0, 0); words A pop-up Words of the pop-up Continue ✕",
 };
