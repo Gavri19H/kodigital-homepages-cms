@@ -1,7 +1,8 @@
+import * as S941 from "./helpers/s941";
 // T143.1 — a refused page move must be rolled back in just its own funnel.
 // Adapted from T139's five-screen fixture. Only the first version PUT is intercepted.
 import { afterAll, beforeAll, describe, it } from "vitest";
-import type { Locator, Page } from "playwright";
+import type { Locator, Page, Request } from "playwright";
 import { API, EDITOR, button, next, openStage, seen, words, type Stage } from "./helpers/t39-stage";
 import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 
@@ -298,14 +299,16 @@ async function trial(v:Visit, added?:Side) {
 async function overlap(v:Visit, side:Side) {
   const {p,s,width}=v, title="screens-pages-section-"+side.toLowerCase(), where=title+" "+width;
   const findings:Finding[]=[];
-  let releaseSection!:()=>void, held=false;
+  let releaseSection!:()=>void, held=false, asked:Request|undefined;
   const gate=new Promise<void>(resolve=>{releaseSection=resolve;});
   const creates=(a:{method:string;path:string})=>a.method==="POST" && a.path.split("?")[0]===API+"/sections";
+  p.on("request",r=>{ if (creates({method:r.method(),path:new URL(r.url()).pathname})) S941.held("t143","t143 "+side+" "+width,r); });
   s.hook.beforeReply=async write=>{
     if (!creates(write)) return;
     held=true;
     await gate;
   };
+  p.on("request",r=>{ if (creates({method:r.method(),path:new URL(r.url()).pathname})) asked=r; });
   try {
     await openPicker(v);
     await visible(p,picker).getByText(/^\+\s*New section$/i).filter({visible:true}).click();
@@ -317,6 +320,8 @@ async function overlap(v:Visit, side:Side) {
       await waitFor(v,()=>v.puts.length>0,"West + Page sent");
     }
     findings.push(...await dot(p,"pending"));
+    await S941.slow("t143"); S941.said("t143");
+    check(asked && !asked.failure(),"the held answer was given up by the page before it was let go",asked?.failure()); // after 15 s (save-fetch.ts)
     const answer=p.waitForResponse(r=>creates({method:r.request().method(),path:new URL(r.url()).pathname}));
     releaseSection();
     const response=await answer, data=await response.json();
@@ -801,7 +806,7 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     catch (e) {
       throw new Error(String(e)+" — "+JSON.stringify({puts:v.puts,stored:v.read(),board:await seen(v.p),errors:v.p.said}));
     } finally { await v.close(); }
-  },30000);
+  },30000+Number(process.env.S941_SLOW_MS||0));
   for (const screen of ["screens-pages","top-screens"] as const)
     for (const state of ["open","many","pending","refused","saved-empty","west"] as const)
       design(width,screen,state);

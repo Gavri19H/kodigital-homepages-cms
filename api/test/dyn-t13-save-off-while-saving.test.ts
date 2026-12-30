@@ -1,9 +1,10 @@
+import * as S941 from "./helpers/s941";
 // T13: Save is off while a save runs. What is typed meanwhile stays, is named as unsaved, and is stored only when the
 // person presses Save again. Written from the page alone (tasks/T13-tester.md, X121), before any product code was read.
 // A real browser on the real editor; a save is stored at once and its ANSWER is held back until the person has typed,
 // pressed or left. Every case prints one line: row, place, what came.
 import { exactWait } from "./helpers/page-ready";
-import type { Locator, Page, Route } from "playwright";
+import type { Locator, Page, Request, Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -28,7 +29,7 @@ const UNSAVED = /unsaved changes/i, SAVED = /^saved\W*$/i, FAILED = /not saved|n
 
 /* ---------- one browser page with its own held answers ---------- */
 
-interface Held { when: (method: string, path: string) => boolean; status: number; came: Promise<void>; arrive(): void; gate: Promise<void>; release(): void }
+interface Held { when: (method: string, path: string) => boolean; status: number; came: Promise<void>; arrive(): void; gate: Promise<void>; release(): void; request?: Request }
 interface Sent { method: string; path: string; body: string }
 interface Tab { page: Page; sent: Sent[]; asked: string[]; stay: { on: boolean }; hold(when: Held["when"], status?: number): Held }
 
@@ -45,6 +46,8 @@ async function tab(): Promise<Tab> {
     const r = route.request(), u = new URL(r.url()), i = held.findIndex(h => h.when(r.method(), u.pathname));
     if (i < 0) return route.fallback();
     const [h] = held.splice(i, 1);
+    S941.held(h, "t13 " + r.method() + " " + u.pathname, r);
+    h!.request = r;
     // The answer is held, not the request: the server has stored it, only the page doesn't know yet.
     const res = h!.status === 200 ? await kit.ask(u.pathname + u.search, { method: r.method(), headers: r.headers(), body: r.postData() })
       : Response.json({ error: "Internal Server Error" }, { status: h!.status }); // as the worker answers when it breaks
@@ -55,7 +58,8 @@ async function tab(): Promise<Tab> {
   });
   return { page, sent, asked, stay, hold(when, status = 200) {
     let arrive!: () => void, release!: () => void;
-    const h: Held = { when, status, came: new Promise<void>(r => { arrive = r; }), arrive: () => arrive(), gate: new Promise<void>(r => { release = r; }), release: () => release() };
+    const h: Held = { when, status, came: new Promise<void>(r => { arrive = r; }), arrive: () => arrive(), gate: new Promise<void>(r => { release = r; }), release: () => { // the page gives a save up after 15 s (save-fetch.ts)
+      const lost = h.request?.failure(); release(); if (lost) throw Error("the held answer was given up by the page before it was let go: " + lost.errorText); } };
     held.push(h);
     return h;
   } };
@@ -260,7 +264,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
   for (const [name, make] of places) it(`row 1, ${name}, same field: typed on while the save runs`, () => row("1", `${name}, same field`, async is => {
     const at = await make(), t = await tab(), p = t.page, h = await startSave(t, at), was = await at.field(p).inputValue(), want = was + at.more;
     await typeOn(p, at.field(p), at.more);
-    h.release();
+    await S941.slow(h); S941.said(h); h.release();
     await restOfRow1(t, at, is, await watch(p, 2000), at.field(p), want, at.stored);
     await afterReload(t, at, is, at.field(p), want);
     await p.context().close();
@@ -269,7 +273,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
   it("row 1, section editor, another field: the section's name typed while its text is saved", () => row("1", "section editor, another field", async is => {
     const at = section(), t = await tab(), p = t.page, h = await startSave(t, at), saved = await at.field(p).inputValue(), want = await sectionName(p).inputValue() + at.more;
     await typeOn(p, sectionName(p), at.more);
-    h.release();
+    await S941.slow(h); S941.said(h); h.release();
     const nameNow = async () => (kit.database.prepare("SELECT section_name AS n FROM leadgen_sections WHERE public_id = ?").get(at.id) as Obj).n as string;
     await restOfRow1(t, at, is, await watch(p, 2000), sectionName(p), want, nameNow);
     await afterReload(t, at, is, sectionName(p), want);
@@ -283,7 +287,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     await p.locator('[data-insp-control="fn-board/name/verticals"] label:visible').filter({ hasText: /^\s*auto\s*$/ }).click();
     const h = await running(t, at), want = await at.field(p).inputValue() + at.more;
     await typeOn(p, at.field(p), at.more);
-    h.release();
+    await S941.slow(h); S941.said(h); h.release();
     await restOfRow1(t, at, is, await watch(p, 2000), at.field(p), want, at.stored);
     await afterReload(t, at, is, at.field(p), want);
     const v = (kit.database.prepare("SELECT verticals_json AS v FROM leadgen_quotes WHERE public_id = ?").get(at.id) as Obj).v;
@@ -323,7 +327,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     if (asks) await p.keyboard.press("Escape");
     is("the press sends nothing", t.sent.length === before, brief(t.sent.slice(before)));
     const mid = t.sent.length;
-    h.release();
+    await S941.slow(h); S941.said(h); h.release();
     const seen = await watch(p, QUIET);
     is("nothing goes by itself in 10 seconds after the answer", t.sent.length === mid, brief(t.sent.slice(mid)));
     await restOfRow1(t, at, is, seen, at.field(p), want, at.stored);
@@ -350,7 +354,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     const at = await make(), t = await tab(), p = t.page, start = await at.stored(), h = await startSave(t, at, 500), want = await at.field(p).inputValue() + at.more;
     await typeOn(p, at.field(p), at.more);
     const old = new Set(await words(p));
-    h.release();
+    await S941.slow(h); S941.said(h); h.release();
     const seen = await watch(p, 2000), now = await words(p), fresh = now.filter(w => !old.has(w));
     is("all text stays", await at.field(p).inputValue() === want, await at.field(p).inputValue());
     is("the page says what failed", now.some(w => FAILED.test(w)), fresh.join(" / ") || "no new words");
@@ -401,7 +405,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     await p.waitForTimeout(500);
     const typed = left ? "12" : "1", mid = t.sent.length;
     is("typing sends nothing that stores, and Save stays off", mid === before && await at.save(p).isDisabled(), brief(t.sent.slice(before)));
-    h.release();
+    await S941.slow(h); S941.said(h); h.release();
     const seen = await watch(p, QUIET), went = t.sent.slice(before);
     is(`nothing goes by itself in 10 seconds after the answer`, went.length === 0, went.map(s => `${brief([s])[0]}${/box\.corners\.all/.test(s.body) ? " with the number " + /box\.corners\.all\W+(\d+)/.exec(s.body)?.[1] : ""}`));
     is("the number isn't stored", cornerOf(at.id) === "", cornerOf(at.id));
@@ -465,7 +469,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     is("Save is off all the time", on.length === 0, on);
     await pressAnyway(p, at.save(p));
     is("the press sends nothing", t.sent.length === before, brief(t.sent.slice(before)));
-    h.release();
+    await S941.slow(h); S941.said(h); h.release();
     await watch(p, 2000);
     is("nothing goes by itself", t.sent.length === before, brief(t.sent.slice(before)));
     // What a half rule leaves after the answer is no part of this row: said, not judged.
@@ -498,14 +502,14 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
       const typed = await leave(t);
       is("typed on: the browser asks first", askedBoth(typed), typed);
     }
-    h.release();
+    await S941.slow(h); S941.said(h); h.release();
     await t.page.context().close();
   }), 90_000);
 
   it("row 6, section editor: leaving with unsaved text after the save", () => row("6", "section editor, unsaved text after it", async is => {
     const at = section(), t = await tab(), h = await startSave(t, at), want = await at.field(t.page).inputValue() + at.more;
     await typeOn(t.page, at.field(t.page), at.more);
-    h.release();
+    await S941.slow(h); S941.said(h); h.release();
     await t.page.waitForTimeout(2000);
     const came = await leave(t);
     is("the browser asks first", askedBoth(came), came);
@@ -521,7 +525,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     is("only looked at: no question, the page goes", only[0] === "link: nothing asked, gone", only);
     await fresh.page.context().close();
     const t = await tab(), h = await startSave(t, at);
-    h.release();
+    await S941.slow(h); S941.said(h); h.release();
     await t.page.waitForTimeout(3000);
     is("the save itself asked nothing", t.asked.length === 0, t.asked);
     is("after a finished save the page says 'Saved'", (await words(t.page)).some(w => SAVED.test(w)));

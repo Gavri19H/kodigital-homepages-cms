@@ -1,3 +1,4 @@
+import * as S941 from "./s941";
 import type { Locator, Page } from "playwright";
 import { EDITOR, type Stage, type Tab } from "./t39-stage";
 type At = Page | Locator;
@@ -86,7 +87,9 @@ export async function answers(s: Stage, p: Tab, mine: Mine, refusal = () => Resp
     if (!mine(r.method(), u.pathname)) return route.fallback(); const way = it.way, headers = await r.allHeaders(), body = r.postData() ?? "";
     it.way = "right"; // one press, one answer: the next Save is an ordinary one again
     const one: Asked = { way, path: u.pathname, body, match: headers["if-match"] ?? "", status: 0 };
-    const held = way === "late" ? new Promise<void>(done => { it.release = done; }) : null;
+    const held = way === "late" ? new Promise<void>(done => { it.release = () => { // the page gives a Save up after 15 s (save-fetch.ts)
+      const lost = r.failure(); it.release = done; done(); if (lost) throw Error("the held answer was given up by the page before it was let go: " + lost.errorText); }; }) : null;
+    if (held) S941.held("t241", "t241", r);
     it.asked.push(one); p.sent.push({ method: r.method(), path: u.pathname + u.search, status: 0, body });
     const reply = way === "refused" ? refusal() : await s.ask(u.pathname + u.search, { method: r.method(), headers, body });
     const words = await reply.text(); one.status = p.sent.at(-1)!.status = reply.status; // from here on it is stored

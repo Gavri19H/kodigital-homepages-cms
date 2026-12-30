@@ -1,3 +1,4 @@
+import * as S941 from "./helpers/s941";
 import { exactWait } from "./helpers/page-ready";
 import { chooseElement, studioControl } from "./helpers/part-style";
 // S0 row 3995 (P10 row 3992): what is typed in "Different here" is part of the open section. One Save, one unsaved mark, one
@@ -6,6 +7,7 @@ import { headlineStyle, revealSetting, sizeRefusal, colourRefusal, stoppedAt } f
 import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import "../src/admin/router";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Request } from "playwright";
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
 import { SECTION_CHANGED_MESSAGE } from "../src/admin/leadgen/section-revision";
 import { CHANGED_ELSEWHERE } from "../src/admin/leadgen/save-fetch";
@@ -293,18 +295,20 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
   const rows = () => editor.page.locator("[data-outline-qid]").count();
   const press = () => editor.page.locator("#lg-section-save").click();
   const refusedSave = () => stoppedAt(editor.page, "Not changed. Try again.");
+  /** The page gives a request up after 15 s (looks-copy/studio.ts, save-fetch.ts): a later answer shows nothing. */
+  const alive = (asked: Request[]) => expect(asked.map(r => r.failure()), "the held answer was given up by the page before it was let go").toEqual(asked.map(() => null));
   describe.each(["slow", "broken"])("server %s", server => {
-    let answer = () => {};
+    let answer = () => {}; const asked: Request[] = [];
     const cut = async () => {
-      const open = new Promise<void>(done => { answer = done; });
+      asked.length = 0; const open = new Promise<void>(done => { answer = done; });
       await editor.page.route("**/looks/plan", async route => {
         if (!JSON.parse(route.request().postData() ?? "{}").changes) return route.fallback();
         if (server === "broken") return route.abort();
-        await open;
+        asked.push(route.request()); S941.held("b5 cut", "b5 cut", route.request()); await open;
         return route.fallback();
       });
     };
-    const mend = async () => { answer(); await editor.page.unroute("**/looks/plan"); };
+    const mend = async () => { await S941.slow("b5 cut"); S941.said("b5 cut"); alive(asked); answer(); await editor.page.unroute("**/looks/plan"); };
     /** Stopped with its reason, or waiting and saying so; stored once the server answers again. */
     const storedAtLast = async (value: number) => {
       if (server === "broken") {
@@ -442,13 +446,13 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     /** Holds back the answers to values typed here, or the section's own save, until let go. */
     const hold = async (what: "answer" | "save") => {
       let go = () => {}; const gate = new Promise<void>(done => { go = done; }), url = what === "answer" ? "**/looks/plan" : "**/sections/lgs_*";
-      let held = 0;
+      let held = 0; const asked: Request[] = [];
       await editor.page.route(url, async route => {
         const req = route.request();
-        if (what === "save" ? req.method() === "PATCH" : JSON.parse(req.postData() ?? "{}").changes) { held++; await gate; }
+        if (what === "save" ? req.method() === "PATCH" : JSON.parse(req.postData() ?? "{}").changes) { held++; S941.held("b5 hold", "b5 hold " + what, req); asked.push(req); await gate; }
         return route.fallback();
       });
-      return { held: () => held, go: async () => { go(); await editor.page.waitForTimeout(600); await editor.page.unroute(url); } };
+      return { held: () => held, go: async () => { await S941.slow("b5 hold"); S941.said("b5 hold"); alive(asked); go(); await editor.page.waitForTimeout(600); await editor.page.unroute(url); } };
     };
     const startSave = async () => {
       const save = await hold("save");
