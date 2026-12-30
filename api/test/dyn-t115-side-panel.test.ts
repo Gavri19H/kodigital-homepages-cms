@@ -2948,12 +2948,13 @@ async function failedDesktop(p:Studio){
 }
 
 async function focusedCard(p:Studio){
-  let release!:()=>void,held=false,delivered=false
+  let release!:()=>void,held=false,delivered=false,asked!:Held
   const gate=new Promise<void>(ok=>{release=ok})
   await p.route("**/looks/plan*",async route=>{
     const req=route.request(), body=req.postDataJSON()
     if(held || body.changes || body.part?.questionId!=="first_card") return route.fallback()
     held=true
+    asked=req
     const response=await s.ask(new URL(req.url()).pathname,{method:req.method(),headers:req.headers(),body:req.postData()})
     const reply=await response.text()
     await gate
@@ -2969,6 +2970,7 @@ async function focusedCard(p:Studio){
     await field.fill("3")
     const original=await field.elementHandle()
     check(original,"Missing original Border width",await seen(area(p)))
+    alive(asked)
     release()
     await expect.poll(()=>delivered,{message:"Card look returned"}).toBe(true)
     await idlePaint(p)
