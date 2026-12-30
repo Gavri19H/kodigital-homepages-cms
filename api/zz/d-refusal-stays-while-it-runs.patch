@@ -1,0 +1,6 @@
+--- a/api/src/public/leadgen/dynamic/r6-p14/client/success.ts	2026-12-30 16:04:32.150502967 +0200
++++ b/api/src/public/leadgen/dynamic/r6-p14/client/success.ts	2026-12-30 16:04:32.270502559 +0200
+@@ -52,2 +52,3 @@
+   function say(text: string, colour = "") {
++    if (!text && /(^|;)color:/.test(status.getAttribute("style") ?? "") && pending) return;
+     status.textContent = text;
