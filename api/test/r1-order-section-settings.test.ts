@@ -188,9 +188,7 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
     const original = await request<Section>("/sections/" + id);
     const content = original.content_json as LeadgenSectionContent;
     const parts = content.components;
-    // CR-S2-20: a mapped control's edit is stored in its part's look (write-through, §6 rule 2): the same values at
-    // their mapped keys, the emptied old groups kept empty. Unmapped edits (count-up, big number) stay old fields.
-    let stored: LeadgenSectionContent = content;
+    // An edit its old field can hold stays there, so that release 1 still takes the section: stored as it was sent.
     if (id === WALK_TIMER) {
       parts[1]!.props!.dyn = {
         count_up: { seconds: 2, in_turn: true, speed: "steady" }, text_look: { size_px: 60, weight: "bold" },
@@ -198,11 +196,6 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
     } else if (parts[0]!.type === "QuestionHeadline") {
       parts[0]!.props = { ...parts[0]!.props, dyn: { title_appearance: { size_px: 26 }, text_look: { weight: "black" } } };
       parts[2]!.props!.choice_text = { size_px: 14.5, emphasis: "semi_bold" };
-      stored = structuredClone(content);
-      Object.assign(stored.components[0]!, { props: { ...stored.components[0]!.props, dyn: {} },
-        look: { headline: { "text.size": 26, "text.weight": 900 } } });
-      Object.assign(stored.components[2]!, { props: { ...stored.components[2]!.props, choice_text: {} },
-        look: { answer_text: { "text.size": 14.5, "text.weight": 600 } } });
     } else {
       parts[3] = parseSectionComponents(JSON.stringify({ components: [{ type: "BigNumber", question_id: "stat", props: {
         number: { num: 36 }, after: " million", look: "plain", label: "users have chosen us",
@@ -210,7 +203,7 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
       } }] }))[0]!;
     }
     const saved = await save(id, { content, ...(id === WALK_TIMER && { design_overrides: { verticalAlign: "center" } }) });
-    expect(saved.content_json).toEqual(stored);
+    expect(saved.content_json).toEqual(content);
     const section = db.prepare("SELECT * FROM leadgen_sections WHERE public_id = ?").get(id) as LeadgenSectionRow;
     const design = getFunnelDesign();
     const ctx = { headline_text: section.headline_text, subheadline_text: section.subheadline_text,

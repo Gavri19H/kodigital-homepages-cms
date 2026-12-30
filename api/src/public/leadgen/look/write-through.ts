@@ -653,8 +653,16 @@ function stepKeys(row: MapRow, looks: Obj | undefined, rows: readonly MapRow[]):
     || !rows.some(other => other.control !== row.control && other.role === row.role && other.look.includes(key as never)))];
 }
 
+/** A Card's or a Group's height: a height that may grow in the look (look/css.ts), but a fixed one in the old field. */
+const growsInLook = (row: MapRow) => (row.role === "info_card" || row.role === "group_box") && row.look.includes("size.height");
+
+/** True when another kind of the same Text (Heading, Helper) has its own value of this setting: the old field holds one for all kinds. */
+const variesByKind = (row: MapRow, looks: unknown) => !!row.role_by_node && isObj(looks) && Object.entries(looks).some(([role, own]) =>
+  role !== row.role && isObj(own) && row.look.some(key => own[key] !== undefined));
+
 /** `content` with each edit written through its row (in row order: a later control wins, as the projector reads
- *  them); the same object when no edit could be planned. A refused number or bar colour stays in its old field, where
+ *  them); the same object when no edit could be planned. A value the old field holds stays there, so that release 1 still
+ *  takes the record. A refused number or bar colour stays in its old field, where
  *  the save's own check names it. Removed list items leave first, so the edits meet the list as it now is; then the list's
  *  own edits, then the rest. */
 export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: readonly MapRow[] = MAP_ROWS): Obj {
@@ -679,12 +687,15 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
       out = barColour(out, nodePath!, bar.role, plan);
       continue;
     }
-    const requests = plan(out);
-    // A value no look can say (a height dragged to its own pixels, beside Small / Medium / Large) stays in its old field: the look
-    // of the last choice goes then, or that one would be drawn instead.
-    if (!requests && !selector && node && row.look_kind === "preset" && isObj(value)) {
-      const look = mergedLooks(node.look, Object.fromEntries(rowRoles(row).map(role =>
-        [role, Object.fromEntries(stepKeys(row, roleLooks(node.look, role), partLookRows(node, rows)).map(key => [key, null]))])));
+    const preset = row.look_kind === "preset";
+    const inField = value != null && !selector && !!node && !growsInLook(row) && !variesByKind(row, node.look)
+      && same(oldFieldOf(row, node)?.stored, value);
+    const requests = inField ? undefined : plan(out);
+    // Also for a value no look can say (a height dragged to its own pixels, beside Small / Medium / Large): the look of the last
+    // choice goes, or that one would be drawn instead of the old field.
+    if (node && (inField || (!requests && !selector && preset && isObj(value)))) {
+      const look = mergedLooks(node.look, Object.fromEntries(rowRoles(row).map(role => [role, Object.fromEntries((preset
+        ? stepKeys(row, roleLooks(node.look, role), partLookRows(node, rows)) : rowKeys(row, role)).map(key => [key, null]))])));
       if (same(look, node.look)) continue;
       out = structuredClone(out);
       const own = siblingsAt(out, nodePath!)[nodePath!.at(-1)!]!;

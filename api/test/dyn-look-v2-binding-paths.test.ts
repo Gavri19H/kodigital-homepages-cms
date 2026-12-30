@@ -115,7 +115,8 @@ describe("X64 binding paths", () => {
       const edits = partLookEdits({ components: [node] }, after, [row]);
       expect(edits).toEqual([{ row, value: stored, nodePath: [0] }]);
       const saved = { components: [{ ...node, props: { dyn: {} }, look: { headline: look } }] };
-      expect(writePartEdits(after, edits, [row])).toEqual(saved);
+      // The old field holds the value, so it stays there: release 1 refuses some of these in the look.
+      expect(writePartEdits(after, edits, [row])).toEqual(after);
       const reset = partLookEdits(saved, saved, [row], true);
       expect(reset).toEqual([{ row, value: null, nodePath: [0] }]);
       expect(writePartEdits(saved, reset, [row])).toEqual({ components: [{ ...node, props: { dyn: {} } }] });
