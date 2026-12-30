@@ -52,13 +52,16 @@ describe("answer text size over a funnel's scale", () => {
       const view = both.editor.locator(`[data-canvas-viewport="${width < 1000 ? "mobile" : "desktop"}"]`).first();
       await view.evaluate((el: any) => el.getAttribute("aria-pressed") === "true" || el.click());
       let px: number | undefined, held = 0;
-      for (let end = Date.now() + 25_000; Date.now() < end; await both.editor.waitForTimeout(200)) {
+      // Keep the original deadlines even when GitHub extends poll timeouts. Judge the last reading below.
+      let end = Date.now() + 25_000;
+      await expect.poll(async () => {
+        if (Date.now() >= end) return true;
         const el = await both.editor.$("#lg-studio-canvas-frame").catch(() => null), seen = await (await el?.contentFrame().catch(() => null))?.evaluate(sizeOf, WORDS).catch(() => null);
-        if (seen?.wide !== width) continue;
+        if (seen?.wide !== width) return false;
         if (px === undefined) end = Date.now() + 6000;
         held = (px = seen.px) === want ? held || Date.now() : 0;
-        if (held && Date.now() - held >= 1000) break;
-      }
+        return held !== 0 && Date.now() - held >= 1000;
+      }, { interval: 200, timeout: 25_000 + 6000 }).toBe(true);
       if (px !== want) wrong.push(`the canvas draws ${px} px at ${width}`);
     }
     return wrong;
@@ -106,7 +109,8 @@ describe("answer text size over a funnel's scale", () => {
   /** After a change: the canvas, Save, what is stored, the visitor's page. What is wrong, in words. */
   async function check(what: string, want: number, before: string) {
     const p = both.editor, faults = await canvas(want), save = p.locator("#lg-section-save");
-    for (let i = 0; i < 15 && await save.isDisabled(); i++) await p.waitForTimeout(200);
+    const end = Date.now() + 15 * 200;
+    await expect.poll(async () => Date.now() >= end || !(await save.isDisabled()), { interval: 200, timeout: 3000 + 2000 }).toBe(true);
     if (await save.isDisabled()) faults.push("Save stays off, nothing is stored");
     else {
       // The editor loads itself again after a save; the next case must not open it in the middle of that.
