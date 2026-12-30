@@ -175,6 +175,11 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (!at) {
       return c.json({ error: `This section has no "${partType}" part number ${partIndex} (parts of one type are counted from 0, in page order).` }, 404);
     }
+    // Overlap independent reads in the request cache. Only the checks below decide the reply.
+    const start = async (read: () => Promise<unknown>): Promise<void> => {
+      try { await read(); } catch {}
+    };
+    if (typeof funnelId === "string") void start(() => readFunnel(c, funnelId.trim()));
     // The funnel the part is edited in: the one named (it must use the section), else the one funnel that places it.
     const placing = await affectedFunnels(c.env.DB, { sections: [row] });
     let funnelRef = typeof funnelId === "string" ? funnelId.trim() : null;
@@ -182,6 +187,11 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       if (placing.length > 1) return bad("funnelId", "This section is used by more than one funnel: say which funnel it is edited in (funnelId).");
       if (placing.length === 1) funnelRef = String(placing[0]);
     }
+    const named = funnelRef;
+    if (changes !== undefined && named !== null) void start(async () => {
+      const found = await resolveFunnelRow(c.env.DB, named);
+      if (found && placing.includes(found.id)) await sectionOnNewerEngine(c, row);
+    });
     const funnel = funnelRef === null ? null : await readFunnel(c, funnelRef);
     if (funnelRef !== null && funnel === null) {
       return c.json({ error: funnelId === undefined ? "The funnel that uses this section could not be read." : "Not Found" }, 404);

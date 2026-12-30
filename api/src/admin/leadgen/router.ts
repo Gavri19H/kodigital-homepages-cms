@@ -304,7 +304,11 @@ routes.get("/themes/:id/funnels", themeFunnelsHandler);
 routes.get("/themes/:id", getThemeHandler);
 routes.patch("/themes/:id", updateThemeHandler);
 routes.delete("/themes/:id", deleteThemeHandler);
-routes.post("/looks/plan", lookPlanHandler); // draw-api §10: the look panel's reads and save plans; writes nothing
+// The plan route writes nothing, so its reads can share one cache for this request.
+routes.post("/looks/plan", (c) => {
+  if (c.env.DB !== undefined) c.env = { ...c.env, DB: withRequestReadCache(c.env.DB) };
+  return lookPlanHandler(c);
+});
 
 // --- Frame template records (Rework M5, §5-M5/§11D) — the DB-backed saved-
 // template surface (leadgen_frame_templates): create/save-as/rename/duplicate/
