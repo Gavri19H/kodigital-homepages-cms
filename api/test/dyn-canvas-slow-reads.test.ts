@@ -40,6 +40,31 @@ async function type(page: Tab, words: string) {
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type(words);
 }
+/** With the page's own clock: runs its timers of a second and lets every request they sent end, until two rounds send nothing more. */
+function workOff(page: Tab) {
+  let asked = 0, open = 0;
+  page.on("request", () => { asked++; open++; });
+  page.on("requestfinished", () => { open--; });
+  page.on("requestfailed", () => { open--; });
+  return async () => {
+    for (let quiet = 0; quiet < 2;) {
+      const was = asked;
+      await page.clock.runFor(1000);
+      await expect.poll(() => open).toBe(0);
+      quiet = asked === was ? quiet + 1 : 0;
+    }
+  };
+}
+/** Counts the drawings the page has read and worked off: a paint follows its answer in the same turn, the count in the next. */
+function countDrawings() {
+  const w = globalThis as any, json = w.Response.prototype.json;
+  w.drawingsRead = 0;
+  w.Response.prototype.json = function () {
+    const drawing = /\/sections\/preview$/.test(this.url), read = json.call(this);
+    if (drawing) read.finally(() => w.setTimeout(() => { w.drawingsRead++; }, 0)).catch(() => {});
+    return read;
+  };
+}
 const runs = (list: Look[], of: (l: Look) => unknown) => list.map(of).filter((x, i, all) => x !== all[i - 1]);
 
 for (const width of WIDTHS) it(`slow reads are no failure, on opening and on Save ${width}`, async () => {
@@ -63,7 +88,9 @@ for (const width of WIDTHS) it(`slow reads are no failure, on opening and on Sav
     const rest = async () => {
       await canvas.locator(".lg-frame-slot .lg-card-panel").waitFor();
       await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
-      await page.waitForTimeout(300);
+      // Three more looks of the page itself, so that the last state is in the list.
+      const seen = looks.length;
+      await expect.poll(() => looks.length).toBeGreaterThan(seen + 2);
     };
     // No line of failure, no jump of the canvas, and the canvas never goes away or loses its frame once it stands.
     const calm = (what: string, list: Look[], drawings: string[][]) => {
@@ -238,7 +265,7 @@ for (const width of WIDTHS) {
     const answer = gate();
     try {
       const quote = await framed(stage, "Unanswered");
-      const page = await editor(stage, width);
+      const page = await editor(stage, width), settle = workOff(page);
       await page.clock.install();
       let asked = 0;
       await page.route(`**/funnels/${quote.funnel}`, async route => { if (++asked === 1) await answer.shut; await route.fallback().catch(() => {}); });
@@ -254,7 +281,7 @@ for (const width of WIDTHS) {
       const late = (await first).response();
       answer.open();
       await (await late)!.finished();
-      await page.waitForTimeout(1000);
+      await settle();
       expect([await card.isVisible(), await page.locator("[data-preview-retry]").isHidden(), await page.locator("[data-preview-status]").textContent()]).toEqual([true, true, ""]);
     } finally { answer.open(); await stage.close(); }
   }, 60_000);
@@ -265,10 +292,12 @@ for (const width of WIDTHS) {
     try {
       const quote = await framed(stage, "Typing");
       const page = await editor(stage, width);
+      await page.addInitScript(countDrawings);
       await page.goto(quote.url);
       const canvas = page.frameLocator("#lg-studio-canvas-frame");
       await canvas.locator(".lg-frame-slot .lg-card-panel").waitFor();
       expect(await ready(page)).toBe(true);
+      const before = Number(await page.evaluate("window.drawingsRead"));
       // The canvas and the visitor's drawing behind it both ask; both are held.
       let asked = 0, answered = 0;
       await page.route(PREVIEW, async route => {
@@ -283,7 +312,7 @@ for (const width of WIDTHS) {
       await type(page, "Second words");
       drawing.open();
       await expect.poll(() => answered === asked).toBe(true);
-      await page.waitForTimeout(1000);
+      await expect.poll(() => page.evaluate("window.drawingsRead")).toBeGreaterThanOrEqual(before + asked);
       const box = canvas.locator('[contenteditable="true"]');
       expect(await box.count(), "the box being typed in").toBe(1);
       expect(await box.innerText()).toBe("Second words");
