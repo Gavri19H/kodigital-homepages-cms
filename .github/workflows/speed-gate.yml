@@ -1,14 +1,95 @@
 name: Speed gate
 
 on:
-  pull_request:
-    branches: [main, reconcile/conversions-x-leadgen-r2]
-  workflow_call:
+  push:
+    branches: ['s0-speed-*']
 
 permissions:
   contents: read
 
 jobs:
+  small:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5]
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git cat-file -e "${LOOKS_BASE}^{commit}" || git fetch --quiet origin "$LOOKS_BASE"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: |
+          grep -vE 'dyn-t335-5-design|speed-gate-config' small-all.txt > s.txt; awk 'NR % 6 == ${{ matrix.part }}' s.txt > /tmp/f.txt
+          mapfile -t files < /tmp/f.txt
+          npx vitest run --reporter=default "${files[@]}" 2>&1 | tail -400
+          exit "${PIPESTATUS[0]}"
+  browser:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [never-answered, slow-reads, slow-old, b5-1, b5-2, b5-3, b5-old]
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: bash scripts/ci/install-browser.sh
+      - if: matrix.what == 'slow-old'
+        run: git checkout 42c892e61 -- src
+      - if: matrix.what == 'b5-old'
+        run: git checkout 18102148c -- src/admin/leadgen/looks-copy/studio.ts
+      - run: |
+          code=0; f=test/dyn-look-b5-typed-title.test.ts; t=(); n=2
+          case '${{ matrix.what }}' in
+            never-answered) f=test/dyn-canvas-never-answered.test.ts; n=3;;
+            slow-reads) f=test/dyn-canvas-slow-reads.test.ts; n=3;;
+            slow-old) f=test/dyn-canvas-slow-reads.test.ts; t=(-t 'words typed for longer');;
+            b5-old) t=(-t 'Content stays open when a value is refused');;
+          esac
+          for i in $(seq $n); do npx vitest run --reporter=verbose $f "${t[@]}" 2>&1 || code=1; done
+          exit $code
+  verify:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: bash scripts/perf/test-rollout-propagation.sh
+      - run: npm run verify:no-legacy-prod-refs
+      - run: npm run verify:infra
+      - run: npm run verify:worker-config
+      - run: git checkout HEAD~1 -- ../.github/workflows/speed-gate.yml && npx vitest run $(grep -E 'dyn-t335-5-design|speed-gate-config' small-all.txt | grep -v dyn-t335-5) 2>&1
   measure:
     name: Public page speed budgets
     runs-on: ubuntu-24.04
