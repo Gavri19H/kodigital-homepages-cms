@@ -13,6 +13,7 @@ const looks = {
   answer_card: { "size.width": "119px", "size.height": "74px", "size.min_height": 61 },
   answer_text: { "text.size": 16 },
   input: { "size.height": "55px", "text.size": 16, "text.weight": 400, "box.corners.all": 5, "box.fill.colour": "#F0F4F8" },
+  button: { "box.fill.colour": "#654321" },
   field_label: { "text.size": 15, "text.weight": 400 },
   big_number: { "text.size": 38 },
   // Exercise the surviving controls with looks on the list, circle and picture too.
@@ -77,7 +78,8 @@ beforeAll(async () => {
   // Serve Studio's Inter files from /lg/runtime/lgfonts/ through the public router.
   stage = await openStage({ seedOffers: false, usVisitor: true, runtimeAssets: true, ordinaryBrowser: true });
   const first = await stage.section("Welcome", [text("welcome", "Welcome"), go_on("start")]);
-  section = await stage.section("Style samples", [...samples.map(s => s.node), roundedFreeText, go_on()]);
+  const button = { ...go_on("next"), look: { button: { "box.fill.colour": "#AB12CD" } } };
+  section = await stage.section("Style samples", [...samples.map(s => s.node), roundedFreeText, button]);
   plain = (await stage.funnel("Without looks", first, [section])).id;
   const withLooks = await stage.funnel("With looks", first, [section]);
   held = withLooks.id;
@@ -102,7 +104,7 @@ async function unfold(style: Locator) {
   });
 }
 
-async function openStyle(page: Page, quote: string, sample: Sample, qid = sample.qid) {
+async function openStyle(page: Page, quote: string, sample: Pick<Sample, "name" | "entry" | "qid">, qid = sample.qid) {
   await page.goto(editSection(section, quote), { timeout: 10_000 });
   const panel = page.locator(`.studio-cell-inspector [data-insp-entry="${sample.entry}"]:visible`);
   // Both Free text parts use the same inspector. Layers can be behind its own tab at 390.
@@ -206,6 +208,42 @@ async function exercise(style: Locator, frame: Frame | undefined, sample: Sample
 async function check<T>(name: string, work: () => Promise<T>): Promise<T | undefined> {
   try { return await work(); }
   catch (error) { expect.soft(error, name).toBeUndefined(); }
+}
+
+for (const width of [390, 1280]) {
+  it.skipIf(!hasSqlite)(`${width}px Button fill corrects a saved code and returns to Theme`, async () => {
+    const page = await editor(stage, width);
+    try {
+      const style = await openStyle(page, held, { name: "Button", entry: "part-button", qid: "next" });
+      await chooseElement(style, "button");
+      await unfold(style);
+      const row = style.locator('[data-look-key="box.fill.colour"]');
+      const box = row.locator('[data-look-control="colour"]');
+      const code = box.locator('input[type="text"]');
+      const list = box.locator("select");
+      const label = () => list.locator("option:checked").textContent();
+      await reach(code, "Button fill");
+      expect(await code.inputValue()).toBe("#AB12CD");
+      expect(await code.isEditable()).toBe(true);
+      await code.fill("#31abef");
+      await code.blur();
+      await expect.poll(label).toBe("Off theme · #31ABEF");
+      expect(await code.inputValue()).toBe("#31ABEF");
+      await reach(list, "Theme colour");
+      await list.selectOption({ label: "Theme" });
+      await expect.poll(label).toBe("Theme");
+      await reach(code, "Inherited Button fill");
+      expect(await code.inputValue()).toBe("");
+      expect(await code.isEditable()).toBe(false);
+      expect(await box.locator('input[type="color"]').count()).toBe(0);
+      expect(await row.locator("[data-here-dot], [data-look-reset]:visible").count()).toBe(0);
+      expect(await box.locator("[data-look-spot]").evaluate((el: any) => el.style.backgroundColor)).toBe("rgb(101, 67, 33)");
+      await list.selectOption({ label: "Accent" });
+      await expect.poll(label).toBe("Accent");
+      expect(await code.getAttribute("placeholder")).toBe("Accent");
+      expect(await code.isEditable()).toBe(false);
+    } finally { await page.context().close(); }
+  }, 60_000);
 }
 
 for (const width of [390, 1280]) for (const sample of samples) {
