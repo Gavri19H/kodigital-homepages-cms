@@ -1,5 +1,5 @@
 // Frozen :has() matches on SMALL. Only C2 touches the emitted script.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { list, parse } from "postcss";
 import { Script } from "node:vm";
 import admin from "../src/admin/router";
@@ -27,12 +27,14 @@ const abcSets = {
   "H-A":"BC", "H-B":"AC", "H-C":"AB",
 } as const;
 type ABCMode = keyof typeof abcSets;
+const sizeModes = ["BIG5000","BIG500","BIG50","REST500","ONE-BODY","ONE-PANEL","ONE-ROW"] as const;
+type SizeMode = typeof sizeModes[number];
 type Subset = WakeMode | ABCMode;
 const abcModes = Object.keys(abcSets) as ABCMode[];
 const subsets: Subset[] = [...wakeModes,...abcModes];
 type Search = "HALVE" | "HALVE-AB";
-type Mode = typeof defaults[number] | Subset | Search;
-const allowed: readonly Mode[] = [...defaults,...subsets,"HALVE","HALVE-AB"];
+type Mode = typeof defaults[number] | Subset | Search | SizeMode;
+const allowed: readonly Mode[] = [...defaults,...subsets,...sizeModes,"HALVE","HALVE-AB"];
 const selected = process.env.SWITCHES?.split(",").map(s => s.trim()).filter(Boolean).map(name => {
   if (!allowed.includes(name as Mode) || name === "BASE") throw new Error("Invalid SWITCHES entry " + name);
   return name as Mode;
@@ -41,8 +43,10 @@ const isSearch = (mode: Mode): mode is Search => mode === "HALVE" || mode === "H
 const halve = selected?.find(isSearch);
 if (halve && selected?.length !== 1) throw new Error("Run SWITCHES="+halve+" on its own");
 const isSubset = (mode: Mode): mode is Subset => subsets.some(m => m === mode);
-const modes: readonly Mode[] = !selected?.length ? defaults : halve || selected.some(isSubset)
-  ? ["BASE","H",...selected.filter(m=>m!=="H"),"H","BASE"] : ["BASE",...selected,"BASE"];
+const isSize = (mode: Mode): mode is SizeMode => sizeModes.some(m=>m===mode);
+const bracket = (choices: readonly Mode[]): Mode[] => ["BASE","H",...choices.filter(m=>m!=="H"),"H","BASE"];
+const modes: readonly Mode[] = !selected?.length ? bracket(sizeModes)
+  : halve || selected.some(isSubset) || selected.some(isSize) ? bracket(selected) : ["BASE",...selected,"BASE"];
 const prefix = process.env.SEEN_AS ?? "local";
 function log(kind: string, ...fields: unknown[]) {
   process.stdout.write([prefix + " " + kind, ...fields].map(x => String(x).replace(/[\r\n]+/g, " ")).join(" | ") + "\n");
@@ -278,7 +282,12 @@ function inspect(text: string) {
     }
     fail();
   }
-  function scan(nested: boolean): Weight {
+  // Keep selector boundaries at their own nesting level. Whitespace in an
+  // attribute or a relative list must never split an outer compound.
+  type Scope = { separators:number[]; functions:{start:number; end:number; kind:string; inner:Scope}[] };
+  const scope = ():Scope => ({separators:[],functions:[]});
+  const root = scope();
+  function scan(nested: boolean, level = scope()): Weight {
     let best: Weight = [0,0,0], w: Weight = [0,0,0];
     function finish() {
       if ((w[0]-best[0] || w[1]-best[1] || w[2]-best[2]) > 0) best = w;
@@ -288,14 +297,14 @@ function inspect(text: string) {
     while (pos < text.length) {
       const start = pos, c = text[pos++]!;
       if (c === ")") { if (!nested) fail(); finish(); return best; }
-      if (c === ",") { finish(); continue; }
+      if (c === ",") { level.separators.push(start); finish(); continue; }
       if (c === "/" && text[pos] === "*") {
         const end = text.indexOf("*/",pos+1);
         if (end < 0) fail();
         pos = end+2;
         continue;
       }
-      if (/[\s>+~|]/.test(c)) continue;
+      if (/[\s>+~|]/.test(c)) { level.separators.push(start); continue; }
       if (depth && /[#*:&\[]/.test(c)) plain = false;
       if (c === "*" || c === "&") continue;
       if (c === "#" || c === ".") { name(); w[c === "#" ? 0 : 1]++; continue; }
@@ -318,34 +327,63 @@ function inspect(text: string) {
       const fn = text[pos] === "(";
       if (!fn || !["has","not","is","where"].includes(kind)) w[element ? 2 : 1]++;
       if (!fn) continue;
-      const from = ++pos;
+      const inner = scope(), from = ++pos;
       if (kind === "has") {
         if (depth) fail();
         depth++;
-        const weight = scan(true);
+        const weight = scan(true,inner);
         depth--;
         const arg = text.slice(from,pos-1);
         if (list.comma(arg).some(x => !x) || !arg.trim()) fail();
         found.push({ start,end:pos,arg,weight });
         add(weight);
       } else if (["is","not","where","host","host-context","slotted"].includes(kind)) {
-        const weight = scan(true);
+        const weight = scan(true,inner);
         if (kind !== "where") add(weight);
       } else if (/^nth-(last-)?child$/.test(kind) && /^[^()]*?\s+of\s+/i.test(text.slice(pos))) {
         pos += /^[^()]*?\s+of\s+/i.exec(text.slice(pos))![0].length;
         add(scan(true));
       } else skip(")");
+      level.functions.push({start,end:pos,kind,inner});
     }
     if (nested) fail();
     finish();
     return best;
   }
-  const weight = scan(false);
+  const weight = scan(false,root);
+  function anchor(call:Has, level=root, from=0, to=text.length):string {
+    const carrier = level.functions.find(f=>f.start<=call.start && f.end>=call.end);
+    if (!carrier) throw new Error("Missing carrier in "+text);
+    const left = (level.separators.filter(i=>i<carrier.start).at(-1) ?? from-1)+1;
+    const right = level.separators.find(i=>i>=carrier.end) ?? to;
+    // Preserve the complete path up to this compound, including earlier
+    // ancestor tests. On the carrier ignore relational predicates, positive
+    // or negative. A call inside a list belongs only to its own branch.
+    let compound = text.slice(left,right).replace(/::[-\w]+$/,"");
+    for (const f of level.functions.slice().reverse()) {
+      if (f.start<left || f.end>right || !text.slice(f.start,f.end).includes(":has(")) continue;
+      let keep = "";
+      if (f.kind!=="has") {
+        const begin = f.start+f.kind.length+2;
+        if (f.kind==="not") {
+          const other = list.comma(text.slice(begin,f.end-1)).filter(s=>!s.includes(":has("));
+          if (other.length) keep = ":not("+other.join(", ")+")";
+        }
+        if (f===carrier) {
+          const branch = anchor(call,f.inner,begin,f.end-1);
+          if (branch!=="*") keep += ":is("+branch+")";
+        }
+      }
+      compound = compound.slice(0,f.start-left)+keep+compound.slice(f.end-left);
+    }
+    const comma = level.separators.filter(i=>i<left && text[i]===",").at(-1);
+    return text.slice(comma===undefined ? from : comma+1,left).trimStart()+(compound || "*");
+  }
   const form = /^(?:checked|disabled|enabled|focus(?:-visible|-within)?|indeterminate|required|optional|valid|invalid|user-valid|user-invalid|in-range|out-of-range|read-only|read-write|placeholder-shown|autofill|default|active|hover)$/;
   const group: typeof families[number] = names.includes("hidden") ? "G1" : states.some(s => form.test(s)) ? "G2"
     : names.some(s => s.startsWith("data-look-")) ? "G3" : names.some(s => s.startsWith("data-insp-")) ? "G4"
     : plain ? "G5" : "G6";
-  return { found,weight,group };
+  return { found,weight,group,anchor };
 }
 
 // :where supplies a zero-weight test when the argument has no class units.
@@ -375,13 +413,15 @@ const wakeSets: Record<WakeMode,number[]> = {
 };
 // Keep the audit as the single partition. Fail closed on missing, reordered
 // or duplicate rows, including copies with identical source locations.
-const abc = readFileSync(new URL("./zz-has-abc.md",import.meta.url),"utf8")
+const audit = readFileSync(new URL("./zz-has-abc.md",import.meta.url),"utf8")
   .split("\n").filter(line=>/^\| \d{3} \|/.test(line)).map((line,i)=>{
     const [,id,source,letter] = line.split("|").map(s=>s.trim().replace(/^`|`$/g,""));
     if (Number(id)!==catalog[i]?.id || source!==catalog[i]?.source || !letter || !/^[ABC]$/.test(letter))
       throw new Error("Invalid ABC row "+(i+1));
-    return letter;
+    const attributes = [...line.matchAll(/`(data-has-[-\w]+)`/g)].map(m=>m[1]!);
+    return {letter,attributes};
   });
+const abc = audit.map(row=>row.letter);
 if (abc.length!==catalog.length) throw new Error("Incomplete ABC inventory");
 const isABC = (mode: Subset): mode is ABCMode => mode in abcSets;
 function replacement(mode: Subset) {
@@ -418,7 +458,7 @@ function styleRules(html:string) {
 // Bind expanded forms to their actual enclosing style rules (through e.g.
 // @media). A parent list is one :is() selector, not a set of extra copies.
 function sourceIndex(rules:StyleRule[]) {
-  const index = new Map<string,Arm[]>();
+  const index = Object.assign(new Map<string,Arm[]>(),{parents:new Map<number,string[]>()});
   function add(selector:string, arm:Arm) {
     const k = sourceKey(selector);
     if (!index.has(k)) index.set(k,[]);
@@ -442,6 +482,7 @@ function sourceIndex(rules:StyleRule[]) {
       });
       for (const form of forms) add(form,arm);
     }
+    index.parents.set(arm.id,parents);
   }
   return index;
 }
@@ -454,8 +495,133 @@ function matchSource(index:Map<string,Arm[]>) {
   };
 }
 
-function plan(selectors: string[], mode: Mode, frozen?: readonly Arm[], index?:Map<string,Arm[]>) {
+// Stable one-based call numbers, in manifest order even when Chromium
+// moves a stylesheet. Only the local ordinal depends on the matched arm.
+let serial = 0;
+const callsByArm = catalog.map(arm=>inspect(arm.selector).found.map(({arg},i)=>({
+  number:++serial, arm, ordinal:i+1, arg, attribute:audit[arm.id-1]!.attributes[i]!, letter:abc[arm.id-1]!,
+})));
+const calls = callsByArm.flat();
+type Call = typeof calls[number];
+function anchors(index:ReturnType<typeof sourceIndex>) {
+  return catalog.flatMap(arm=>{
+    const parsed = inspect(arm.selector);
+    return parsed.found.map(part=>{
+      let query = parsed.anchor(part);
+      for (const parent of index.parents.get(arm.id) ?? []) {
+        const nested = query.includes("&") ? query : "& "+query;
+        query = nested.replaceAll("&",()=>":is("+parent+")");
+      }
+      if (query.includes("&")) throw new Error("Unresolved nesting #"+arm.id+" "+query);
+      return query;
+    });
+  });
+}
+
+type Size = {anchors:number; biggest:number; sum:number};
+type Sized = Call & Size;
+
+// One synchronous snapshot. Count all attached light DOM nodes, including
+// text and comments, excluding each anchor itself. Nested anchors overlap.
+function census(queries:string[]):Size[] {
+  const doc = (globalThis as any).document;
+  const sizes = new Map<any,number>(), cache = new Map<string,Size>();
+  function count(node:any):number {
+    let below = 0;
+    for (let child=node.firstChild;child;child=child.nextSibling) below += count(child);
+    if (node.nodeType===1) sizes.set(node,below);
+    return below+1;
+  }
+  count(doc);
+  return queries.map(query=>{
+    const known = cache.get(query);
+    if (known) return known;
+    const row = {anchors:0,biggest:0,sum:0};
+    for (const el of doc.querySelectorAll(query)) {
+      const n = sizes.get(el);
+      if (n===undefined) throw new Error("Detached anchor "+query);
+      row.anchors++;
+      row.biggest = Math.max(row.biggest,n);
+      row.sum += n;
+    }
+    cache.set(query,row);
+    return row;
+  });
+}
+
+function choose(mode:SizeMode, rows:Sized[]) {
+  if (mode.startsWith("BIG") || mode==="REST500") {
+    const rest = mode==="REST500", threshold = rest ? 500 : Number(mode.slice(3));
+    return new Set(rows.filter(r=>rest ? r.biggest<=threshold : r.biggest>threshold).map(r=>r.number));
+  }
+  const single = rows.filter(r=>r.anchors && callsByArm[r.arm.id-1]!.length===1);
+  const give = mode==="ONE-ROW"
+    ? single.filter(r=>r.biggest<50).sort((a,b)=>Number(!a.biggest)-Number(!b.biggest) || a.number-b.number).slice(0,50)
+    : single.filter(r=>r.arm.id===(mode==="ONE-BODY" ? 103 : 36) && r.biggest>5000);
+  if (give.length!==(mode==="ONE-ROW" ? 50 : 1)) throw new Error("Insufficient matching anchors for "+mode);
+  const live = new Set(give.map(r=>r.number));
+  return new Set(rows.filter(r=>!live.has(r.number)).map(r=>r.number));
+}
+
+function sized(stats:Size[]):Sized[] {
+  if (stats.length!==477 || calls.length!==477) throw new Error("Incomplete census");
+  return calls.map((call,i)=>({...call,...stats[i]!}));
+}
+function printSizes(rows:Sized[]) {
+  for (const r of rows.slice().sort((a,b)=>b.biggest-a.biggest || b.sum-a.sum || a.number-b.number))
+    log("SIZE",r.number,r.arm.source,r.letter,r.anchors,r.biggest,r.sum);
+  for (const n of [5000,500,50]) {
+    const high = rows.filter(r=>r.biggest>n);
+    log("OVER",n,high.length,...["A","B","C"].map(l=>l+"="+high.filter(r=>r.letter===l).length));
+  }
+}
+
+function checkMain(p:ReturnType<typeof plan>, expected?:number) {
+  if (p.errors.length || p.unmatched.length || p.arms!==440 || p.occurrences!==477 ||
+      (expected!==undefined && p.changed!==expected))
+    throw new Error("Incomplete main document "+totals(p));
+}
+
+const highPage = new URL("./zz-has-high.md",import.meta.url);
+function report(rows:Sized[], page:string) {
+  const replacements = new Map<string,string>();
+  for (const line of page.split("<!-- settled -->")[0]!.split("\n")) {
+    const m = /^\| [ABC] \| [^|]+ \| `([^`]+)` \| (.+) \|$/.exec(line);
+    if (m) replacements.set(key(m[1]!),m[2]!);
+  }
+  const high = rows.filter(r=>r.biggest>500);
+  const distinct = (rs:Sized[])=>new Set(rs.map(r=>key(r.arg)));
+  const lines = ["## Settled BASE above 500","",
+    high.length+" calls ask **"+distinct(high).size+" different questions** across all letters.",""];
+  for (const letter of ["A","B","C"]) {
+    const group = high.filter(r=>r.letter===letter);
+    const tests = distinct(group);
+    lines.push("### "+letter+" · "+group.length+" calls · "+tests.size+" questions","",
+      "| SIZE numbers | Arm.call | Relative test | Replacement |","|---|---|---|---|");
+    for (const test of tests) {
+      const hits = group.filter(r=>key(r.arg)===test), first = hits[0]!;
+      const mark = "`["+first.attribute+"]`";
+      const suggestion = replacements.get(test) ?? (letter==="A" ? "Emit "+mark+" on the anchor at render."
+        : "Set or clear "+mark+" on the anchor when "+(letter==="B" ? "mounting the children." : "the tested state changes."));
+      lines.push("| "+hits.map(r=>r.number).join(", ")+" | "+hits.map(r=>r.arm.id+"."+r.ordinal).join(", ")+
+        " | `"+first.arg+"` | "+suggestion+" |");
+    }
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+function publishSizes(rows:Sized[]) {
+  const page = readFileSync(highPage,"utf8");
+  const [before,old,after] = page.split("<!-- settled -->");
+  if (!before || old===undefined || after===undefined) throw new Error("Missing report boundaries");
+  const table = report(rows,page);
+  for (const line of table.split("\n")) log("HIGH",line);
+  writeFileSync(highPage,before+"<!-- settled -->\n"+table+"<!-- settled -->"+after);
+}
+
+function plan(selectors: string[], mode: Mode, frozen?: readonly Arm[], index?:Map<string,Arm[]>, byCall?:ReadonlySet<number>) {
   const ids = frozen && new Set(frozen.map(a=>a.id));
+  if (isSize(mode) && !byCall) throw new Error("Missing size selection");
   const source = index ? matchSource(index) : ids ? matchSource(sourceIndex([])) : undefined;
   const unmatched:string[] = [];
   const args = new Map<string,string>(), kept = new Set<string>();
@@ -476,15 +642,20 @@ function plan(selectors: string[], mode: Mode, frozen?: readonly Arm[], index?:M
       if (source && !match) unmatched.push(arm);
       const replace = ids ? !match || ids.has(match.id)
         : which === "H" || which === group || (which === "H115" && old) || (which === "HREST" && !old);
-      if (!replace) return arm;
+      if (match && found.length!==callsByArm[match.id-1]!.length) throw new Error("Call count changed #"+match.id);
+      if (!replace && !byCall) return arm;
       let result = arm;
-      for (const part of found.reverse()) {
+      let edits = 0;
+      for (let i=found.length-1;i>=0;i--) {
+        if (byCall && (!match || !byCall.has(callsByArm[match.id-1]![i]!.number))) continue;
+        const part = found[i]!;
+        edits++;
         if (!args.has(part.arg)) args.set(part.arg,"data-h-"+args.size);
         result = result.slice(0,part.start)+marker(args.get(part.arg)!,part.weight)+result.slice(part.end);
       }
       const after = inspect(result);
-      if (after.found.length || String(after.weight) !== String(weight)) throw new Error("specificity changed: "+result);
-      changed += found.length;
+      if (after.found.length!==found.length-edits || String(after.weight) !== String(weight)) throw new Error("specificity changed: "+result);
+      changed += edits;
       return result;
     } catch (e) { errors.push(arm+" => "+String(e)); return arm; }
   }).join(", "));
@@ -500,6 +671,44 @@ function inventory(label: string, p: ReturnType<typeof plan>) {
   for (const error of p.errors) log("UNPARSABLE",label,error);
   expect(p.errors).toEqual([]);
 }
+
+it("checks the preliminary question groups and renders the measured section in memory",()=>{
+  const page = readFileSync(highPage,"utf8");
+  const [audit,,tail] = page.split("<!-- settled -->");
+  expect(tail).toBeDefined();
+  const ids = new Set<number>();
+  for (const row of audit!.matchAll(/^\| ([ABC]) \| ([\d, –]+) \| `([^`]+)` \|/gm)) {
+    for (const range of row[2]!.split(", ")) {
+      const [lo,hi=lo] = range.split("–").map(Number);
+      for (let n=lo!;n<=hi!;n++) {
+        const c = calls[n-1]!;
+        expect([ids.has(n),c.letter,key(c.arg)],"SIZE "+n).toEqual([false,row[1],key(row[3]!)]);
+        ids.add(n);
+      }
+    }
+  }
+  const sample = sized(calls.map(c=>{
+    const biggest = ids.has(c.number) ? 501 : 500;
+    return {anchors:1,biggest,sum:biggest};
+  }));
+  const table = report(sample,page);
+  expect(table).toContain("107 calls ask **40 different questions**");
+  for (const label of ["A · 49 calls · 5","B · 17 calls · 10","C · 41 calls · 28"])
+    expect(table).toContain(label+" questions");
+  expect(table).not.toContain("[data-has-");
+});
+
+it("counts text, nested anchors and empty matches without touching the tree",()=>{
+  const leaf = {nodeType:1}, inner = {nodeType:1,firstChild:leaf,nextSibling:{nodeType:3}};
+  const outer = {nodeType:1,firstChild:inner};
+  const querySelectorAll = vi.fn((q:string)=>q==="both" ? [outer,inner] : q==="leaf" ? [leaf] : []);
+  const read:typeof census = new Script("("+census.toString()+")").runInNewContext({
+    document:{firstChild:outer,querySelectorAll},
+  });
+  const both = {anchors:2,biggest:3,sum:4};
+  expect(read(["both","leaf","none","both"])).toEqual([both,{anchors:1,biggest:0,sum:0},{anchors:0,biggest:0,sum:0},both]);
+  expect(querySelectorAll).toHaveBeenCalledTimes(3);
+});
 
 it("preserves specificity on 20 hard selector arms", () => {
   const cases: [string,Weight][] = [
@@ -582,6 +791,7 @@ it("checks all emitted section styles and C2 without Chromium", async () => {
     const rules = styleRules(html);
     const index = sourceIndex(rules);
     const selectors = rules.map(r=>r.selector);
+    const queries = anchors(index);
     // dynamic/l1/studio-vars.ts emits pairStyle once for each group
     // (vars and vars_section). Only !section installs the preview rule.
     // Read the emitted CSS literals without executing the client script.
@@ -638,9 +848,24 @@ it("checks all emitted section styles and C2 without Chromium", async () => {
     expect(sourceKey("[a] [b]")).not.toBe(sourceKey("[b][a]"));
     expect(sourceKey("&:has(.x)")).not.toBe(sourceKey("& :has(.x)"));
 
-    function rewrite(mode:Mode,frozen?:Arm[]) {
+    expect(queries).toHaveLength(477);
+    expect(calls.every(c=>!!c.attribute)).toBe(true);
+    const paths = (id:number)=>callsByArm[id-1]!.map(c=>queries[c.number-1]);
+    expect(paths(36)).toEqual(["[data-insp-root]"]);
+    expect(paths(103)).toEqual(["body"]);
+    expect(paths(70)[1]).toMatch(/^body:has\(.+\)>#lg-dyn-var-picker .+ button$/);
+    expect(paths(234)[0]).toBe(":is([data-builder] #lg-quote-editor .lg-board-shell) .lg-board");
+    expect(paths(188)[0]).toContain("#lg-quote-editor:has(");
+    expect(paths(95)[0]).toMatch(/>\*$/);
+    expect(new Set(paths(381)).size).toBe(3);
+    expect(paths(288)[0]).toMatch(/:is\(fieldset\)$/);
+    expect(paths(411)[0]).toMatch(/>:is\(div\):not\(\[hidden\]\)$/);
+    expect(queries.some(q=>!q || /&|::/.test(q))).toBe(false);
+
+    function rewrite(mode:Mode,frozen?:Arm[],mask?:Set<number>) {
       const {sheet,marks} = memoryPage(cssom);
-      const variant = plan(sheet.selectors,mode,frozen,index);
+      const variant = plan(sheet.selectors,mode,frozen,index,mask);
+      checkMain(variant,mask?.size);
       inventory(mode+" CSSOM",variant);
       expect(variant.unmatched,mode).toEqual([]);
       expect(variant.occurrences).toBe(477);
@@ -651,12 +876,38 @@ it("checks all emitted section styles and C2 without Chromium", async () => {
       expect([...marks]).toEqual(variant.marks.map(([,attr])=>attr));
       const live = actual.join("\n").match(/:has\(/gi)?.length ?? 0;
       expect(variant.changed+live,mode).toBe(477);
+      if (mask) {
+        const out = actual.flatMap(s=>list.comma(s)).filter(s=>/:has\(|\[data-h-\d+\]/.test(s));
+        expect(out.map(s=>inspect(s).found.map(part=>key(part.arg))),mode).toEqual(
+          callsByArm.map(parts=>parts.filter(c=>!mask.has(c.number)).map(c=>key(cssomText(c.arg)))));
+      }
       if (frozen) {
         const out = actual.flatMap(s=>list.comma(s)).filter(s=>/:has\(|\[data-h-\d+\]/.test(s));
         expect(out.map(s=>s.includes("[data-h-")),mode).toEqual(catalog.map(a=>frozen.includes(a)));
         expect(variant.changed).toBe(frozen.reduce((n,a)=>n+inspect(a.selector).found.length,0));
       }
     }
+    // Synthetic boundaries only. Use the real CSSOM spelling, source index,
+    // marker writes, selector readback and specificity checks for every mode.
+    const fake = sized(queries.map((q,i)=>{
+      const biggest = q==="body" ? 60000 : q==="[data-insp-root]" ? 48000 :
+        [0,1,49,50,51,500,501,5000,5001][i%9]!;
+      return {anchors:biggest ? 1 : 0,biggest,sum:biggest};
+    }));
+    for (const mode of sizeModes) {
+      const mask = choose(mode,fake);
+      const live = fake.filter(c=>!mask.has(c.number));
+      if (mode==="ONE-ROW") {
+        expect(live).toHaveLength(50);
+        expect(live.every(c=>c.anchors && c.biggest<50 && callsByArm[c.arm.id-1]!.length===1)).toBe(true);
+      } else if (mode==="ONE-BODY" || mode==="ONE-PANEL") {
+        expect(live.map(c=>queries[c.number-1])).toEqual([mode==="ONE-BODY" ? "body" : "[data-insp-root]"]);
+      } else {
+        expect(live).toEqual(fake.filter(c=>mode==="REST500" ? c.biggest>500 : c.biggest<=Number(mode.slice(3))));
+      }
+      rewrite(mode,undefined,mask);
+    }
+    expect(()=>checkMain(plan(cssom.slice(1),"BASE",undefined,index))).toThrow("Incomplete main");
     for (const mode of new Set(defaults)) rewrite(mode);
     for (const mode of subsets) rewrite(mode,replacement(mode));
     for (const search of ["HALVE","HALVE-AB"] as const) {
@@ -706,7 +957,7 @@ function seedSmall(editor: Pick<Editor,"db"|"ids"|"part">) {
   return { ids,count:components.length };
 }
 function section(editor:Editor,mode:Mode) {
-  return { page:editor.page,mode,...seedSmall(editor),index:new Map<string,Arm[]>() };
+  return { page:editor.page,mode,...seedSmall(editor),index:sourceIndex([]) };
 }
 type Screen = ReturnType<typeof section>;
 const panel = (page: Page, entry: string) => page.locator(`[data-insp-entry="${entry}"]:visible`).first();
@@ -1310,19 +1561,28 @@ function verifyRewrite(selectors:string[],actual:string[],errors:string[]) {
   }
 }
 
-async function freeze({page,mode,index:source}: Screen, frozen?: readonly Arm[]) {
+type Run = {sizes?:Sized[]};
+async function freeze({page,mode,index:source}: Screen, run:Run, frozen?: readonly Arm[]) {
   let summary = "";
   if (!await ready(page)) throw new Error("Page did not settle before freeze");
-  for (const [index,frame] of page.frames().entries()) {
+  for (const [index,frame] of [page.mainFrame(),...page.frames().filter(f=>f!==page.mainFrame())].entries()) {
     const handle = await frame.evaluateHandle(sheets);
     try {
       const selectors = await handle.evaluate(x=>x.selectors);
       if (!selectors.length && index) continue;
       // H also freezes the preview frames. Hold these constant across add-backs.
-      const p = plan(selectors,index !== 0 && frozen ? "H" : mode,index ? undefined : frozen,index ? undefined : source);
-      if (!index) summary = totals(p);
+      const mask = !index && isSize(mode) ? choose(mode,run.sizes!) : undefined;
+      const p = plan(selectors,index && (frozen || isSize(mode)) ? "H" : mode,
+        index ? undefined : frozen,index ? undefined : source,mask);
       inventory(mode+" frame="+index,p);
-      if (!index && !p.arms) throw new Error("No main document :has selectors");
+      if (!index) {
+        checkMain(p,mask?.size);
+        summary = totals(p);
+        if (mode==="BASE" && !run.sizes && modes.some(isSize)) {
+          run.sizes = sized(await page.evaluate(census,anchors(source)));
+          printSizes(run.sizes);
+        }
+      }
       if (!p.changed) continue;
       const errors = await handle.evaluate((x,args)=>x.apply(args),{output:p.output,marks:p.marks});
       const actual = await handle.evaluate(x=>x.read());
@@ -1407,7 +1667,7 @@ type Visit = { mode:string; rows:Record<Press,Trial[]>; valid:boolean; rewrites:
 function medians(v: Pick<Visit,"rows"|"valid">) {
   return pair.flatMap(p => {
     const rows = v.rows[p];
-    if (!v.valid || rows.length !== 3 || !rows.every(t=>t.panelSame)) return [NaN,NaN];
+    if (!v.valid || rows.length !== 3 || !rows.every(t=>t.panelSame && t.pageSame)) return [NaN,NaN];
     return [median(rows.map(t=>t.result.gap1)),median(rows.map(t=>t.result.sum))];
   });
 }
@@ -1467,15 +1727,18 @@ function printRemaining(step:number, decision:string, frozen:Arm[]) {
       ...frozen.slice(i,i+16).map(a=>"#"+a.id+" "+a.source));
 }
 
-it("gates on all four medians and identical panel starts", () => {
-  const rows = [100,1000,110].map(gap1=>({panelSame:true,result:{gap1,sum:gap1*2}} as Trial));
+it("gates on all four medians and identical panel and page starts", () => {
+  const rows = [100,1000,110].map(gap1=>({panelSame:true,pageSame:true,result:{gap1,sum:gap1*2}} as Trial));
   const v = {mode:"H",valid:true,rows:{1:rows,2:rows.slice(),3:[]}};
   const h = medians(v);
   expect(h).toEqual([110,220,110,220]);
   expect(withinH([115,85,85,115],[100,100,100,100])).toBe(true);
   for (let i=0;i<4;i++) expect(withinH(h.map((x,j)=>i===j ? x*1.16 : x),h)).toBe(false);
+  v.rows[2][1] = {...rows[1]!,pageSame:false};
+  expect(withinH(medians(v),h)).toBe(false);
   v.rows[2][1] = {...rows[1]!,panelSame:false};
   expect(withinH(medians(v),h)).toBe(false);
+  v.rows[2][1] = rows[1]!;
   v.rows[2].pop();
   expect(withinH(medians(v),h)).toBe(false);
 });
@@ -1496,7 +1759,7 @@ it("keeps independent blockers in different halves and reports the last good set
 });
 
 it("partitions all arms and gives back exactly one letter", () => {
-  if (halve || selected?.some(isSubset)) {
+  if (halve || modes.some(isSize) || selected?.some(isSubset)) {
     expect(modes.slice(0,2)).toEqual(["BASE","H"]);
     expect(modes.slice(-2)).toEqual(["H","BASE"]);
   }
@@ -1539,6 +1802,7 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
   const deadline = Date.now()+whole-15_000;
   const failures = new Set<string>(), references = new Map<string,Shot>();
   const visits:Visit[] = [];
+  const run:Run = {};
   log("UNITS","5s from trusted input","medians of 3","% of mean of first and last BASE medians");
   async function visit(mode:Mode, frozen?:Arm[], label:string=mode, until=deadline) {
     const remaining = () => Math.max(0,until-Date.now());
@@ -1551,6 +1815,14 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
       log("EXCLUDED",label,message);
     };
     log("VISIT",index+1,label);
+    if (isSize(mode)) {
+      if (!run.sizes || !visits[0]!.valid || !visits[1]!.valid) {
+        reject("Invalid opening controls");
+        return v;
+      }
+      const mask = choose(mode,run.sizes);
+      if (mode.startsWith("ONE-")) log("GIVE BACK",mode,...run.sizes.filter(r=>!mask.has(r.number)).map(r=>r.number));
+    }
     // Fresh SMALL and one freeze per try. Reset inherits the colour press's
     // original marks. Never refresh marks on mutation, even on a redraw.
     const groups = halve ? [pair] : [pair,[3] as const];
@@ -1578,7 +1850,7 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
             };
             const action = await prepare(s,press,i);
             if (press === group[0]) {
-              v.rewrites.add(await freeze(s,frozen));
+              v.rewrites.add(await freeze(s,run,frozen));
               start = await check("START");
               if (!start.panelSame || !start.pageSame) reject("start "+where.join("/"));
             }
@@ -1636,7 +1908,7 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
     log(mode+" END","steps="+step,"elapsed ms="+(Date.now()-started),"remaining="+kept.length,...accepted);
     if (!visits.slice(2).some(v=>v.valid)) failures.add("No valid "+mode+" measurements");
   }
-  if (halve || selected?.some(isSubset)) {
+  if (halve || modes.some(isSize) || selected?.some(isSubset)) {
     const first = medians(visits[1]!), last = medians(visits.at(-2)!);
     log("H CHECK","press 1 gap/sum, press 2 gap/sum",...first.map(round),"closing",...last.map(round),
       withinH(last,first) ? "within 15%" : "DRIFT or invalid");
@@ -1659,4 +1931,5 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
     }
   }
   expect([...failures],"Incomplete press or different initial appearance").toEqual([]);
+  if (run.sizes) publishSizes(run.sizes);
 },whole);

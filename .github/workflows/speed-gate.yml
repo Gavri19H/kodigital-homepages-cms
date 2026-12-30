@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: ["H-only-A,H-A", "H-only-B,H-B", "H-only-AB", "H-only-C,H-C", "HALVE-AB", "HALVE", "H-only-W1W2,H-only-W1toW4"]
+        set: ["ONE-BODY,ONE-PANEL", "ONE-ROW", "BIG5000", "BIG500", "BIG50,REST500"]
     defaults:
       run:
         working-directory: api
