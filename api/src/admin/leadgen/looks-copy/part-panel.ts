@@ -84,7 +84,18 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     if (!panel || panel.partPrepared) return;
     panel.partPrepared = true;
     const entry = panel.dataset.inspEntry;
-    panel.querySelectorAll("[data-insp-look-held]").forEach((el: any) => { el.hidden = false; });
+    // T320 replaces this list. Picture's Exact height stays visible because Height → Custom focuses its input.
+    const cards = ["exact-card-width", "exact-card-height", "minimum-answer-height"];
+    const masked: Record<string, string[]> = {
+      "part-choice": [...cards, "answer-text-size"], "part-picture-answers": cards, "part-multi-select": cards,
+      "part-yes-no": ["exact-card-width"], "part-dropdown": ["box-fill", "box-text-size", "box-text-weight", "corners"],
+      "part-email": ["exact-box-height", "label-size", "label-weight"], "part-free-text": ["box-fill", "box-corner-radius"], "part-highlight": ["exact-number-size"],
+    };
+    for (const id of masked[entry] || []) {
+      const field = panel.querySelector('[data-insp-control="' + entry + '/style/' + id + '"]');
+      if (field) field.partHeld = field.parentElement.hasAttribute("data-insp-look-held");
+    }
+    panel.querySelectorAll("[data-insp-look-held]").forEach((el: any) => { el.hidden = !!el.firstElementChild?.partHeld; });
     panel.querySelector("[data-insp-look-held-note]")?.remove();
     // The Show when switch already edits dyn.hidden.
     const hide = panel.querySelector('[data-insp-control$="/hide-on-this-screen-the-text-is-kept"]');
@@ -206,6 +217,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     }
   }
   function hold(field: any, permanent = false) {
+    if (field.partHeld !== undefined) return; // The engine owns this row's visibility for the life of the panel.
     let box = field.parentElement;
     if (!box.hasAttribute("data-insp-look-held")) {
       box = doc.createElement("div");
@@ -336,7 +348,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     }
     const single = new Set<any>(); // older fields that stand behind the one control of a Text
     function attachShortcut(field: any, exact: any) {
-      if (single.has(field)) return;
+      if (single.has(field) || field.partHeld) return;
       const marker = doc.createComment("original field");
       const owner = field.parentElement.hasAttribute("data-insp-look-held") ? field.parentElement : field;
       owner.before(marker);
