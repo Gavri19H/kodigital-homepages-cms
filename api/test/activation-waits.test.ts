@@ -184,6 +184,64 @@ describe.skipIf(!hasSqlite)("the check before publishing", () => {
     expect(failed).toBeGreaterThan(0);
     expect(answer).toMatchObject({ status: 200, blocks: [], problems: [{ path: UNAVAILABLE, severity: "error" }] });
   });
+
+  // Neither has the draft's "couldn't run" to fall back on: the answer itself must fail, or it would pass for a fine one.
+  const asks: Record<string, (quote: string, environment: Env) => Promise<Response>> = {
+    "the check of a live funnel": async (quote, environment) => admin.request(`/api/admin/leadgen/quotes/${quote}/activation`, {}, environment),
+    "Save of a version": async (_, environment) => admin.request(
+      `/api/admin/leadgen/variants/${one<{ public_id: string }>("SELECT public_id FROM leadgen_funnel_variants").public_id}`,
+      { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ variant_label: "New label" }) }, environment),
+  };
+  it.each(Object.keys(asks).flatMap(name => [
+    [name, "the offers", /active_payload_schema_id FROM leadgen_offers WHERE/],
+    [name, "their schemas", /public_id, schema_json FROM leadgen_offer_payload_schemas WHERE/], // the auction's own read of them is best effort in Save
+    [name, "the sections", /content_json(, design_overrides_json)? FROM leadgen_sections WHERE/],
+  ] as const))("%s fails when %s can't be read, whichever of those reads it is", async (name, _, wanted) => {
+    const quote = await build({ versions: 1, sections: 6, offers: 2 });
+    if (name.includes("live")) insert("leadgen_site_quotes", { site_id: "s1", quote_id: one<{ id: number }>("SELECT id FROM leadgen_quotes").id, enabled: 1 });
+    /** Asks once, with the `broken`th of the wanted reads failing (0: none). */
+    const run = async (broken: number) => {
+      let reads = 0;
+      const res = await asks[name]!(quote, through(e, (query, ask) =>
+        wanted.test(query) && ++reads === broken ? Promise.reject(new Error("D1 is away")) : ask()));
+      return { reads, status: res.status, text: await res.text() };
+    };
+    const fine = await run(0);
+    expect(fine.status, fine.text.slice(0, 300)).toBe(200);
+    expect(fine.text.split('"orphaned_provider_fields"').length - 1, "5 sections send 2 offers a field that is gone").toBe(10);
+    expect(fine.reads).toBeGreaterThan(0);
+    const answers: number[] = [];
+    for (let broken = 1; broken <= fine.reads; broken++) answers.push((await run(broken)).status);
+    expect(answers).toEqual(answers.map(() => 500));
+  });
+
+  it("an offer that is selected but not mapped at all is still checked", async () => {
+    const quote = await build({ versions: 1, sections: 1, offers: 2 });
+    // "Offer 1" has no schema in use, and the section that selected it maps nothing to it.
+    sql("UPDATE leadgen_offers SET active_payload_schema_id = NULL WHERE public_id = 'lgo_1'");
+    sql("DELETE FROM leadgen_section_answer_maps WHERE offer_id = (SELECT id FROM leadgen_offers WHERE public_id = 'lgo_1')");
+    const { blocks } = await check(quote);
+    expect(blocks.filter((b: { section_name: string }) => b.section_name).map((b: Record<string, unknown>) => [b.section_name, b.offer_name, b.code, b.fields])).toEqual([
+      ["Sample 0 0", "Offer 0", "orphaned_provider_fields", ["gone"]],
+      ["Sample 0 0", "Offer 1", "payload_schema_version_missing", []],
+    ]);
+  });
+
+  it("Checkouts without a question id are numbered within their own section", async () => {
+    const quote = await build({ versions: 1, sections: 2, checkouts: 1 });
+    // The offer "Sold 0" has no payment keys. The first section sells it twice, the second once.
+    const pay = { type: "Checkout", props: { source: { offer: "lgpo_0" } } };
+    const put = (section: string, components: unknown[]) =>
+      sql("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?", JSON.stringify({ components }), section);
+    put("lgs_0_0", [pay, pay]);
+    put("lgs_0_1", [pay]);
+    const { problems } = await check(quote);
+    expect(problems.filter((p: { path: string }) => p.path.includes("payment_keys")).map((p: Record<string, string>) => [p.path, p.severity, p.message])).toEqual([
+      ["activation.check.payment_keys.lgs_0_0.#1", "error", expect.stringContaining("Checkout offer has no payment keys (Sold 0)")],
+      ["activation.check.payment_keys.lgs_0_0.#2", "error", expect.stringContaining("Checkout offer has no payment keys (Sold 0)")],
+      ["activation.check.payment_keys.lgs_0_1.#1", "error", expect.stringContaining("Checkout offer has no payment keys (Sold 0)")],
+    ]);
+  });
 });
 
 describe.skipIf(!hasSqlite)("one read for all who ask the same within a request", () => {
