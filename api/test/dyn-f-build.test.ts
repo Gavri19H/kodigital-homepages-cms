@@ -28,12 +28,40 @@ function expectPack(name: string, pack: (typeof LG_DYN_PACKS)[string]): void {
 }
 
 describe("dynfunnel runtime build", () => {
-  it("rebuilds the 57,339-byte plain engine byte-for-byte and keeps the hooks in the dynamic engine", async () => {
+  it("rebuilds the plain engine byte-for-byte and keeps the hooks in the dynamic engine", async () => {
     expect((await buildRuntimeBundle()).moduleSource).toBe(readCommittedBundleSource());
-    expect(LEADGEN_RUNTIME_JS_BYTES).toBe(57339);
+    expect(LEADGEN_RUNTIME_JS_BYTES).toBe(57261); // T455: 57068 -> 57261, the repairs' last form (57145 and 57136 in between)
     expect(LEADGEN_RUNTIME_JS).not.toContain("__LG_DYN__");
     expect(LG_DYN_ENGINE_JS).toContain("window.__LG_DYN__");
     expect(LG_DYN_ENGINE_JS).toContain('"beforeNext"');
+  });
+
+  it("stops the plain build at a planted second closing mark or an opening mark inside a block", async () => {
+    await expect(buildRuntimeBundle()).resolves.toHaveProperty("moduleSource", readCommittedBundleSource());
+    const root = mkdtempSync(join(tmpdir(), "leadgen-marks-"));
+    try {
+      const dir = join(root, "src/public/leadgen/runtime");
+      mkdirSync(dir, { recursive: true });
+      const entry = join(dir, "marks.ts");
+      const build = (...lines: string[]) => {
+        writeFileSync(entry, lines.join("\n") + "\n");
+        return buildRuntimeBundle(entry);
+      };
+      const open = "/*LG_DYN*/";
+      const close = "/*END_LG_DYN*/";
+      const { js } = await build('send("first");', `${open} send("dynamic");`, close, 'send("quote_complete");');
+      expect(js).toContain("quote_complete");
+      expect(js).not.toContain("dynamic");
+      // The second closing mark would take quote_complete out with the block.
+      await expect(build(`${open} send("dynamic");`, `${close} send("quote_complete");`, close))
+        .rejects.toThrow(/marks\.ts:2:0: ERROR: .*LG_DYN mark left in the plain engine/);
+      await expect(build(`${open} send("dynamic"); ${close}`, 'send("quote_complete");', close))
+        .rejects.toThrow(/marks\.ts:3:0: ERROR: .*LG_DYN mark left in the plain engine/);
+      await expect(build(`${open} send("dynamic");`, 'send("quote_complete");', `${open} send("again"); ${close}`))
+        .rejects.toThrow(/marks\.ts:3:0: ERROR: .*LG_DYN mark left in the plain engine/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it.each([

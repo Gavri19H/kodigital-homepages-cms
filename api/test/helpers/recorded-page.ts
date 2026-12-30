@@ -20,7 +20,7 @@ r6-p14.5e128f50 reviews.5b0519ce story.94208c92 table.c44fa73a timer.41c23ad7 tr
 export const withNumber23 = (html: string): string => html.replaceAll("/lg/runtime/25.js", "/lg/runtime/23.js");
 /** The page with the script names of 3d404339, by the script's own name. */
 export const withRecordedNames = (html: string): string =>
-  withoutNameInk(withNumber23(html)).replace(/(\/lg\/runtime\/dyn\/)([\w-]+)\.[0-9a-f]{8}\.js/g, (all, path: string, name: string) => NAMES.has(name) ? path + NAMES.get(name) : all);
+  withoutFirstMoment(withoutNameInk(withNumber23(html))).replace(/(\/lg\/runtime\/dyn\/)([\w-]+)\.[0-9a-f]{8}\.js/g, (all, path: string, name: string) => NAMES.has(name) ? path + NAMES.get(name) : all);
 export const recordedPage = (html: string): string => withLogoChip(withRecordedNames(html));
 // T36: on a dark page the site's name gets a colour that can be read (designs/theme-dyn.ts logoInkCss). Pages recorded before hold no such rule;
 // dyn-t36-paywall.test.ts proves the rule itself.
@@ -35,3 +35,14 @@ export const withoutPlanSpace = (html: string): string => {
   if (pieces.length !== 2) throw new Error(`T36's space between plans and summary stands ${pieces.length - 1} times, not once`);
   return pieces.join("");
 };
+// T455.2-10 and T455.2-11: a line behind Back hides it before the first paint where the page script will, and Continue pressed before that script
+// runs keeps its sign and counts once. Pages recorded before hold no such line and the older inline script. Exactly these pieces, nothing else.
+const EARLY_CONTINUE = 'var k=0,q=window.__LG_PREHYDRATE_QUEUE__=[];l(function(x,e){if(on()){if(x.lgWait)e.stopImmediatePropagation();return}var a=x.dataset,i=q.length,t=e.timeStamp,m;if(a.lgContinue!=null){while(i--)if(q[i].el==x)q.splice(i,1);if(a.loading=="false"){a.loading="true";x.lgWait=1;m=setInterval(function(){if(performance.now()-t>3e4||(on()?x.closest("[hidden]")||d.querySelector(".lg-error:not(p):not([data-lg-error-for])")||window.__LG_ENGINE__.getState().funnel_attempt_id:d.readyState=="complete"&&++k>30)){clearInterval(m);x.lgWait=0;a.loading="false"}},100)}}q.push({el:x,t:t})});function on(){var r=d.getElementById("lg-funnel-root");return r&&r.getAttribute("data-lg-ready")=="1"}';
+const EARLY_CONTINUE_THEN = 'var q=window.__LG_PREHYDRATE_QUEUE__=[];l(function(x){var r=d.getElementById("lg-funnel-root");if(!r||r.getAttribute("data-lg-ready")!="1")q.push({el:x,t:Date.now()})});';
+const BACK_FIRST_PAINT = String.raw`<script>(function(s){var v=false;try{var r=document.referrer;v=s.parentNode.dataset.historyFallback=="true"&&r!==""&&new URL(r).origin===location.origin}catch(_){}try{v=v||Object.values(sessionStorage).some(function(x){return x.includes('"funnel_variant_id":"'+s.closest("#lg-funnel-root").dataset.funnelVariantId+'"')&&/"back_stack":\[\d/.test(x)})}catch(_){}s.previousElementSibling.hidden=!v;s.remove()})(document.currentScript)</script>`;
+// A funnel that remembers its visitors names its order of screens on the tag and also looks at the visit saved in this browser.
+const BACK_REMEMBERED = String.raw`try{var d=s.closest("#lg-funnel-root").dataset,o='"section_order_hash":"'+s.dataset.order+'"',e=localStorage.getItem("lgd:p:"+d.quoteId);v=v||!Object.values(sessionStorage).some(function(x){return x.includes(o)})&&e.includes(o)&&(e=JSON.parse(e)).exp>Date.now()&&e.v.tuple.content_version==d.contentVersion&&e.v.back_stack.length>0}catch(_){}`;
+const REMEMBERED_TAG = /<script data-order="[0-9a-f]{64}">(?=\(function\(s\)\{var v=false;)/;
+export const withoutFirstMoment = (html: string): string => (REMEMBERED_TAG.test(html) ? html.replace(REMEMBERED_TAG, "<script>").replace(BACK_REMEMBERED, "") : html)
+  .replace(BACK_FIRST_PAINT, "")
+  .replace("if(a.lgContinue==null||!on())return;", () => "if(a.lgContinue==null)return;").replace(EARLY_CONTINUE, () => EARLY_CONTINUE_THEN);

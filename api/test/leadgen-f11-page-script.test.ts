@@ -519,9 +519,9 @@ describe("F11 page script — ships in the shell, outside the visitor bundle", (
   });
 
   // The page script never rides the visitor bundle: the bundle's exact size is
-  // pinned at 57,339 bytes for v25.
-  it("the v25 visitor bundle is exactly 57,339 bytes and carries no redirect code", () => {
-    expect(LEADGEN_RUNTIME_JS.length).toBe(57339);
+  // pinned here for v25.
+  it("the v25 visitor bundle keeps its exact size and carries no redirect code", () => {
+    expect(LEADGEN_RUNTIME_JS.length).toBe(57261); // T455: 57068 -> 57261, the repairs' last form (57145 and 57136 in between)
     expect(LEADGEN_RUNTIME_JS).not.toContain("lg_rc");
     expect(LEADGEN_RUNTIME_JS).not.toContain("data-lg-redirect");
   });
