@@ -261,7 +261,12 @@ function draw(page:Page|Frame,r:Row,q:string,canvas:boolean):Promise<string> {
       if (m==="celebrate") {
         const stars=canvas?'[data-lg-scratch-preview-bit="stars"]':"[data-lg-scratch-stars] span";
         const bits=canvas?'[data-lg-scratch-preview-bit="confetti"]':"[data-lg-confetti] i";
-        const star=shown(d.querySelector(stars)), bit=shown(d.querySelector(bits));
+        // The page adds the stars in answer to the opened cover, so a frame or more later.
+        let star=false, bit=false;
+        for (const end=w.performance.now()+700; !star && !bit && w.performance.now()<end;) {
+          star=!!shown(d.querySelector(stars)); bit=!!shown(d.querySelector(bits));
+          if (!star && !bit) await new Promise(done=>w.requestAnimationFrame(done));
+        }
         return star&&bit?"both":star?"Stars":bit?"Confetti":"None";
       }
       const animations=host.getAnimations({subtree:true}).filter((a:any)=>a.effect.getComputedTiming().duration>0);
@@ -425,7 +430,7 @@ async function checkRow(s:Settings,r:Row,red:string[]) {
     async()=>({saw:await s.canvasReading()}),async()=>({saw:await s.visitorReading()}),
     // These measures open the fold or take the cover away on the canvas.
     interactive.has(r.measure)?{fresh:()=>s.reload()}:{}));
-  s.dirty=found.length>0;
+  // The check puts the clean copy back past this window: the next row starts from a fresh editor.
   red.push(...found);
 }
 
@@ -462,11 +467,18 @@ async function failures(s:Settings,r:Row,red:string[]) {
       offline=false; events.length=0;
       const n=replies.asked.length;
       replies.way="lost";
-      const lost=await pressAndHear(p,s.saveButton,s.mine,line(p,"Saved."));
+      const lost=await pressAndHear(p,s.saveButton,s.mine,warning);
       await quiet(p as Ed);
-      if (lost ||
-          replies.asked.length!==n+1 || replies.asked.at(-1)?.status!==200 ||
-          await warning.isVisible() || await s.picked()!==name) issues.push("retry/read back "+events.join("/"));
+      const seen="; saw "+lost+" "+events.join("/")+" warning "+await warning.isVisible()+" panel "+await s.picked();
+      if (lost || replies.asked.length!==n+1 || replies.asked.at(-1)?.status!==200 ||
+          !await warning.isVisible() || await s.picked()!==name) issues.push("lost reply: the warning, one write"+seen);
+      // Saved again: read back first, and nothing is written a second time.
+      replies.way="right"; events.length=0;
+      await s.saveButton.click();
+      await line(p,"Saved.").first().waitFor();
+      await quiet(p as Ed);
+      if (events[0]!=="GET" || events.includes("PATCH") || replies.asked.length!==n+1 ||
+          await warning.isVisible() || await s.picked()!==name) issues.push("read back, no second write; saw "+events.join("/"));
       checkStorage(await s.f.read(),clean,r,name,issues);
     } finally { await p.unroute(match); }
     await s.reload();

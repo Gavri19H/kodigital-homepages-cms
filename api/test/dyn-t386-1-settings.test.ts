@@ -17,7 +17,7 @@ function row(piece: number, name: string, control: string, path: string, measure
 const rows = [
   row(1, "1-1 P05:CAT-09", "part-car/style/look", "props.dyn.choice_look.car_look", "car_look", { "Logo tiles": "logo_tiles", Buttons: "buttons", Dropdown: "dropdown", "List with circles": "list_circles" }),
   row(1, "1-2 P02:B072", "part-car/style/more-style/answer-text-colour", "props.choice_text.text_color_role", "textColor", colours),
-  row(1, "1-3 P03:B069", "part-car/style/on-phones", "props.dyn.choice_look.phone_cols", "phones", { "Same as above": null, "1 per row": 1, "2 per row": 2 }),
+  row(1, "1-3 P03:B069", "part-car/style/on-phones", "props.dyn.choice_look.phone_cols", "phones", { "Theme default": null, "1": 1, "2": 2 }),
   row(2, "1-4 P04:B081", "part-car/animation/answers-come-in", "props.dyn.limit.reveal", "reveal", reveal),
   row(2, "1-5 P04:B070", "part-car/style/picked-answer-looks", "props.selected_marker", "marker", { Filled: "wash", Outline: "outline", "Tick mark": "mark", "Funnel default": null }),
   row(2, "1-6 P04:B082", "part-car/animation/when-an-answer-is-picked", "props.dyn.answer_motion.picked", "picked", { None: "none", Pop: "pop", "Tick draws in": "tick_draws", Glow: "glow" }),

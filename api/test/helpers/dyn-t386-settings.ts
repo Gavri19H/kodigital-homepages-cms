@@ -18,7 +18,7 @@ export interface Setting {
 
 const numeric = (r: Setting) => ["cap", "sides", "bottom", "pulse", "labelSize", "height", "radius", "opacity"].includes(r.measure);
 const colour = (r: Setting) => ["textColor", "fill", "icon", "disabled"].includes(r.measure);
-const brief = (e: unknown) => String(e).replace(/\s+/g, " ").slice(0, 200);
+const brief = (e: unknown) => String(e).replace(/\s+/g, " ").slice(0, 1500);
 const partOf = (body: Obj) => body.content_json.components[1] as Obj;
 const get = (o: Obj, path: string): any => path.split(".").reduce((a, k) => a?.[k], o) ?? null;
 export const CARS = { snapshot: "2026-10-05", makes: [{ make_id: 441, name: "Chevrolet", slug: "chevrolet" }, { make_id: 448, name: "Toyota", slug: "toyota" }, { make_id: 474, name: "Honda", slug: "honda" }] };
@@ -65,6 +65,8 @@ function seed(original: Obj, r: Setting, older: Value = null) {
       d.stick = { to: "bottom" };
       d.button_look = { width: "full", max_width_px: 1500, inset_px: 10, bottom_px: 12 };
       delete d.button_look[r.path.split(".").pop()!];
+      // Long enough that the button's own place lies below the screen: only then it is pinned.
+      body.content_json.components[0] = { type: "TextBlock", question_id: "q_t386_long", props: { text: "A long page above the button. ".repeat(120) } };
     }
     if (key === "pulse") d.motion = { loop: "pulse" };
     if (key === "disabled" || key === "turns") {
@@ -173,7 +175,11 @@ export class Session {
     if (await button.getAttribute("aria-selected") !== "true") await button.click();
     await expandStyle(p);
     await settle(p);
-    if (!await this.field.isVisible()) throw Error("NOT OFFERED " + row.control);
+    if (!await this.field.isVisible()) {
+      const offered = await box.locator("[data-insp-control]").filter({ visible: true }).evaluateAll((all: any[]) =>
+        [...new Set(all.map(e => e.dataset.inspControl.split("/").slice(1).join("/")))]);
+      throw Error("NOT OFFERED " + row.control + "; offered: " + offered.join(", "));
+    }
   }
   private async panel() { return (await shown(this.field))[0] ?? ""; }
   private async pick(name: string) {
@@ -260,6 +266,8 @@ export class Session {
       body: () => this.read(), saveButton: () => this.p.locator("#lg-section-save"), save: () => this.save(),
       reload: async () => { await reload(this.p); await this.open(); },
       put: body => this.w.s.send("PATCH", this.section, body),
+      // These probes answer, press or open on the canvas: the next press starts from a fresh one.
+      ...(["wrong", "valid", "picked", "live", "turns", "marker"].includes(this.row.measure) && { fresh: async () => { await reload(this.p); await this.open(); } }),
       canvas: (_, value) => this.drawn("canvas", value), visitor: (_, value) => this.drawn("live", value),
     };
   }
