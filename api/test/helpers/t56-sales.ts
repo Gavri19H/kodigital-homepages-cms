@@ -346,7 +346,7 @@ function store(browser: Browser) {
     p.once("dialog", d => d.accept());
     const [patch] = await Promise.all([
       p.waitForResponse(r => r.request().method() === "PATCH" && r.url().includes("/funnels/")),
-      p.locator("[data-funnel-settings-save]:visible").click(),
+      p.locator("#lg-variant-save:visible").click(), // T447: one Save, in the header; the panels' own are hidden
     ]);
     if (!patch.ok()) throw Error(await patch.text());
     await p.waitForLoadState("networkidle");
@@ -397,7 +397,7 @@ function store(browser: Browser) {
       await dialog.locator("[data-l11-apply-cell]").click();
       await dialog.waitFor({ state: "hidden" });
     }
-    const save = p.locator("[data-l11-save]:visible");
+    const save = p.locator("#lg-variant-save:visible");
     const questions: { text: string; sent: number }[] = [];
     let agree = false;
     p.on("dialog", async d => {

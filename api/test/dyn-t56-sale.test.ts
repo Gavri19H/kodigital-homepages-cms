@@ -91,6 +91,8 @@ async function draftWithPixel(shop: Store): Promise<Draft> {
   return draft;
 }
 type Press = Awaited<ReturnType<Draft["press"]>>;
+// S0-1136: the whole CMS dialog, title, text and both buttons; a browser window has no title and no buttons in its text.
+const asked = /^Save Facebook tracking\?\s+Facebook pixel off after saving\. Cancel leaves changes unsaved\.\s+Cancel\s*Save$/;
 const visible = { name: ["Facebook"], purchase: ["Purchase"], enabled: true };
 
 describe.sequential("T56.2 moving the funnel pixel", () => {
@@ -115,8 +117,7 @@ describe.sequential("T56.2 moving the funnel pixel", () => {
     it("2 asks about moving Facebook tracking before sending the connection", () => {
       expect(move.keyWrites).toBe(1);
       expect(cancel.questions).toEqual([{ text: expect.any(String), sent: 0 }]);
-      const question = cancel.questions[0]!.text;
-      expect(question).toBe("Cancel leaves your changes unsaved. OK saves with the funnel’s Facebook pixel switched off.");
+      expect(cancel.questions[0]!.text).toMatch(asked);
     });
 
     it("3 Cancel sends no connection save and keeps the draft", async () => {
@@ -151,7 +152,7 @@ describe.sequential("T56.2 moving the funnel pixel", () => {
       expect.soft(save.saves).toHaveLength(1);
       expect.soft(save.saves[0]).toBeGreaterThanOrEqual(200);
       expect.soft(save.saves[0]).toBeLessThan(300);
-      expect(save.questions).toEqual([{ text: expect.stringMatching(/facebook/i), sent: 0 }]);
+      expect(save.questions).toEqual([{ text: expect.stringMatching(asked), sent: 0 }]);
     });
 
     it("6 reload keeps Facebook, its Purchase mapping and the funnel pixel", async () => {
