@@ -69,12 +69,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
   let generation = 0, editing: any;
-  let typing = false, own = false, running = false, tried = false, showing = "", loading = false, reload = () => {};
+  let typing = false, own = false, running = false, tried = false, showing = "", loading = false, reload: (kindOnly?: boolean) => void = () => {};
   let lastLoad: { qid: string; role: string } | undefined;
   /** What was typed here and is not in the section yet, per part and element. The list lives in the page's own history
    *  (studio.hold: a step the moment it is typed; studio.settle: the server's answer completes that step). So Undo, Redo
    *  and a part that is deleted and brought back need no rule of their own. */
-  type Waiting = { qid: string; type: string; name: string; role: string; funnelId?: string; edits: Record<string, unknown> };
+  type Waiting = { qid: string; type: string; name: string; role: string; funnelId?: string; props?: object; edits: Record<string, unknown> };
   const all = (): Waiting[] => studio.waiting();
   /** Why a value was not taken, by the value itself. One without a reason has not been answered yet. */
   const reasons: Record<string, string> = {}, models: Record<string, LookPanelRole> = {};
@@ -157,11 +157,16 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     })(content.components || []);
     return found;
   }
-  async function plan(qid: string, type: string, funnelId: string | undefined, role: string, edits?: Record<string, unknown>) {
-    const draft = drafted();
+  async function plan(qid: string, type: string, funnelId: string | undefined, role: string, pending?: { props?: object; edits?: Waiting["edits"] }) {
+    const draft = drafted(), { node, index } = partOf(qid, draft);
+    // If the new entry lost this row, plan on its old form and keep only the look.
+    const removed = pending?.props && !roles[entryOf(types, node) || ""]?.some(choice => choice.role === role);
+    const current = removed && { ...node };
+    if (removed) node.props = pending.props;
     const data = await call(api + "/looks/plan", "POST", {
-      scope: "part", targetId: studio.state().public_id, part: { partType: type, partIndex: partOf(qid, draft).index, questionId: qid }, funnelId, role, changes: edits, draft,
+      scope: "part", targetId: studio.state().public_id, part: { partType: type, partIndex: index, questionId: qid }, funnelId, role, changes: pending?.edits, draft,
     });
+    if (removed && data.node) data.node = { ...current, look: data.node.look };
     if (data.engine === "classic") throw new Error(older);
     if (data.engine === null) throw new Error(noFunnel);
     return data;
@@ -178,7 +183,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const issues = new Map<string, string>();
       let reply: any, message = "", refusedKey = "", left: Record<string, unknown> | undefined;
       try {
-        reply = await plan(h.qid, node().type, h.funnelId, h.role, h.edits);
+        reply = await plan(h.qid, node().type, h.funnelId, h.role, h);
         if (merged && reply.refused?.length) {
           const fields = models[h.role]?.tabs.flatMap(t => t.keys);
           for (const bad of reply.refused) {
@@ -243,7 +248,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     running = true;
     working = Promise.resolve().then(settle).catch(() => {}).then(() => {
       running = false;
-      if (live().some(h => reasons[id(h)] === undefined)) start(); else unsettled();
+      if (live().some(h => reasons[id(h)] === undefined)) start();
+      else {
+        unsettled();
+        reload(true); // Our own history changes skip the change listener. Recheck the offered elements now.
+      }
     });
   }
   let refreshReset = (_qid: string, _role: string) => {};
@@ -622,8 +631,45 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     root.hidden = !on;
     if (studioRoot) studio.setFixedMark(studioRoot, "data-here-open", on);
   }
+  function elements(selected: any, previous?: typeof partRoles[string]) {
+    const entry = entryOf(types, selected) || "", choices = roles[entry];
+    if (!choices?.length) return;
+    // Opens on the part's own look, not on a role that is drawn beside it.
+    const beside = ["field_label", "error_text", "pinned_bar", "answer_list", "chart_label", "slot"];
+    const partType = selected.type, props = selected.props || {}, hidden: string[] = [];
+    if (props.choice_source === "vehicle" && (props.vehicle_asks === "model" || /Dropdown/.test(partType)))
+      hidden.push("answer_card", "answer_text", "answer_tick", "answer_list");
+    if (partType === "NumberRangeQuestion" && !["from_to", "radial"].includes(props.slider_type)) hidden.push("input");
+    if (entry === "part-ring-loader" && props.fill?.show === "none") hidden.push("big_number");
+    const text = drawn[entry];
+    const slotOnly = entry === "part-divider" && props.variant !== "line" ||
+      entry === "part-trust" && props.dyn?.trust_look?.show === "logos" ||
+      entry === "part-checkout" && props.show?.plans === false;
+    const role = slotOnly ? "slot" : text ? text.kinds[props.role || "heading"] || text.role
+      : (choices.find(choice => !beside.includes(choice.role) && !hidden.includes(choice.role)) || choices[0]!).role;
+    // Save still needs these rows. Offer only the missing elements, and use their original
+    // props for both the panel read and the correction, without changing the draft's kind.
+    const refused = all().filter(h => h.qid === selected.question_id && !isTiming(h) && reasons[id(h)]);
+    const retained = new Map<string, { props: object }>();
+    let offered = choices;
+    for (const h of refused) {
+      if (!h.props || offered.some(choice => choice.role === h.role)) continue;
+      const old = entryOf(types, h) || "";
+      const choice = roles[old]?.find(choice => choice.role === h.role);
+      if (!choice) continue;
+      retained.set(h.role, { props: h.props });
+      offered = [...offered, choice];
+    }
+    // Keep the list stable on repeated inspector notifications.
+    if (retained.size && previous?.length === offered.length && offered.every((choice, i) => choice === previous[i])) offered = previous;
+    const keeps = (pick: string) => retained.has(pick) || choices.some(choice => choice.role === pick) &&
+      (pick === "slot" || !slotOnly && (!text || pick === role || pick === "highlight") && !hidden.includes(pick));
+    return { choices: offered, role, text, retained, waiting: refused.at(-1), keeps };
+  }
+  let picked: { qid: string; role: string } | undefined;
   function select() {
     if (own) return; // the change came from here: the panel already shows it
+    leave();
     panel.release();
     home = panel.active();
     const turn = ++generation;
@@ -648,26 +694,22 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const style = home?.querySelector('[data-insp-tab="Style"]');
     if (style) style.prepend(root);
     const qid = selected.question_id;
-    if (!partOf(qid).node) return;
+    const initial = elements(partOf(qid).node);
+    if (!initial) return;
     setHereOpen(true);
     const label = add(root, "label", "Different here ");
     const picker = add(label, "select");
     picker.setAttribute("data-here-role", "");
-    for (const choice of choices) add(picker, "option", choice.label).value = choice.role;
-    // Opens on the part's own look, not on a role that is drawn beside it.
-    const beside = ["field_label", "error_text", "pinned_bar", "answer_list", "chart_label", "slot"];
-    // Nor on one this form does not draw. A car question as a dropdown, and every car model question, is a field without
-    // answer cards; of the sliders only from_to draws fields (the dial keeps its opening until its own roles exist).
-    const props = selected.props || {};
-    if (props.choice_source === "vehicle" && (props.vehicle_asks === "model" || /Dropdown/.test(partType)))
-      beside.push("answer_card", "answer_text", "answer_tick");
-    if (partType === "NumberRangeQuestion" && !["from_to", "radial"].includes(props.slider_type)) beside.push("input");
-    const text = drawn[entry];
-    picker.value = text ? text.kinds[props.role || "heading"] || text.role
-      : (choices.find(choice => !beside.includes(choice.role)) || choices[0]!).role;
-    const waiting = all().filter(h => h.qid === qid && !isTiming(h) && reasons[id(h)]).pop();
-    if (timingId === qid && choices.some(choice => choice.role === timingRole)) picker.value = timingRole;
-    if (waiting) picker.value = waiting.role; // what is still to be put right is what the panel opens on
+    let kind = initial;
+    function offer(choices: typeof kind.choices) {
+      while (picker.firstChild) picker.removeChild(picker.firstChild);
+      for (const choice of choices) add(picker, "option", choice.label).value = choice.role;
+    }
+    offer(kind.choices);
+    const { waiting } = kind;
+    if (picked && (picked.qid !== qid || !kind.keeps(picked.role))) picked = undefined;
+    if (waiting && kind.choices.some(choice => choice.role === waiting.role)) picked = { qid, role: waiting.role };
+    picker.value = picked?.role || kind.role;
     const tabs = add(root, "fieldset");
     const status = add(root, "output");
     status.setAttribute("data-look-status", "");
@@ -804,7 +846,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         loading = picker.disabled = true;
         report("Loading…");
         asked = lookNow();
-        data = await plan(qid, partType, funnelId, role);
+        data = await plan(qid, partType, funnelId, role, kind.retained.get(role));
         // Never move an original field under the caret. Recheck the draft
         // after blur has collected it, including a Tab into another field.
         await waitToDraw(mine);
@@ -819,7 +861,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       timingRole = role;
       remember(qid, role, data);
       // The line to Timing also knows what the theme gives the element that starts, when Style opens on another one.
-      const starts = timingElement(partOf(qid).node);
+      const node = partOf(qid).node, starts = timingElement(node);
       if (starts && starts !== role && !inherited.has(qid + ":" + starts)) {
         void plan(qid, partType, funnelId, starts).then(own => {
           if (own.model && !inherited.has(qid + ":" + starts)) { remember(qid, starts, own); inspector.refreshMotion?.(); }
@@ -828,7 +870,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       if (!root.ownerDocument.querySelector?.("[data-part-start]")) desktop = false;
       inspector.refreshMotion?.();
       const model: LookPanelRole = models[role] = data.model;
-      const at = { qid, type: partType, name: studio.nameOf(selected), role, funnelId };
+      const at = { qid, type: partType, name: studio.nameOf(selected), role, funnelId, props: kind.retained.get(role)?.props || node.props || {} };
       const still = all().find(same({ ...at, edits: {} })), values = { ...data.values, ...still?.edits };
       for (const key of Object.keys(values)) {
         const source = data.sources?.[key];
@@ -873,7 +915,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         const own = role === (entry === "part-foldout" ? "group_box" : timingElement(partOf(qid).node));
         panel.arrange(home, tabs, { ...data, values, own, partType,
           // Is it the text's own element? (timingElement leaves the Helper out on purpose.)
-          kind: !!text && role === (text.kinds[props.role || "heading"] || text.role),
+          kind: !!kind.text && role === kind.role,
           // What the answers draw from the card's own text size: a list's mark, a button's padding, the tick or glow after a pick.
           mark: ((dyn: any) => /^list_(circles|ticks)$/.test(dyn?.choice_look?.look) || !!dyn?.multi_style?.buttons ||
             /^(tick_draws|glow)$/.test(dyn?.answer_motion?.picked))(partOf(qid).node?.props?.dyn),
@@ -924,15 +966,28 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     refreshReset = (part, role) => {
       if (qid === part && picker.value === role && !loading && !all().some(h => h.qid === qid && h.role === role)) load();
     };
-    let kind = props.role;
-    reload = () => {
+    reload = (kindOnly = false) => {
+      if (turn !== generation || own || reading || studio.selected()?.question_id !== qid) return;
+      let next;
+      try { next = elements(partOf(qid).node, kind.choices); } catch { return; } // Another field is incomplete.
+      if (!next) return;
+      if (next.choices !== kind.choices || next.role !== kind.role) {
+        if (picked && !next.keeps(picked.role)) picked = undefined;
+        if (!picked) leave();
+        if (next.choices !== kind.choices) offer(next.choices);
+        kind = next;
+        picker.value = picked?.role || kind.role;
+        if (!picked) {
+          label.hidden = false;
+          setHereOpen(true);
+          if (loads) load();
+        }
+      }
+      if (kindOnly) return;
       if (turn !== generation || loading || label.hidden || own || lookNow() === shown) return;
-      const next = partOf(qid).node?.props?.role;
-      if (text && next !== kind) picker.value = text.kinds[next || "heading"] || text.role;
-      kind = next;
       load();
     };
-    picker.addEventListener("change", load);
+    picker.addEventListener("change", () => { picked = { qid, role: picker.value }; load(); });
     loading = picker.disabled = tabs.hidden = true;
     Promise.resolve(inspector.funnelContext?.()).then(row => {
       if (turn !== generation) return;
@@ -982,6 +1037,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (live().some(h => reasons[id(h)] === undefined)) start();
     reload();
   });
+  inspector.on?.("changes", () => reload(true));
   studio.on("select", select);
   // Nested views and Back call populate without selecting another node.
   inspector.on?.("populate", () => {
