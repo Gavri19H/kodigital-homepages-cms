@@ -4,7 +4,7 @@
 import type { Page } from "playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { enter, inWorld as t125World, js, pickElement, startWorld as t125Start, tap, until, type World as W125 } from "./dyn-t125-page";
+import { dress, enter, inWorld as t125World, js, pickElement, startWorld as t125Start, tap, until, type World as W125 } from "./dyn-t125-page";
 export { clean, enter, js, pickElement, proven, says, until, visitor } from "./dyn-t125-page";
 
 // ---- all words, by what a person sees ----
@@ -58,6 +58,14 @@ export async function startWorld(width: number, o = {}): Promise<World> {
   const counts = r => r.method() !== "GET" && /\/api\//.test(r.url()) && !/preview/.test(r.url());
   page.on("request", r => { if (counts(r)) w.busy++; }); for (const e of ["requestfinished", "requestfailed"]) page.on(e, r => { if (counts(r)) w.busy--; });
   page.on("response", async r => { if (counts(r.request())) { const a = { path: new URL(r.url()).pathname, status: r.status(), text: "" }; w.answers.push(a); if (a.status >= 400) a.text = await r.text().catch(() => ""); } });
+  await page.addInitScript(EYES); return w;
+}
+/** Throwaway: a second editor window of another browser over the same store, with its own notes. */
+export async function another(first: World, width: number): Promise<World> {
+  const w = { ...first, writes: [], dry: [], asked: [], held: [], answers: [], answer: null, reads: null, hold: null, last: undefined, busy: 0 } as World; await dress(w, width); const { page } = w;
+  const counts = r => r.method() !== "GET" && /\/api\//.test(r.url()) && !/preview/.test(r.url());
+  page.on("request", r => { if (counts(r)) w.busy++; }); for (const e of ["requestfinished", "requestfailed"]) page.on(e, r => { if (counts(r)) w.busy--; });
+  page.on("response", r => { if (counts(r.request())) w.answers.push({ path: new URL(r.url()).pathname, status: r.status(), text: "" }); });
   await page.addInitScript(EYES); return w;
 }
 export async function inWorld(width: number, o: object, run: (w: World, page: Page) => Promise<void>) { const w = await startWorld(width, o); try { await enter(w); await run(w, w.page); } finally { await w.close(); } }
