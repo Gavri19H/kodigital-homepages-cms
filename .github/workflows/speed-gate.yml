@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: [BASE, C2, LIVE]
+        set: ["H", "H115", "HREST", "H115+C2", "H+C2", "G1,G2", "G3,G4", "G5,G6"]
     defaults:
       run:
         working-directory: api
@@ -29,6 +29,27 @@ jobs:
           cache-dependency-path: api/package-lock.json
       - run: npm ci
       - run: bash scripts/ci/install-browser.sh
-      - if: matrix.set == 'LIVE'
-        run: git rm -rq --cached src && rm -rf src && git checkout a79bca325 -- src
-      - run: TRACE_SET=${{ matrix.set }} npx vitest run --maxWorkers=1 --reporter=verbose test/zz-trace-why.test.ts 2>&1
+      - run: SEEN_AS=release SWITCHES="${{ matrix.set }}" npx vitest run --maxWorkers=1 --reporter=verbose test/zz-h-why.test.ts 2>&1
+  trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        set: ["5213494b5", "d4cf41d50", "a79bca325"]
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: bash scripts/ci/install-browser.sh
+      - run: git rm -rq --cached src && rm -rf src && git checkout ${{ matrix.set }} -- src
+      - run: TRACE_SET=LIVE TRACE_NAME=at-${{ matrix.set }} npx vitest run --maxWorkers=1 --reporter=verbose test/zz-trace-why.test.ts 2>&1

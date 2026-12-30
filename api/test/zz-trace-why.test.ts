@@ -23,11 +23,12 @@ const whole = 25 * 60_000;
 const deadline = Date.now() + whole - 15_000;
 const remaining = () => Math.max(1, deadline - Date.now());
 type Mode = "BASE" | "C2" | "LIVE";
-const mode = process.env.TRACE_SET ?? (process.env.SEEN_AS === "live" ? "LIVE" : "BASE");
-if (mode !== "BASE" && mode !== "C2" && mode !== "LIVE") throw new Error("Expected TRACE_SET=BASE, C2 or LIVE");
+const requested = process.env.TRACE_SET ?? (process.env.SEEN_AS === "live" ? "LIVE" : "BASE");
+if (requested !== "BASE" && requested !== "C2" && requested !== "LIVE") throw new Error("Expected TRACE_SET=BASE, C2 or LIVE");
+const mode: Mode = requested;
 const live = mode === "LIVE";
 if (!live && process.env.SEEN_AS === "live") throw new Error("Use TRACE_SET=LIVE for live source");
-const prefix = live ? "live" : (process.env.SEEN_AS ?? "release");
+const prefix = process.env.TRACE_NAME ?? (live ? "live" : (process.env.SEEN_AS ?? "release"));
 function log(kind: string, ...fields: unknown[]) {
   process.stdout.write([prefix + " " + kind, mode, ...fields].map(x => String(x).replace(/[\r\n]+/g, " ")).join(" | ") + "\n");
 }
@@ -280,25 +281,84 @@ async function reveal(tab: Locator, selectors: string[], expectedRole?: string) 
             const list = tab.querySelector("select[data-here-role]");
             if (removed || !el.isConnected || !el.getClientRects().length ||
                 (role && (list?.value !== role || list.disabled))) return false;
-          } while (w.performance.now() - start < (1000));
+          } while (w.performance.now() - start < (role === "answer_text" ? 1500 : 1000));
           return true;
         } finally { observer.disconnect(); }
       }, expectedRole);
       if (stable && await row.isVisible()) return { row, selector };
     }
-    await tab.page().waitForTimeout(100);
+    const size = tab.locator('details[data-part-fold="Size"]:not([open]) > summary:visible')
+      .or(tab.locator('button[data-look-tab-toggle][aria-expanded=false]:visible').filter({ hasText: /^\s*Size\b/ })).first();
+    if (expectedRole === "answer_text" && await size.isVisible()) await size.click();
+    else await tab.page().waitForTimeout(100);
   }
-  throw new Error("missing or unstable " + selectors.join(" or "));
+  throw new Error("missing or unstable " + selectors.join(" or ") + " at " + (expectedRole ?? "Content"));
 }
 
-type Press = 1 | 2;
+async function choiceStyle(s: Screen, press: Press, i: number) {
+  const { page, mode } = s;
+  const where = [mode, size, press, i + 1];
+  const owner = panel(page, choice);
+  const style = owner.locator('[data-insp-tab="Style"]').first();
+  const enabled = style.locator("select[data-here-role]:enabled").first();
+  const started = Date.now();
+  let stage = "select Choice", tabAt = 0, pickerAt = 0, recovered = false;
+  const seconds = (from: number) => ((Date.now() - from) / 1000).toFixed(3) + "s";
+  page.setDefaultTimeout(30_000);
+  try {
+    await selectPart(s, choice);
+    stage = "Style tab";
+    if (!await style.isVisible()) await owner.locator('[data-insp-tab-btn="Style"]:visible').first().click();
+    await style.waitFor({ timeout: 30_000 });
+    tabAt = Date.now();
+    stage = "enabled role picker";
+    try {
+      await enabled.waitFor({ state: "attached", timeout: 5000 });
+    } catch (e) {
+      const state = await style.evaluate((el: any) => {
+        const list = el.querySelector("select[data-here-role]");
+        const field = el.ownerDocument.activeElement;
+        const inside = field?.closest("[data-insp-entry]") === el.closest("[data-insp-entry]");
+        return { picker: list ? list.value : "absent", disabled: list?.disabled,
+          status: el.querySelector("[data-look-status]")?.textContent,
+          focus: field?.tagName, row: field?.closest("[data-insp-control]")?.dataset.inspControl,
+          canBlur: inside && field.matches("input,textarea,select,[contenteditable]") };
+      }).catch(() => null);
+      log("CHOICE", ...where, stage, seconds(tabAt), "TIMEOUT", JSON.stringify(state));
+      if (!state) throw e;
+      if (!state.canBlur || !state.disabled) {
+        await enabled.waitFor({ state: "attached", timeout: 25_000 });
+      } else {
+        stage = "picker after blur";
+        const blurAt = Date.now();
+        await page.evaluate(() => (globalThis as any).document.activeElement.blur());
+        await enabled.waitFor({ state: "attached", timeout: 5000 });
+        log("CHOICE", ...where, "enabled after blur in " + seconds(blurAt), "consistent with idlePanel waiting for focus to leave");
+        recovered = true;
+      }
+    }
+    pickerAt = Date.now();
+    stage = "choose answer_text";
+    await ready(page, { most: 500 });
+    await role(style, "answer_text");
+    log("CHOICE", ...where, "to Style=" + (tabAt - started) / 1000 + "s",
+      "picker=" + (pickerAt - tabAt) / 1000 + "s", "role=" + seconds(pickerAt), "total=" + seconds(started),
+      recovered ? "required blur probe" : pickerAt - tabAt > 5000 ? "slow picker" : "picker ready within 5s");
+    return style;
+  } catch (e) {
+    log("CHOICE", ...where, "blocked at " + stage, "total=" + seconds(started), reason(e));
+    throw e;
+  } finally { page.setDefaultTimeout(12_000); }
+}
+
+type Press = 1 | 2 | 3;
 type Action = { entry: string; label: string; value?: string; event: "pointerdown" | "keydown"; run(): Promise<void> };
 const colours = ["#C2185B", "#27836A"];
 const original = '[data-insp-control$="/style/border-colour"]';
 const merged = '[data-look-key="box.border.colour"]';
 async function prepare(s: Screen, press: Press, i: number): Promise<Action> {
   const { page } = s;
-  const entry = email;
+  const entry = press === 3 ? choice : email;
   async function click(control: Locator, label: string): Promise<Action> {
     await control.click({ trial: true });
     return { entry, label, event: "pointerdown", run: () => control.click() };
@@ -319,12 +379,16 @@ async function prepare(s: Screen, press: Press, i: number): Promise<Action> {
       });
     } };
   }
-  const style = await tabFor(s, entry, "Style");
+  const style = entry === choice ? await choiceStyle(s,press,i) : await tabFor(s, entry, "Style");
+  if (press === 3) {
+    const { row } = await reveal(style, ['[data-insp-control$="/minimum-answer-height"] input[type=number]'], "answer_text");
+    return type(row, ["140", "162", "184"][i]!, "Answer text / Minimum answer height");
+  }
   // a79bca325 has the original colour control. Its reset is Theme
   // (zz-tidy-why), either a visible choice bar or a native select.
   const input = await picker(style).locator('option[value="input"]').count() ? "input" : undefined;
   if (input) await role(style, input);
-  const { row, selector } = await reveal(style, live ? [original] : [merged], input);
+  const { row, selector } = await reveal(style, live ? [merged,original] : [merged], input);
   if (press === 1) {
     const box = row.locator("input[type=text]:visible").first();
     const more = row.locator("details[data-insp-own]:not([open]) > summary:visible").first();
@@ -360,19 +424,20 @@ async function prepare(s: Screen, press: Press, i: number): Promise<Action> {
   }
 }
 
-type Pass = "plain" | "timeline" | "selectors";
+type Pass = "plain" | "timeline" | "selectors" | "triggers";
 const mark = "SMALL-trusted-input";
 const windows = [1500, 5000];
 
 // The first trusted input, not the round trip to Node, starts both clocks.
 // No geometry reads, polling of the draft or wrapping of DOM methods.
-function arm({ event, id, marker }: { event: string; id: string; marker: string }) {
+function arm({ event, id, marker, press }: { event: string; id: string; marker: string; press: Press }) {
   const w = globalThis as any, api = w.__LG_INSPECTOR__;
   const now = () => w.performance.now() as number;
   function draft() {
     const node = api.studio.selected();
-    if (node?.question_id !== id) throw new Error("lost Email selection");
+    if (node?.question_id !== id) throw new Error("lost selection");
     const edit = api.collect(node), part = edit.changed ? edit.record : node;
+    if (press === 3) return JSON.stringify([part.props?.dyn?.choice_look?.min_height,part.look?.answer_card?.["size.min_height"]]);
     return JSON.stringify([part.look?.input?.["box.border.colour"],
       part.props?.dyn?.field_appearance?.border_colour, part.design_overrides?.border_color]);
   }
@@ -433,6 +498,7 @@ const base = ["devtools.timeline", "disabled-by-default-devtools.timeline",
 const categories = {
   timeline: [...base, "disabled-by-default-devtools.timeline.stack", "toplevel", "v8", "v8.execute",
     "disabled-by-default-v8.cpu_profiler"],
+  triggers: base,
   selectors: [...base, "disabled-by-default-blink.debug"],
 };
 type Data = Record<string, any>;
@@ -449,7 +515,8 @@ const expected = [...styleNames, "Layout", "SelectorStats", ...invalidations, "S
 const ms = (us: number) => (us / 1000).toFixed(3);
 type Report = (kind: string, ...fields: unknown[]) => void;
 
-async function record(cdp: CDPSession, pass: keyof typeof categories, run: () => Promise<void>, print: Report) {
+class TraceLoss extends Error {}
+async function record(cdp: CDPSession, pass: keyof typeof categories, run: () => Promise<void>, print: Report, retry: boolean) {
   const events: Ev[] = [], names = new Map<string,string>();
   const { categories: available } = await cdp.send("Tracing.getCategories");
   const includedCategories = categories[pass];
@@ -459,16 +526,20 @@ async function record(cdp: CDPSession, pass: keyof typeof categories, run: () =>
       names.set(e.name, e.cat ?? "?");
       // One press in memory. Discard unrelated categories and large payloads
       // immediately, particularly in the slow selector pass.
-      if (e.name === mark || (pass === "selectors" ? e.name === "SelectorStats" :
+      if (e.name === mark || (pass === "triggers" ? e.name?.startsWith("SMALL-write-") ||
+          e.name === invalidations[0] || styleNames.includes(e.name) || e.ph === "B" || e.ph === "E" :
+          pass === "selectors" ? e.name === "SelectorStats" :
           expected.includes(e.name) || e.ph === "B" || e.ph === "E" || kind(e.name))) events.push(e);
     }
   }
   cdp.on("Tracing.dataCollected", collect);
   try {
     await cdp.send("Tracing.start", { transferMode: "ReportEvents",
-      traceConfig: { includedCategories, excludedCategories: ["*"], recordMode: "recordUntilFull" } });
+      traceConfig: { traceBufferSizeInKb:(retry ? 512 : 200)*1024, includedCategories, excludedCategories: ["*"], recordMode: "recordUntilFull" } });
     let lost = false;
+    let failure: unknown;
     try { await run(); }
+    catch (e) { failure = e; }
     finally {
       const done = new Promise<boolean>(resolve => cdp.once("Tracing.tracingComplete", e => resolve(e.dataLossOccurred)));
       await cdp.send("Tracing.end");
@@ -478,8 +549,9 @@ async function record(cdp: CDPSession, pass: keyof typeof categories, run: () =>
     const anchor = events.find(e => e.name === mark);
     if (!anchor || lost) {
       print("UNUSABLE", !anchor ? "missing trusted input mark" : "trace buffer loss", "observed="+[...names.keys()].sort().join(","));
-      throw new Error("Incomplete trace");
+      throw new TraceLoss(lost ? "trace buffer loss" : "missing trusted input mark");
     }
+    if (failure) throw failure;
     return { anchor, events, names: [...names.keys()].sort() };
   } finally { cdp.off("Tracing.dataCollected", collect); }
 }
@@ -929,7 +1001,135 @@ function timeline(events: Ev[], start: number, end: number, profile: ReturnType<
     print("SCRIPT",ms(f.self),ms(f.total),name);
 }
 
-function evaluate(trace: Trace, pass: keyof typeof categories, print: Report) {
+type Write = { change:string; target:string; stack:string };
+// Only the extra triggers pass wraps DOM writes. Blink's "Affected by :has()"
+// names an affected ancestor, often without any change on that node. Bracket
+// native setters/methods on the trace clock and drain our own observer
+// synchronously, so the stack is the writer's, never the observer callback's.
+function watchWrites() {
+  const w = globalThis as any;
+  const writes: Record<number,Write> = {}, undo: (()=>void)[] = [];
+  const observer = new w.MutationObserver(()=>{});
+  observer.observe(w.document,{subtree:true,attributes:true,attributeOldValue:true,childList:true,characterData:true});
+  let next = 0;
+  const tag = (node:any) => String(node.localName || node.nodeName).toLowerCase();
+  function describe(records:any[], fallback:string, self:any) {
+    const changes = new Set<string>(), targets = new Set<string>();
+    for (const r of records) {
+      targets.add(tag(r.target));
+      if (r.type === "attributes") {
+        const name = r.attributeName;
+        if (name !== "class") changes.add("attribute "+name);
+        else {
+          const tokens = (s:string|null) => new Set((s ?? "").split(/\s+/).filter(Boolean));
+          const before = tokens(r.oldValue), after = tokens(r.target.getAttribute("class"));
+          for (const c of before) if (!after.has(c)) changes.add("class -"+c);
+          for (const c of after) if (!before.has(c)) changes.add("class +"+c);
+          if (!changes.size) changes.add("attribute class");
+        }
+      } else if (r.type === "childList") {
+        for (const n of r.removedNodes) changes.add("removed "+tag(n));
+        for (const n of r.addedNodes) changes.add("added "+tag(n));
+      } else changes.add("character data");
+    }
+    return { change:[...changes].join(", ") || "property "+fallback,
+      target:[...targets].join(", ") || (self?.nodeName ? tag(self) : "?") };
+  }
+  function wrap(proto:any, names:string[]) {
+    for (const key of names) {
+      const desc = Object.getOwnPropertyDescriptor(proto,key);
+      if (!desc?.configurable) continue;
+      const field = desc.set ? "set" : "value";
+      if (typeof desc[field] !== "function") continue;
+      const proxy = new Proxy(desc[field],{
+        apply(fn,self,args) {
+          if (self?.nodeType && !self.isConnected && !args.some(x=>x?.isConnected))
+            return Reflect.apply(fn,self,args);
+          observer.takeRecords();
+          const id = ++next;
+          w.performance.mark("SMALL-write-b"+id);
+          try { return Reflect.apply(fn,self,args); }
+          finally {
+            w.performance.mark("SMALL-write-e"+id);
+            const records = observer.takeRecords();
+            const stack = (new Error().stack ?? "").split("\n").slice(2)
+              .filter(line=>line.includes("studio.test/") || line.includes("about:srcdoc"))
+              .map(line=>line.trim().replace(/https:\/\/studio\.test\/[^)\s]*?(\:\d+:\d+\)?$)/,"edit$1"))
+              .slice(0,5).join(" <- ");
+            writes[id] = {...describe(records,key,self),stack:stack || "writer unknown"};
+          }
+        },
+      });
+      Object.defineProperty(proto,key,{...desc,[field]:proxy});
+      undo.push(()=>Object.defineProperty(proto,key,desc));
+    }
+  }
+  wrap(w.Node.prototype,["appendChild","removeChild","insertBefore","replaceChild","textContent","nodeValue"]);
+  wrap(w.Element.prototype,["append","prepend","before","after","replaceWith","remove","replaceChildren",
+    "insertAdjacentElement","insertAdjacentHTML","insertAdjacentText","innerHTML","outerHTML","className","id",
+    "setAttribute","setAttributeNS","removeAttribute","removeAttributeNS","toggleAttribute"]);
+  wrap(w.CharacterData.prototype,["data","remove","replaceWith","replaceData","appendData"]);
+  wrap(w.DOMTokenList.prototype,["add","remove","toggle","replace","value"]);
+  wrap(w.HTMLElement.prototype,["innerText","outerText","hidden","inert","tabIndex"]);
+  wrap(w.CSSStyleDeclaration.prototype,["setProperty","removeProperty","cssText"]);
+  for (const owner of [w.HTMLDetailsElement,w.HTMLInputElement,w.HTMLButtonElement,w.HTMLSelectElement,
+    w.HTMLOptionElement,w.HTMLTextAreaElement,w.HTMLFieldSetElement])
+    wrap(owner.prototype,["open","checked","disabled","selected","selectedIndex","value","required","readOnly","label","type"]);
+  return { writes, stop() { observer.disconnect(); for (const restore of undo.reverse()) restore(); } };
+}
+
+// Attribute only synchronous hits within a native write. If several writes
+// precede one style round, show it once per distinct row. Rows overlap,
+// so their milliseconds must not be added. Never carry work across frames.
+function hasTriggers(events:Ev[], writes:Record<number,Write>, start:number, end:number, print:Report) {
+  const table = "HAS TRIGGERS";
+  const active:number[] = [];
+  type Row = Write & {events:number; rounds:number; us:number};
+  const rows = new Map<string,Row>(), pending = new Map<string,Set<Row>>();
+  let hits = 0, unknown = 0;
+  for (const e of events) {
+    const match = /^SMALL-write-([be])(\d+)$/.exec(e.name);
+    if (match) {
+      const id = Number(match[2]);
+      if (match[1] === "b") active.push(id);
+      else {
+        const i = active.lastIndexOf(id);
+        if (i >= 0) active.splice(i,1);
+      }
+      continue;
+    }
+    const frame = frameOf(e);
+    if (styleNames.includes(e.name)) {
+      const waiting = pending.get(frame);
+      if (waiting && e.dur) {
+        for (const row of waiting) {
+          row.rounds++;
+          row.us += Math.max(0,Math.min(end,until(e))-Math.max(e.ts,start));
+        }
+        pending.delete(frame);
+      }
+      continue;
+    }
+    if (e.name !== "StyleRecalcInvalidationTracking" || !/:has\b/i.test(String(data(e).reason))) continue;
+    hits++;
+    const write = writes[active.at(-1) ?? -1];
+    if (!write) unknown++;
+    const info = write ?? {change:"unlinked",target:"?",stack:"writer unknown"};
+    const key = JSON.stringify(info);
+    let row = rows.get(key);
+    if (!row) { row = {...info,events:0,rounds:0,us:0}; rows.set(key,row); }
+    row.events++;
+    if (!pending.has(frame)) pending.set(frame,new Set());
+    pending.get(frame)!.add(row);
+  }
+  print(table,"7","change","on","writer stack","events","following style rounds","ms (shared rounds overlap)");
+  for (const r of [...rows.values()].sort((a,b)=>b.us-a.us || b.events-a.events).slice(0,30))
+    print(table,r.change,r.target,r.stack,r.events,r.rounds,ms(r.us));
+  print(table,"TOTAL","style :has events="+hits,"unlinked="+unknown,"groups="+rows.size);
+}
+
+
+function evaluate(trace: Trace, pass: keyof typeof categories, print: Report, writes:Record<number,Write> = {}) {
   const main = mainThread(trace), start = trace.anchor.ts, profile = cpu(trace,main);
   const writers = pass === "timeline" ? precedingWrites(main) : new Map<Ev,Ev>();
   for (const window of windows) {
@@ -938,7 +1138,8 @@ function evaluate(trace: Trace, pass: keyof typeof categories, print: Report) {
     const report: Report = (table,...fields) => print(table,window+"ms",...fields);
     const unavailable: string[] = [];
     const missing: Report = (table,...fields) => { unavailable.push(table+" "+fields.join(" ")); };
-    if (pass === "selectors") selectors(events,report,missing);
+    if (pass === "triggers") hasTriggers(events,writes,start,end,report);
+    else if (pass === "selectors") selectors(events,report,missing);
     else {
       for (const name of ["Layout",...invalidations.slice(0,2),"ProfileChunk"])
         if (!(name === "ProfileChunk" ? profile.samples.length : events.some(e => e.name === name))) unavailable.push(name);
@@ -986,7 +1187,16 @@ it("checks the SMALL trace evaluator without launching Chromium", () => {
   try { evaluate(trace,"timeline",collect); }
   finally { sourceLines.clear(); }
   evaluate(trace,"selectors",collect);
+  const trigger = (t:number,frame="main")=>event("StyleRecalcInvalidationTracking",t,0,{data:{frame,reason:"Affected by :has()"}});
+  evaluate({anchor,names:[],events:[
+    anchor,event("SMALL-write-b1",1100),trigger(1200),trigger(1250),event("SMALL-write-e1",1300),
+    event("UpdateLayoutTree",1400,3000,{beginData:{frame:"other"}}),
+    event("UpdateLayoutTree",4500,750,{beginData:{frame:"main"}}),trigger(6000),
+    event("UpdateLayoutTree",6500,250,{beginData:{frame:"main"}}),
+  ]},"triggers",collect,{1:{change:"attribute hidden",target:"button",stack:"togglePanel <- paint"}});
   const result = lines.join("\n");
+  expect(result).toContain("HAS TRIGGERS | 1500ms | attribute hidden | button | togglePanel <- paint | 2 | 1 | 0.750");
+  expect(result).toContain("HAS TRIGGERS | 5000ms | unlinked | ? | writer unknown | 1 | 1 | 0.250");
   expect(result).toContain("WHERE | 1500ms | -0.500 | EventDispatch keydown -> listBar | 10.000 | 4.000 | 3.000 | 1.000 | 1.000 | 1.000");
   expect(result).toContain("FORCED | 1500ms | 1 | 3.000 | 71 | 0 | 0.000 | filled edit:9:2 -> admin/leadgen/inspector/layout.ts:");
   expect(result).toContain("1 | 1.000 | gone edit:8:1");
@@ -1011,10 +1221,11 @@ it("checks the SMALL trace evaluator without launching Chromium", () => {
   expect(lines.at(-1)).toContain("observed="+mark+",UnknownEvent");
 },30_000);
 
-async function measure(s: Screen, pass: Pass, press: Press, trial: number, action: Action, cdp?: CDPSession) {
+async function measure(s: Screen, pass: Pass, press: Press, trial: number, action: Action, retry:boolean, cdp?: CDPSession) {
   const print: Report = (kind,...fields) => log(kind,size,press,trial,pass,...fields);
-  print("PRESS",action.label);
-  const probe = await s.page.evaluateHandle(arm,{ event:action.event,id:s.ids[email]!,marker:pass === "plain" ? "" : mark });
+  print("PRESS",action.label,retry ? "retry 512 MiB" : "first");
+  const probe = await s.page.evaluateHandle(arm,{ event:action.event,id:s.ids[action.entry]!,press,marker:pass === "plain" ? "" : mark });
+  const watcher = pass === "triggers" ? await s.page.evaluateHandle(watchWrites) : undefined;
   async function run() {
     await action.run();
     const result = await probe.evaluate(p => p.read());
@@ -1023,51 +1234,98 @@ async function measure(s: Screen, pass: Pass, press: Press, trial: number, actio
       print("SPEED",window+"ms","gap="+r.gap.toFixed(1),"long tasks="+r.count,
         "max="+r.max.toFixed(1),"sum="+r.sum.toFixed(1));
     }
-    if (!result.changed) throw new Error("Border colour draft unchanged");
+    if (!result.changed) throw new Error(action.label+" draft unchanged");
   }
   try {
     if (pass === "plain") await run();
     else {
-      const trace = await record(cdp!,pass,run,print);
+      const trace = await record(cdp!,pass,run,print,retry);
       if (pass === "timeline") {
         sourceLines.clear();
         for (const [url,lines] of scriptSources) sourceLines.set(url,await lines);
       }
-      evaluate(trace,pass,print);
+      const writes = watcher ? await watcher.evaluate(x=>x.writes) : {};
+      evaluate(trace,pass,print,writes);
     }
   } finally {
+    await watcher?.evaluate(x=>x.stop()).catch(()=>{});
+    await watcher?.dispose().catch(()=>{});
     await probe.evaluate(p => p.stop()).catch(() => {});
     await probe.dispose().catch(() => {});
   }
 }
 
+// A fresh fixture also restores the input value after a lost recording.
+// Reproduce press 1 for Reset outside the trace, including its settling time.
+async function attempt(pass:Pass,press:Press,i:number,retry:boolean) {
+  const opening = open(mode);
+  const opened = await limit(opening,remaining()).catch(error => {
+    void opening.then(late => late?.editor.stop()).catch(() => {});
+    throw error;
+  });
+  if (!opened) throw new Error("Could not open SMALL");
+  const {editor,s} = opened;
+  try {
+    await limit((async () => {
+      const browser = s.page.context().browser()!;
+      log("PASS",pass,press,i+1,"Chromium "+browser.version());
+      if (press === 2) {
+        const colour = await prepare(s,1,i);
+        await colour.run();
+        await s.page.waitForTimeout(5000);
+      }
+      const action = await limit(prepare(s,press,i),press === 3 ? 65_000 : 35_000);
+      const cdp = pass === "plain" ? undefined : await browser.newBrowserCDPSession();
+      try { await limit(measure(s,pass,press,i+1,action,retry,cdp),90_000); }
+      finally { await cdp?.detach().catch(()=>{}); }
+      if (editor.errors.length) throw new Error(editor.errors.length+" page errors");
+    })(),remaining());
+  } finally { await limit(editor.stop(),5000).catch(e=>log("STOP",pass,press,i+1,reason(e))); }
+}
+
+async function repeatLoss(run:(retry:boolean)=>Promise<void>, print:Report) {
+  try { await run(false); }
+  catch (e) {
+    if (!(e instanceof TraceLoss)) throw e;
+    print("RETRY",reason(e),"512 MiB");
+    await run(true);
+  }
+}
+
+it("retries loss once and excludes damaged traces", async () => {
+  const tries:boolean[] = [];
+  for (const persistent of [true,false]) {
+    const result = repeatLoss(async retry=>{
+      tries.push(retry);
+      if (!retry || persistent) throw new TraceLoss("loss");
+    },()=>{});
+    if (persistent) await expect(result).rejects.toThrow(TraceLoss);
+    else await expect(result).resolves.toBeUndefined();
+  }
+  expect(tries).toEqual([false,true,false,true]);
+});
+
 // Explicitly empty Playwright directory is the offline Vitest load check.
 const folder = process.env.PLAYWRIGHT_BROWSERS_PATH;
 const offline = !!folder && folder !== "0" && existsSync(folder) && !readdirSync(folder).length;
-it.skipIf(offline)("measures SMALL Border colour and Reset twice per pass", async () => {
+it.skipIf(offline)("measures SMALL Border colour, Reset and Minimum answer height twice per pass", async () => {
   indexSources();
-  for (const pass of ["plain","timeline","selectors"] as const) {
-    if (remaining() < 10_000) throw new Error("25 minute limit");
-    const opening = open(mode);
-    const opened = await limit(opening,remaining()).catch(error => {
-      void opening.then(late => late?.editor.stop()).catch(() => {});
-      throw error;
-    });
-    if (!opened) throw new Error("Could not open SMALL");
-    const { editor,s } = opened;
-    try {
-      await limit((async () => {
-        const browser = s.page.context().browser()!;
-        log("PASS",pass,"Chromium "+browser.version());
-        const cdp = pass === "plain" ? undefined : await browser.newBrowserCDPSession();
-        try {
-          for (let i=0; i<2; i++) for (const press of [1,2] as const) {
-            const action = await limit(prepare(s,press,i),35_000);
-            await limit(measure(s,pass,press,i+1,action,cdp),90_000);
-          }
-        } finally { await cdp?.detach().catch(() => {}); }
-        if (editor.errors.length) throw new Error(editor.errors.length+" page errors");
-      })(),remaining());
-    } finally { await limit(editor.stop(),5000); }
+  const omitted:string[] = [], failed:string[] = [];
+  for (const pass of ["plain","timeline","selectors","triggers"] as const) {
+    for (let i=0; i<2; i++) for (const press of [1,2,3] as const) {
+      const print:Report = (kind,...fields)=>log(kind,size,press,i+1,pass,...fields);
+      try {
+        await repeatLoss(async retry=>{
+          if (remaining()<10_000) throw new Error("25 minute limit");
+          await attempt(pass,press,i,retry);
+        },print);
+      } catch (e) {
+        const label = [pass,press,i+1].join("/");
+        (e instanceof TraceLoss ? omitted : failed).push(label);
+        print("EXCLUDED",reason(e));
+      }
+    }
   }
+  log("SUMMARY","trace loss="+(omitted.join(",") || "none"),"failed="+(failed.join(",") || "none"));
+  expect(failed,"Non-trace errors after collecting all passes").toEqual([]);
 },whole);
