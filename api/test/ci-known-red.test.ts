@@ -91,7 +91,7 @@ beforeAll(async () => {
 
 function check({ fixture = "mixed", reds = red, skips = skip, open = "", exit = "1", count = MACHINES,
   corrupt, missing, omitExit = false, given }: {
-  fixture?: string; reds?: string; skips?: string; exit?: string; count?: number;
+  fixture?: string; reds?: string; skips?: string; open?: string; exit?: string; count?: number;
   corrupt?: string; missing?: number; omitExit?: boolean; given?: string[];
 } = {}) {
   writeFileSync(join(root, "test/known-red.txt"), `# reds\n\n${reds}\n`);
