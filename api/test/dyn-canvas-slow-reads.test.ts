@@ -294,7 +294,7 @@ for (const width of WIDTHS) {
     } finally { drawing.open(); reading.open(); await stage.close(); }
   }, 60_000);
 
-  it(`Retry asks again for a funnel that was never answered ${width}`, async () => {
+  it(`a funnel that is not answered: the line stands, Retry says so again, the late answer heals the page ${width}`, async () => {
     const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
     const answer = gate();
     try {
@@ -305,18 +305,40 @@ for (const width of WIDTHS) {
       await page.route(`**/funnels/${quote.funnel}`, async route => { if (++asked === 1) await answer.shut; await route.fallback().catch(() => {}); });
       const first = page.waitForRequest(`**/funnels/${quote.funnel}`);
       await page.goto(quote.url + "&funnel=" + quote.funnel);
-      await first;
+      const late = (await first).response();
+      const canvas = page.frameLocator("#lg-studio-canvas-frame");
+      const status = page.locator("[data-preview-status]"), retry = page.locator("[data-preview-retry]");
+      const missing = async () => {
+        expect(await status.isVisible()).toBe(true);
+        expect(await status.getAttribute("role")).toBe("alert");
+        expect(await status.innerText()).toMatch(/page frame in time/i);
+        expect(await retry.isVisible()).toBe(true);
+      };
+      await page.clock.fastForward(701);
+      await canvas.locator(".lg-preview .lg-card-panel").filter({ hasText: "Details" }).waitFor();
+      await page.clock.fastForward(20_000 - 701);
+      await missing();
+      const words = "Edited while the funnel is missing";
+      await type(page, words);
+      await page.keyboard.press("Enter");
+      const edited = canvas.locator(".lg-preview .lg-card-panel").filter({ hasText: words });
+      await edited.waitFor();
+      await missing();
+
+      await retry.click();
+      expect(await retry.isHidden()).toBe(true);
       await page.clock.fastForward(20_000);
-      await page.locator("[data-preview-retry]").click();
-      const card = page.frameLocator("#lg-studio-canvas-frame").locator(".lg-frame-slot .lg-card-panel");
+      await missing();
+      expect(await edited.isVisible()).toBe(true);
+
+      answer.open();
+      await (await late)!.finished();
+      const card = canvas.locator(".lg-frame-slot .lg-card-panel").filter({ hasText: words });
       await card.waitFor({ timeout: 15_000 });
       await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
       // ready() can't be asked here: with the page's own clock installed it says no on an ordinary opening too (run 52681021843).
-      const late = (await first).response();
-      answer.open();
-      await (await late)!.finished();
       await settle();
-      expect([await card.isVisible(), await page.locator("[data-preview-retry]").isHidden(), await page.locator("[data-preview-status]").textContent()]).toEqual([true, true, ""]);
+      expect([await card.isVisible(), await retry.isHidden(), await status.textContent()]).toEqual([true, true, ""]);
     } finally { answer.open(); await stage.close(); }
   }, 60_000);
 

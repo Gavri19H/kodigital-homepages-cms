@@ -1,7 +1,7 @@
 import type { Request, Route } from "playwright";
 import { expect, it } from "vitest";
 import { hold, isHeld } from "./helpers/dyn-t260";
-import { API, editSection, type Obj } from "./helpers/t39-stage";
+import { API, editSection } from "./helpers/t39-stage";
 import { editor, go_on, openStage, text, type Stage, type Tab } from "./helpers/t41-stage";
 
 const OPENING_SLOW = 701, HANGS = 20_000;
@@ -29,13 +29,7 @@ function countAnswers(path: string) {
   w.Response.prototype.json = function () {
     const read = json.call(this);
     if (this.url.endsWith(path)) read.then((body: any) => {
-      const opening = this.headers.has("X-Opening-Usage");
-      if (opening) w.lateFunnels ??= [];
-      if (body.preview || opening) w.setTimeout(() => { w.answersRead++; }, 0);
-    }).catch(() => {});
-    // Wait for the page to consume the follow-up lists, including the picker decision.
-    else if (w.lateFunnels && this.url.endsWith("/funnels")) read.then((body: any) => {
-      w.setTimeout(() => { for (const row of body.items) w.lateFunnels.push(row.public_id); }, 0);
+      if (body.preview) w.setTimeout(() => { w.answersRead++; }, 0);
     }).catch(() => {});
     return read;
   };
@@ -155,107 +149,79 @@ it("a drawing that never comes is always said 1280", async () => {
   } finally { await stage.close(); }
 }, 60_000);
 
-async function retryFromSections(stage: Stage, section: string, before: string[], change: () => Promise<unknown>, funnel: string) {
-  const path = `/sections/${section}/usage`, snapshot = await stage.send("GET", path);
-  const placements = (body: Obj) => body.usage.variants.map((v: Obj) => v.funnel_public_id).filter(Boolean);
-  if (!before.length) expect(snapshot.usage.variants, "SET-UP: the section starts unused").toEqual([]);
-  expect(placements(snapshot), "SET-UP: the opening placements").toEqual(before);
-  const page = await editor(stage, 1280);
-  await page.clock.install();
-  await page.addInitScript(countAnswers, path);
-  const old: Route[] = [];
-  let opening = true, dropped = 0;
-  page.on("requestfailed", r => { if (old.some(route => route.request() === r)) dropped++; });
-  await page.route("**" + API + path, route => {
-    if (!opening) return route.fallback();
-    old.push(route);
-  });
-  await page.goto(editSection(section));
-  await expect.poll(() => old.length, { message: "SET-UP: opening usage reads are held", timeout: 10_000 }).toBeGreaterThanOrEqual(2);
-  await page.clock.fastForward(OPENING_SLOW);
-  await stands(page, ".lg-preview", "the section stands while usage is pending");
-  await page.clock.fastForward(HANGS - OPENING_SLOW);
-  expect(await warning(page), "SET-UP: the opening usage reads timed out").toEqual({ warning: true, retry: true });
-
-  await change();
-  opening = false;
-  const fresh = page.waitForResponse("**" + API + path);
-  await page.locator("[data-preview-retry]").click();
-  expect(placements(await (await fresh).json()), "SET-UP: Retry found only the current placement").toEqual([funnel]);
-  await stands(page, ".lg-frame-slot", "Retry drew the newly found funnel");
-  expect(await page.locator("[data-preview-in]").inputValue()).toBe(funnel);
-  await page.locator(MORE).click();
-  await page.getByText("Funnel screens", { exact: true }).filter({ visible: true }).first().click();
-  await page.locator("[data-rail-funnel] summary").filter({ hasText: "Flow and screens" }).click();
-  await page.locator('[data-rail-funnel] [data-insp-screen="screen-settings"]').click();
-  const panel = page.locator('[data-insp-entry="screen-settings"]');
-  await panel.locator('[data-insp-tab-btn="Look"]').click();
-
-  async function release() {
-    await Promise.all(old.map(route => route.fulfill({ json: snapshot, headers: { "X-Opening-Usage": "1" } }).catch(() => {})));
-    await expect.poll(async () => await page.evaluate<number>("window.answersRead") + dropped,
-      { message: "SET-UP: every old usage read was answered or given up after Retry", timeout: 10_000 }).toBe(old.length);
-    expect(await page.evaluate("window.answersRead"), "SET-UP: the page read an old answer after Retry").toBeGreaterThan(0);
-  }
-  return { page, panel, release };
-}
-
-it("a late answer never takes back what Retry found 1280", async () => {
-  const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
-  try {
-    const quote = await framed(stage, "New placement");
-    const section = await stage.section("From Sections", parts(), { vertical: "life" });
-    const { page, panel, release } = await retryFromSections(stage, section, [],
-      () => stage.pages(quote.variant, [section]), quote.funnel);
-    const settings = async () => ({
-      header: await panel.locator('[data-insp-control="screen-settings/look/header"]').isVisible(),
-      flow: await panel.locator('[data-insp-tab-btn="Flow"]').isVisible(),
-      unused: await page.getByText(/No funnel uses this section/i).filter({ visible: true }).count(),
-    });
-    const expected = { header: true, flow: true, unused: 0 };
-    expect(await settings(), "SET-UP: the funnel settings stand before the old answers").toEqual(expected);
-    await release();
-    expect(await settings(), "The funnel settings stay and no unused message appears").toEqual(expected);
-    const hide = panel.locator('[data-insp-control="screen-settings/look/header"] [data-insp-option="Hide on this screen"]');
-    expect(await hide.getAttribute("aria-pressed"), "SET-UP: the header starts on Theme").toBe("false");
-    await hide.click();
-    expect(await hide.getAttribute("aria-pressed"), "The recovered header setting accepts the change").toBe("true");
-    expect(await page.locator("#lg-section-save").isEnabled(), "The header change can be saved").toBe(true);
-  } finally { await stage.close(); }
-}, 60_000);
-
-it("an older answer never names another funnel 1280", async () => {
+it("one lookup, however often Retry is pressed 1280", async () => {
   const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
   try {
     const a = await framed(stage, "A"), b = await framed(stage, "B");
-    const section = b.sections[0]!;
-    await stage.pages(a.variant, [section]);
-    const flow = "/dyn/l12/flow", quote = stage.rowId("leadgen_quotes", b.id);
-    const target = `${flow}?quote_id=${quote}`;
-    const screen = { section, logo: "hide" };
-    await stage.send("PUT", target, { v: 1, screens: [{ ...screen, header: "hide" }] });
-    const { page, panel, release } = await retryFromSections(stage, section, [a.funnel, b.funnel],
-      () => stage.pages(a.variant, a.sections), b.funnel);
+    const section = a.sections[0]!;
+    await stage.pages(b.variant, [section]);
+    // A comes first in usage and only A hides the header.
+    const quote = stage.rowId("leadgen_quotes", a.id);
+    await stage.send("PUT", `/dyn/l12/flow?quote_id=${quote}`, { v: 1, screens: [{ section, logo: "hide", header: "hide" }] });
 
-    await release();
-    await expect.poll(() => page.evaluate("window.lateFunnels"),
-      { message: "SET-UP: both old funnel lists reached the page", timeout: 10_000 }).toEqual(expect.arrayContaining([a.funnel, b.funnel]));
-    const header = panel.locator('[data-insp-control="screen-settings/look/header"]');
-    const hide = header.locator('[data-insp-option="Hide on this screen"]');
-    await expect.poll(() => hide.getAttribute("aria-pressed"), { message: "Only B hides this header", timeout: 10_000 }).toBe("true");
-    expect(await page.locator("[data-insp-funnel-pick]").count(), "No Which funnel? after Retry found B alone").toBe(0);
-
-    await header.locator('[data-insp-option="Theme"]').click();
-    let sent!: Request;
-    const write = await hold(page, r => {
-      if (r.method() !== "PUT" || new URL(r.url()).pathname !== API + flow) return false;
-      sent = r;
-      return true;
+    const page = await editor(stage, 1280);
+    await page.clock.install();
+    const path = `${API}/sections/${section}/usage`;
+    await page.addInitScript((path: string) => {
+      const w = globalThis as any, fetch = w.fetch;
+      w.lookupReads = 0;
+      w.fetch = function (input: any, init: any) {
+        if (String(input.url || input).endsWith(path)) {
+          // The preview also reads usage directly. Only the inspector's lookup goes
+          // through sectionFunnels, apart from the whole-funnel Look destination list.
+          const stack = new Error().stack || "";
+          if (stack.includes("sectionFunnels") && !stack.includes("lookFunnels")) w.lookupReads++;
+        }
+        return fetch.call(w, input, init);
+      };
+    }, path);
+    const lookups = () => page.evaluate<number>("window.lookupReads");
+    const held: Route[] = [];
+    let waiting = true;
+    await page.route("**" + path, route => {
+      if (!waiting) return route.fallback();
+      held.push(route);
     });
-    await page.locator("#lg-section-save").click();
-    await isHeld(write, "Save sends the changed Header");
-    expect(new URL(sent.url()).searchParams.get("quote_id")).toBe(String(quote));
-    expect(sent.postDataJSON().screens, "Theme clears only B's Header override").toEqual([screen]);
-    await write.drop();
+    await page.goto(editSection(section));
+    await expect.poll(() => held.length, { message: "SET-UP: opening usage reads are held" }).toBeGreaterThanOrEqual(2);
+    await page.clock.fastForward(OPENING_SLOW);
+    await stands(page, ".lg-preview", "the section stands while usage is pending");
+    await page.clock.fastForward(HANGS - OPENING_SLOW);
+    expect(await warning(page)).toEqual({ warning: true, retry: true });
+    expect(await lookups(), "One opening lookup from Sections").toBe(1);
+
+    const retry = page.locator("[data-preview-retry]");
+    for (const press of [1, 2]) {
+      await retry.click();
+      expect(await retry.isHidden()).toBe(true);
+      await page.clock.fastForward(HANGS);
+      expect(await warning(page)).toEqual({ warning: true, retry: true });
+      expect(await lookups(), `Retry ${press} shares the pending lookup`).toBe(1);
+    }
+
+    waiting = false;
+    await Promise.all(held.map(route => route.fallback()));
+    await stands(page, ".lg-frame-slot", "the late answers put the section in its frame");
+    await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
+    expect(await retry.isHidden()).toBe(true);
+    await page.locator(MORE).click();
+    await page.getByText("Funnel screens", { exact: true }).filter({ visible: true }).first().click();
+    await page.locator("[data-rail-funnel] summary").filter({ hasText: "Flow and screens" }).click();
+    await page.locator('[data-rail-funnel] [data-insp-screen="screen-settings"]').click();
+    const panel = page.locator('[data-insp-entry="screen-settings"]');
+    await panel.locator('[data-insp-tab-btn="Look"]').click();
+    const hide = panel.locator('[data-insp-control="screen-settings/look/header"] [data-insp-option="Hide on this screen"]');
+    await hide.waitFor();
+    await expect.poll(() => hide.getAttribute("aria-pressed"), { message: "Only A hides this header" }).toBe("true");
+
+    const which = page.locator("[data-insp-funnel-pick] select"), preview = page.locator("[data-preview-in]");
+    const frame = page.frameLocator(CANVAS).locator("#lg-funnel-root");
+    expect(await which.isVisible()).toBe(true);
+    expect(await which.locator("option").allTextContents()).toEqual(["A", "B"]);
+    expect(await which.inputValue()).toBe(a.funnel);
+    expect(await preview.inputValue()).toBe(a.funnel);
+    expect(await preview.locator("option:checked").textContent()).toBe("A");
+    expect(await frame.getAttribute("data-funnel-id")).toBe(a.funnel);
+    expect(await lookups(), "The late answers completed the original lookup").toBe(1);
   } finally { await stage.close(); }
 }, 60_000);

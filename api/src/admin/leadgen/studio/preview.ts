@@ -1310,8 +1310,7 @@ export const module = {
         : Promise.resolve([]);
       // Use the inspector's opening choice, including its fallback for a stale address.
       var inspector = window.__LG_INSPECTOR__;
-      // A second reading (Retry, Save) asks again when the first question was never answered.
-      var context = !operatorPicked && inspector.funnelContext ? inspector.funnelContext(!!choicesLoaded) : null;
+      var context = !operatorPicked && inspector.funnelContext ? inspector.funnelContext() : null;
       // An unused section need not wait for the catalogue of unrelated funnels.
       if (id && context && !pick.funnel) context = context.then(function (row) {
         if (!row && ticket === contextVersion) { frameless = true; refresh(0); }

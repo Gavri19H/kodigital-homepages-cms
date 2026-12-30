@@ -504,10 +504,9 @@ export function studioRecordsScript(): string {
       });
     });
   }
-  function pickFunnel(rows, isCurrent) {
+  function pickFunnel(rows) {
     if (!rows.length) return null;
-    if (rows.length === 1 || !isCurrent()) return rows[0];
-    if (root.querySelector('[data-insp-funnel-pick]')) return rows[0]; // a second answer to the same question
+    if (rows.length === 1) return rows[0];
     var label = document.createElement('label');
     var themes = Array.isArray(themeFunnels);
     label.className = themes ? 'form-help lg-insp-funnel-pick' : 'lg-insp-funnel-pick';
@@ -541,23 +540,23 @@ export function studioRecordsScript(): string {
     else root.appendChild(label);
     return rows[0];
   }
-  function resolveFunnel(isCurrent) {
+  function resolveFunnel() {
     var search = window.location && window.location.search;
     var requested = search ? new URLSearchParams(search).getAll('funnel') : [];
-    if (!requested.length) return defaultFunnel(isCurrent);
-    var fallback = function () { return sectionRef() ? defaultFunnel(isCurrent) : null; };
+    if (!requested.length) return defaultFunnel();
+    var fallback = function () { return sectionRef() ? defaultFunnel() : null; };
     if (requested.length !== 1 || requested[0].indexOf('lgf_') !== 0) return Promise.resolve(fallback());
     return funnelRow(requested[0]).then(function (row) { return row || fallback(); }, function (error) {
-      if (error.status === 404 && sectionRef()) return defaultFunnel(isCurrent);
+      if (error.status === 404 && sectionRef()) return defaultFunnel();
       throw error;
     });
   }
-  function defaultFunnel(isCurrent) {
+  function defaultFunnel() {
     // X3 (ruling 3c): the Themes page edits the funnels that show the selected theme (ui-theme-manager.ts).
     if (!quote && Array.isArray(themeFunnels)) {
       return Promise.all(themeFunnels.map(function (id) {
         return funnelRow(id).catch(function () { return null; });
-      })).then(function (rows) { return pickFunnel(rows.filter(Boolean), isCurrent); });
+      })).then(function (rows) { return pickFunnel(rows.filter(Boolean)); });
     }
     var editor = document.getElementById('lg-quote-editor');
     var hash = editor && window.location && String(window.location.hash || '').match(/[#&]funnel=([^&]*)/);
@@ -565,10 +564,10 @@ export function studioRecordsScript(): string {
     if (quote && selected && selected.indexOf('lgf_') === 0) return funnelRow(selected);
     var pid = sectionRef();
     return (quote ? quoteFunnels(quote) : Promise.resolve(null)).then(function (rows) {
-      if (rows && (rows.length < 2 || !pid)) return pickFunnel(rows, isCurrent);
+      if (rows && (rows.length < 2 || !pid)) return pickFunnel(rows);
       if (!pid) return null;
       return sectionFunnels(pid, rows, quote).then(function (using) {
-        return pickFunnel(using.length ? using : rows || [], isCurrent);
+        return pickFunnel(using.length ? using : rows || []);
       });
     });
   }
@@ -606,24 +605,18 @@ export function studioRecordsScript(): string {
     }).catch(function (error) { lookTargets = null; throw error; });
     return lookTargets;
   };
-  // again: Retry asks anew when the first question was never answered.
-  function funnelContext(again) {
-    if (contextRequest && !(again && contextRequest.open)) return contextRequest;
-    function isCurrent() { return contextRequest === asked; }
-    var asked = contextRequest = resolveFunnel(isCurrent).then(function (row) {
-      asked.open = false;
-      if (!isCurrent()) return row;
+  function funnelContext() {
+    if (!contextRequest) contextRequest = resolveFunnel().then(function (row) {
       // An address that names a funnel wrongly finds none either: that says nothing about the section.
       if (!row && inspector.studio && !new URLSearchParams(window.location.search).has('funnel') && !quoteEditor && !Array.isArray(themeFunnels) && !root.querySelector('[data-insp-entry="screen-settings"]>[data-insp-funnel-note]')) {
         leaveOutFunnelRows(['screen-settings'], function (owner) { return owner !== 'section' && owner !== 'part'; }, 'No funnel uses this section yet.', true);
       }
       return row;
     }).catch(function (error) {
-      if (isCurrent()) contextRequest = null;
+      contextRequest = null;
       throw error;
     });
-    asked.open = true;
-    return asked;
+    return contextRequest;
   }
   // X3: other widgets (checkout connections, timers, offer screens) find the same funnel on the Sections path.
   inspector.funnelContext = funnelContext;
@@ -718,14 +711,8 @@ export function studioRecordsScript(): string {
       if (cached !== undefined) return cached;
       // A replacement provider can inherit a draft. Save must not join an untimed panel read.
       if (pending && get === sharedRead) return pending;
-      var context = (def.context || funnelContext)();
-      var current = pending = context.then(function openRow(row) {
+      var current = pending = (def.context || funnelContext)().then(function (row) {
         if (current !== pending) return pending;
-        // A panel opened before Retry must not cache the superseded answer as its record.
-        if (get === sharedRead && !def.context && contextRequest && context !== contextRequest) {
-          context = contextRequest;
-          return context.then(openRow);
-        }
         funnel = row;
         url = row && def.url(row);
         if (!url) {
