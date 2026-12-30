@@ -3,6 +3,8 @@
 // sheet, so no place carries a copy. The columns follow the panel's own width: one in the Studio's side panel, more on a page.
 // What exists and what is stored is decided in shell.ts and panel.ts, never here.
 const ROW = ":is([data-look-key], [data-look-preset])";
+// A row stands in its tab, or in the group of one state inside it.
+const HOME = ":is([data-look-tab-body], [data-look-state-group])";
 export const lookPanelStyles = `
 [data-insp-root] [data-look-panel] > h3 { margin: 0 0 8px; font: 700 13px var(--insp-font); color: var(--insp-navy); }
 [data-insp-root] [data-look-kinds] { display: grid; gap: 5px; }
@@ -28,8 +30,8 @@ export const lookPanelStyles = `
 [data-insp-root] [data-look-tab-body] > :not(${ROW}) { grid-column: 1 / -1; margin: 0; }
 [data-insp-root] [data-look-tab-body] > .lg-look-head { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--insp-line); font: 700 11px var(--insp-font); color: var(--insp-navy); }
 [data-insp-root] [data-look-tab-body] > .lg-look-head:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
-[data-insp-root] [data-look-tab-body] > ${ROW} { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; margin: 0; }
-[data-insp-root] [data-look-tab-body] > ${ROW} > span:not([data-look-input], [data-here-dot]) { flex: 1 0 calc(100% - 20px); font: 600 11px var(--insp-font); color: #6B7486; }
+[data-insp-root] ${HOME} > ${ROW} { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; margin: 0; }
+[data-insp-root] ${HOME} > ${ROW} > span:not([data-look-input], [data-here-dot]) { flex: 1 0 calc(100% - 20px); font: 600 11px var(--insp-font); color: #6B7486; }
 [data-insp-root] [data-look-tab-body] > [data-look-preset] { grid-column: 1 / -1; }
 [data-insp-root] [data-look-input] { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 34px); }
 [data-insp-root] [data-look-input] [data-look-control="colour"] { display: flex; gap: 4px; }
@@ -50,7 +52,8 @@ export const lookPanelStyles = `
 [data-insp-root] [data-look-state-group]:not([hidden]) { display:contents }
 [data-insp-root] [data-look-state-group] > span { grid-column:1/-1; font:400 10.5px var(--insp-font); color:#8A93A3 }
 [data-insp-root] [data-look-padding] { display:grid; grid-template-areas:". top ." "left centre right" ". bottom ."; grid-template-columns:repeat(3,minmax(0,1fr)); padding:6px; background:#F7F9FC; border:1px solid var(--insp-line); border-radius:7px; text-align:center; align-items:center; font-size:11px }
-[data-insp-root] [data-look-padding] > [data-look-key] { display:grid; justify-items:center; align-items:center; grid-template-columns:1fr 1fr; grid-template-rows:auto 32px 28px; min-width:0 }
+[data-insp-root] [data-look-padding] > [data-look-key] { display:grid; justify-items:center; align-items:center; grid-template-columns:1fr 1fr; grid-template-rows:auto 42px 28px; min-width:0 }
+[data-insp-root] [data-look-padding] > :is([data-look-key$=left], [data-look-key$=right]) { align-self:end }
 [data-insp-root] [data-look-padding] [data-look-key] > span { grid-column:1/-1; max-width:100%; min-width:0 }
 [data-insp-root] [data-look-padding] [data-look-control=number] { display:flex; align-items:center }
 [data-insp-root] [data-look-padding] input[type=number] { min-width:0!important; width:55px }
