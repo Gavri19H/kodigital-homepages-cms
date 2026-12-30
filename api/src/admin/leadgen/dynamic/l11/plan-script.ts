@@ -938,21 +938,23 @@ ${inline ? String.raw`      shapeField(editor.row);
       return draft;
     }
     var shown;
-    function showProblem(problem) {
+${inline ? String.raw`    // A refusal that no field owns stands at the part it is about.
+    function placeRefusal(line, problem) {
+      var box = (problem.code === 'invalid_frequency' ? find('[name=how_often]').closest('label') :
+        problem.code === 'invalid_action' ? find('[data-l11-action]:not([hidden]),[data-l11-amplitude]:not([hidden])') :
+        find('[data-l11-cell-fields]').closest('fieldset'));
+      if (!box) return;
+      if (box.tagName === 'LABEL') box.after(line);
+      else box.appendChild(line);
+      for (var parent = line.parentElement; parent && parent !== form; parent = parent.parentElement) {
+        if (parent.tagName === 'DETAILS') parent.open = true;
+      }
+    }
+` : ""}    function showProblem(problem) {
       shown = problem;
 ${inline ? String.raw`      var line = find('[data-l11-cell-status]');
-      if (problem && problem.kind === 'server') {
-        var box = (problem.code === 'invalid_frequency' ? find('[name=how_often]').closest('label') :
-          problem.code === 'invalid_action' ? find('[data-l11-action]:not([hidden]),[data-l11-amplitude]:not([hidden])') :
-          find('[data-l11-cell-fields]').closest('fieldset'));
-        if (box) {
-          if (box.tagName === 'LABEL') box.after(line);
-          else box.appendChild(line);
-          for (var parent = line.parentElement; parent && parent !== form; parent = parent.parentElement) {
-            if (parent.tagName === 'DETAILS') parent.open = true;
-          }
-        }
-      } else if (problem && problem.kind === 'event') {
+      if (problem && problem.kind === 'server') placeRefusal(line, problem);
+      else if (problem && problem.kind === 'event') {
         var label = eventName.closest('label');
         if (!label.parentNode.classList.contains('plan-event')) {
           var box = document.createElement('div');
@@ -968,10 +970,24 @@ ${inline ? String.raw`      var line = find('[data-l11-cell-status]');
 ${inline ? String.raw`    // Each refused field has its own note, until that field is changed. Gives the first place to look at.
     function showRefused(refused) {
       var first;
+      var said = [];
       refused.forEach(function (problem) {
         var row = form.querySelectorAll('[data-l11-cell-field]')[problem.index];
         if (!row) {
-          if (shown) return;
+          if (said.indexOf(problem.message) !== -1) return;
+          said.push(problem.message);
+          if (shown) {
+            // A further reason has its own line, which goes away with the first one.
+            var further = document.createElement('p');
+            further.setAttribute('role', 'alert');
+            further.textContent = problem.message;
+            form.querySelector('.table-actions').before(further);
+            placeRefusal(further, problem);
+            ['input', 'change', 'click'].forEach(function (type) {
+              form.addEventListener(type, function () { further.remove(); }, { once: true });
+            });
+            return;
+          }
           showProblem(problem);
           first = first || find('[data-l11-cell-status]');
           return;
