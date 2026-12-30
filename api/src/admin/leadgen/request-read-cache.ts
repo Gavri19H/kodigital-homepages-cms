@@ -29,11 +29,17 @@
 //  - Created per request and never shared: the caller hands it a fresh instance
 //    alongside a shallow-copied `env`, so two requests (or two operators) can
 //    never see each other's rows.
-//  - Any write (run / batch / exec) CLEARS the cache, so a read issued after a
-//    write in the same request still observes that write.
+//  - Only SELECTs are kept. Any write (run / batch / exec, or a statement that is
+//    no plain SELECT) CLEARS the cache when it starts and when it ends, so a read
+//    issued after a write in the same request still observes that write.
 //  - Cached rows are structured-cloned on the way out, so a caller mutating a
 //    row it received cannot corrupt what the next caller reads.
-//  - A rejected read is never remembered.
+//  - A rejected read is never remembered, and only the caller that sent it fails:
+//    one that was sharing it asks again itself, as it would without the cache.
+
+// A WITH can end in a write; one that names a write is not kept.
+const isSelect = (sql: string): boolean =>
+  /^\s*select\b/i.test(sql) || (/^\s*with\b/i.test(sql) && !/\b(insert|update|delete|replace)\b/i.test(sql));
 
 type ReadMethod = "first" | "all" | "raw";
 
@@ -55,17 +61,18 @@ class CachedStatement {
     private readonly sql: string,
     private readonly params: readonly unknown[],
     private readonly cache: Map<string, Promise<unknown>>,
-    private readonly clear: () => void,
+    private readonly write: <T>(run: () => Promise<T>) => Promise<T>,
   ) {}
 
   bind(...values: unknown[]): D1PreparedStatement {
-    return new CachedStatement(this.inner.bind(...values), this.sql, values, this.cache, this.clear) as unknown as D1PreparedStatement;
+    return new CachedStatement(this.inner.bind(...values), this.sql, values, this.cache, this.write) as unknown as D1PreparedStatement;
   }
 
   private read<T>(method: ReadMethod, args: readonly unknown[], run: () => Promise<T>): Promise<T> {
+    if (!isSelect(this.sql)) return this.write(run);
     const key = `${method}|${this.sql}|${JSON.stringify(this.params)}|${JSON.stringify(args)}`;
     const hit = this.cache.get(key);
-    if (hit !== undefined) return (hit as Promise<T>).then((v) => cloneOut(v));
+    if (hit !== undefined) return (hit as Promise<T>).then((v) => cloneOut(v), () => this.read(method, args, run));
     const fresh = run();
     this.cache.set(key, fresh as Promise<unknown>);
     fresh.catch(() => this.cache.delete(key));
@@ -87,8 +94,7 @@ class CachedStatement {
   }
 
   run<T = unknown>(): Promise<D1Result<T>> {
-    this.clear(); // a write invalidates every cached read in this request
-    return this.inner.run<T>();
+    return this.write(() => this.inner.run<T>()); // a write invalidates every cached read in this request
   }
 }
 
@@ -97,24 +103,24 @@ class CachedD1 {
 
   constructor(private readonly inner: D1Database) {}
 
-  private readonly clear = (): void => {
+  private readonly write = <T>(run: () => Promise<T>): Promise<T> => {
     this.cache.clear();
+    return run().finally(() => this.cache.clear()); // a read sent while the write was on its way may be older than it
   };
 
   prepare(sql: string): D1PreparedStatement {
-    return new CachedStatement(this.inner.prepare(sql), sql, [], this.cache, this.clear) as unknown as D1PreparedStatement;
+    return new CachedStatement(this.inner.prepare(sql), sql, [], this.cache, this.write) as unknown as D1PreparedStatement;
   }
 
   batch<T = unknown>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
-    this.clear(); // a batch may write
+    // A batch may write.
     // D1 rejects anything that is not one of ITS OWN statements — hand back the
     // real ones. (This is the exact failure the Proxy version shipped with.)
-    return this.inner.batch<T>(statements.map((s) => (s instanceof CachedStatement ? (s.inner as D1PreparedStatement) : s)));
+    return this.write(() => this.inner.batch<T>(statements.map((s) => (s instanceof CachedStatement ? (s.inner as D1PreparedStatement) : s))));
   }
 
   exec(query: string): Promise<D1ExecResult> {
-    this.clear();
-    return this.inner.exec(query);
+    return this.write(() => this.inner.exec(query));
   }
 
   dump(): Promise<ArrayBuffer> {
