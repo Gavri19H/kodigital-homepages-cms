@@ -43,7 +43,8 @@ export const planPriceScript = String.raw`
     });
     var doc = { products: products, settings: { currency: { code: value(form, 'offer_currency') } } };
     rows.forEach(function (row, i) {
-      if (Number.isFinite(products[i].regular_cents)) priceLine(row, products[i], doc);
+      var trial = products[i].trial_days && products[i].interval.unit !== 'once';
+      if (trial || Number.isFinite(products[i].regular_cents)) priceLine(row, products[i], doc);
       else row.querySelector(':scope > .form-help')?.remove();
     });
   }
