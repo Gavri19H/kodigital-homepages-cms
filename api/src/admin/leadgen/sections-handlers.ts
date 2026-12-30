@@ -1657,7 +1657,8 @@ async function prepareSectionPatch(c: AdminContext, checkOnly = false, copy?: Co
   if (body["image_json"] === null || body["image"] === null) merged["image_json"] = null;
   if (body["design_overrides_json"] === null || body["design_overrides"] === null) merged["design_overrides_json"] = null;
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
-  await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1", stale);
+  await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1", stale,
+    !copy && body["undo"] === true);
 
   const prepared = await prepareSave(c, merged, stored, parseJsonColumn(existing.content_json), existing);
   if ("errors" in prepared) return stale ? sectionChanged(c) : c.json({ error: "Validation failed", fields: prepared.errors }, 400);
@@ -1699,14 +1700,18 @@ async function prepareSectionPatch(c: AdminContext, checkOnly = false, copy?: Co
 // changes a mapped look control or sends back a field the read-back showed (S2-B4: dropped first, never stored).
 // `resets`: the Studio's part save, made from the read-back record (header X-Lg-Look-Read-Back: 1): a shown field it
 // removes is the control put back to its default.
+// `undo`: the body's `undo: true` (looks-copy/save-plan.ts restoreRequests): these parts were stored before, so they are
+// no new choices and go on to the save's checks as sent. Never for the read-back view, whose shown fields are not stored.
+const VIEW_ONLY = /"(?:kept|unmatched)_presets":/;
 async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, merged: Record<string, unknown>,
-  resets: boolean, stale = false): Promise<void> {
+  resets: boolean, stale = false, undo = false): Promise<void> {
   const raw = merged["content_json"];
   // A save from the read-back view that only takes a shown field away is byte-equal to the stored record (the view
   // added that field): it is still a reset to look at.
   if (raw === existing.content_json && !resets) return;
   const sent = typeof raw === "string" ? parseJsonColumn(raw) : raw;
   if (!isRecord(sent)) return;
+  if (undo && !resets && !VIEW_ONLY.test(JSON.stringify(sent))) return;
   const before = parseJsonColumn(existing.content_json), after = partKeptBack(before, sent);
   const kept = partWithoutEchoes(before, after, undefined, resets);
   // Restoring a kept preset hides the displayed sides. On a replay, those missing

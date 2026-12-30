@@ -107,7 +107,8 @@ const SECTION_FIELDS = ["dyn", "continue_timing", "design_overrides_json", "imag
 
 /** The requests that put `ch`'s target back to `snapshot` (its state before the run), given its state `now`; [] when
  *  nothing differs. Part: PATCH the section's previous content_json (and any section field the save changed) — the
- *  caller sends it with If-Match of `now`. Funnel: PUT the previous theme looks (and dyn groups), or the whole previous
+ *  caller sends it with If-Match of `now`; `undo` has the save store these parts as they are, where a returning older
+ *  field would else be a new choice (sections-handlers.ts writeLooksThrough). Funnel: PUT the previous theme looks (and dyn groups), or the whole previous
  *  theme_json when another theme field changed; PUT the previous frame when it changed. */
 export function restoreRequests(ch: Pick<LookChange, "scope" | "targetId">, snapshot: TargetState, now: TargetState): SaveRequest[] {
   const id = encodeURIComponent(ch.targetId);
@@ -115,7 +116,7 @@ export function restoreRequests(ch: Pick<LookChange, "scope" | "targetId">, snap
   const is = isObj(now) ? now : {};
   if (ch.scope === "part") {
     const body: Record<string, unknown> = {};
-    if (!same(was["content_json"], is["content_json"])) body["content_json"] = was["content_json"];
+    if (!same(was["content_json"], is["content_json"])) Object.assign(body, { content_json: was["content_json"], undo: true });
     for (const f of SECTION_FIELDS) if (!same(was[f], is[f])) body[f] = was[f] ?? null;
     return Object.keys(body).length ? [{ method: "PATCH", url: `${LG}/sections/${id}`, body }] : [];
   }
