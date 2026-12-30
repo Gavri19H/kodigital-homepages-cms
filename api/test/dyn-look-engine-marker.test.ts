@@ -1,5 +1,5 @@
 import { withLogoChip } from "./helpers/no-logo-chip";
-import { withNumber23 } from "./helpers/recorded-page";
+import { withNumber23, withoutFirstMoment } from "./helpers/recorded-page";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { LeadgenPublicConfig } from "../src/public/leadgen/config-dto";
@@ -98,6 +98,7 @@ async function checkPreview(content: object, expectedPacks: string[]) {
 
 const files = (...packs: string[]) => [LG_DYN_ENGINE_FILE, ...packs.map(name => LG_DYN_PACKS[name]!.file)].sort();
 // Full response bytes captured before the marker fix at f8d47a229 with PARTPACKS applied.
+// T455.2-10 and T455.2-11 added the line behind Back and the waiting of an early Continue: exactly these are taken out first.
 const digest = (html: string) => createHash("sha256").update(html).digest("hex");
 
 it("keeps the dynamic config and all five scripts when a look save clears the last answer style", async () => {
@@ -138,7 +139,7 @@ it("preserves the served bytes when only the frame progress style selects the dy
   expect(scripts).toEqual(files("l1", "l6-text", "l6-progress"));
   expect(html).not.toContain(dynamicControlCss);
   const normalized = html.replace(/(\/lg\/runtime\/dyn\/[a-z0-9-]+)\.[a-f0-9]{8}\.js\b/g, "$1.js");
-  expect(digest(withLogoChip(normalized))).toBe("7f4d6bcd12874a2f88ad2f8d2622f8e7e854f319cf7c2cc790719a40ef0354a2");
+  expect(digest(withLogoChip(withoutFirstMoment(normalized)))).toBe("7f4d6bcd12874a2f88ad2f8d2622f8e7e854f319cf7c2cc790719a40ef0354a2");
 });
 
 it("preserves the served bytes of a classic funnel", async () => {
@@ -146,5 +147,5 @@ it("preserves the served bytes of a classic funnel", async () => {
   const { html, scripts } = await page();
   expect(scripts).toEqual([]);
   expect(html).not.toContain("/lg/runtime/dyn/");
-  expect(digest(withNumber23(html))).toBe("02ef50f5bacc80956dd701f15291dd754c542746173a27a140ed6522ebfcc2bf");
+  expect(digest(withoutFirstMoment(withNumber23(html)))).toBe("02ef50f5bacc80956dd701f15291dd754c542746173a27a140ed6522ebfcc2bf");
 });
