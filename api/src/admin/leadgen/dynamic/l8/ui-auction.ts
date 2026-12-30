@@ -96,7 +96,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
       ).join("")}</div>
       <div class="table-wrapper"><table class="table"><thead><tr><th>Product offer</th><th>Provider</th><th>Mode</th><th>Share %</th><th></th></tr></thead>
       <tbody id="l8-members">${auction.members.map(memberRow).join("")}</tbody></table></div>
-      <p class="form-help" data-l8-share-help>${builder ? "Shares set visitor proportions." : "Share % splits the visitors. Each keeps the same offer until the shares change."}</p>
+      <p class="form-help" data-l8-share-help>${builder ? "Shares set visitor proportions. A visitor keeps getting the same offer while the shares stay the same." : "Share % splits the visitors. Each keeps the same offer until the shares change."}</p>
       <div id="l8-share-bar" role="group" aria-label="Share bar">${segments.join("")}</div>
       <p id="l8-no-members"${names.size ? " hidden" : ""}>No product offers in this auction.</p>
       <p id="l8-total">Shares add up to ${sum} %${sum === 100 ? "" : proportional}</p>
