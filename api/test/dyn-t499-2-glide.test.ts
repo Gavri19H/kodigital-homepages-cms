@@ -10,6 +10,8 @@ type Finger = "left" | "right";
 type Pick = "tap" | "keyboard";
 type Again = "away" | "away while narrowing";
 const noGlide = "SCENE: no glide at the pick";
+const missed = "SCENE: the tap misses the tab";
+const tapClickMs = 400;
 
 async function limit<T>(what: string, work: Promise<T>, ms = 5000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -76,6 +78,45 @@ function touch(cdp: CDPSession, type: "touchStart" | "touchMove" | "touchEnd", x
   }));
 }
 
+async function position(p: Page, cdp: CDPSession, row: Locator, finger: Finger) {
+  const { before, goal } = await row.evaluate((el: any, finger) => ({
+    before: Number(el.scrollLeft), goal: finger === "left" ? 0 : el.scrollWidth - el.clientWidth,
+  }), finger);
+  if (before === goal) return;
+
+  // Drag opposite the upcoming stroke. As in swipeAway, use actual touch
+  // moves and verify displacement before depending on a scrollend.
+  const box = (await row.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const end = await watchEnd(row);
+  await touch(cdp, "touchStart", x, y);
+  for (const dx of [20, 50, 100, 160]) await touch(cdp, "touchMove", x + Math.sign(before - goal) * dx, y);
+  await touch(cdp, "touchEnd", x, y);
+  await settle(p);
+  const offset = () => row.evaluate((el: any) => Number(el.scrollLeft));
+  const after = await offset();
+  check(after !== before, "SCENE: positioning swipe did not move", { before, goal, after });
+  await end.evaluate(wait => wait());
+  const start = await offset();
+  check(start === goal, "SCENE: wrong starting edge", { before, goal, after, start });
+}
+
+// A native fling can consume the tap. For this plant only, move a pixel
+// per frame until the trusted click, then use the same continuation as Enter.
+async function startTapPlant(row: Locator) {
+  await row.evaluate((el: any) => {
+    const w = el.ownerDocument.defaultView;
+    let clicked = false;
+    el.addEventListener("click", (event: any) => { if (event.isTrusted) clicked = true; }, true);
+    const advance = () => {
+      if (clicked || el.scrollLeft >= el.scrollWidth - el.clientWidth) return;
+      el.scrollLeft += 1;
+      w.requestAnimationFrame(advance);
+    };
+    w.requestAnimationFrame(advance);
+  });
+}
+
 // Only the two planted picks of General drive the row. The probe stays read-only.
 async function plantGlide(row: Locator) {
   await limit("PLANT NOT SEEN: glide frames and first and last scrollend", row.evaluate(async (el: any) => {
@@ -104,7 +145,8 @@ async function pickDuringGlide(p: Page, cdp: CDPSession, row: Locator, target: L
   planted: boolean) {
   const sign = finger === "left" ? 1 : -1;
   const end = await watchEnd(row);
-  const probe = await target.evaluateHandle((tab: any, { sign, how }) => {
+  const scripted = planted && how === "tap";
+  const probe = await target.evaluateHandle((tab: any, { sign, how, scripted, tapClickMs }) => {
     const row = tab.parentElement, w = tab.ownerDocument.defaultView;
     const box = row.getBoundingClientRect();
     let ended = false, released = false, done = false;
@@ -127,21 +169,35 @@ async function pickDuringGlide(p: Page, cdp: CDPSession, row: Locator, target: L
       }
       w.requestAnimationFrame(sample);
     };
-    row.addEventListener("scrollend", () => { ended = true; }, { once: true });
-    row.addEventListener("touchend", () => {
+    const start = () => {
       released = true;
       w.requestAnimationFrame(sample);
-    }, { once: true, passive: true });
+    };
+    // Each scripted step can emit scrollend. Still require two moving
+    // samples at pointerdown, and keep every scrollend in the travel trace.
+    if (scripted) start();
+    else {
+      row.addEventListener("scrollend", () => { ended = true; }, { once: true });
+      row.addEventListener("touchend", start, { once: true, passive: true });
+    }
 
+    const selection = () => Array.from(row.querySelectorAll('[role="tab"]'),
+      (button: any) => button.getAttribute("aria-selected")).join(",");
+    const before = selection();
     // The press can stop momentum and deliver scrollend before the click.
     // Freeze the two preceding frames at input, but keep sampling through rest.
-    const pick = new Promise<{ frames: (number | undefined)[]; ended: boolean; glide: boolean }>(resolve => {
-      w.addEventListener(how === "tap" ? "pointerdown" : "keydown", (event: any) => {
-        if (!released || !event.isTrusted || trace.length || (how === "keyboard" && event.key !== "Enter")) return;
-        note(event.type);
-        resolve({ frames: [previous, latest], ended, glide: moving() });
-      }, { capture: true, passive: true });
-    });
+    let input: { frames: (number | undefined)[]; ended: boolean; glide: boolean; onTarget: boolean } | undefined;
+    let clicked: Promise<boolean>;
+    let recordClick: ((onTarget: boolean) => void) | undefined;
+    w.addEventListener(how === "tap" ? "pointerdown" : "keydown", (event: any) => {
+      if (!recordClick || input || !event.isTrusted) return;
+      if (how === "tap" ? event.pointerType !== "touch" : event.key !== "Enter") return;
+      if (!done) note(event.type);
+      input = { frames: [previous, latest], ended, glide: moving(), onTarget: event.target === tab };
+    }, { capture: true, passive: true });
+    w.addEventListener("click", (event: any) => {
+      if (input && event.isTrusted) recordClick?.(event.target === tab);
+    }, true);
     // At the event target, capture runs before Settings and our later
     // non-capture listener runs after it. Keep both sides, even within one frame.
     const bracket = (element: any, type: string) => {
@@ -150,6 +206,10 @@ async function pickDuringGlide(p: Page, cdp: CDPSession, row: Locator, target: L
     };
     bracket(tab, "focus");
     bracket(tab, "click");
+    let travelAtClick: number | undefined;
+    tab.addEventListener("click", (event: any) => {
+      if (scripted && input && event.isTrusted && !done) travelAtClick = travel;
+    });
     bracket(row, "scrollend");
     // Settings observes the same boxes. Our later observer reads after its
     // reveal, with this frame's animation callback as the pre-resize sample.
@@ -158,50 +218,67 @@ async function pickDuringGlide(p: Page, cdp: CDPSession, row: Locator, target: L
     });
     sizes.observe(row);
     for (const button of row.querySelectorAll('[role="tab"]')) sizes.observe(button);
-    const activated = new Promise<void>(resolve => {
-      tab.addEventListener("click", (event: any) => {
-        if (trace.length && event.isTrusted) resolve();
-      }, { once: true });
-    });
     return {
       center: { x: box.left + box.width / 2, y: box.top + box.height / 2 },
-      async ready() {
-        while (!ended && !moving()) await new Promise(resolve => w.requestAnimationFrame(resolve));
+      async ready(control: boolean) {
+        while (!control && !ended && !moving()) await new Promise(resolve => w.requestAnimationFrame(resolve));
+        input = undefined;
+        clicked = new Promise(resolve => { recordClick = resolve; });
         const r = tab.getBoundingClientRect();
         const left = Math.max(box.left, r.left), right = Math.min(box.right, r.right);
         return { released, ended, previous, latest, moving: moving(), left, right, y: (r.top + r.bottom) / 2 };
       },
-      pick, activated,
+      async result() {
+        const click = how === "keyboard" ? await clicked : await Promise.race([
+          clicked, new Promise<null>(resolve => w.setTimeout(() => resolve(null), tapClickMs)),
+        ]);
+        recordClick = undefined;
+        return { input, click };
+      },
       stop() {
         done = true;
         sizes.disconnect();
         note("rest");
-        return { trace, travel };
+        const travelAfterClick = travelAtClick === undefined ? 0 : travel - travelAtClick;
+        return { trace, travel, travelAfterClick, before, after: selection() };
       },
     };
-  }, { sign, how });
-  const { x, y } = await probe.evaluate(v => v.center);
-  // Short stroke, fast release. Leave room for inertia even on a nearly fitting row.
-  const t = Date.now() / 1000 - 0.065;
-  await touch(cdp, "touchStart", x, y, t);
-  for (const dx of [5, 10, 15, 20]) await touch(cdp, "touchMove", x - sign * dx, y, t + dx * 0.003);
-  await touch(cdp, "touchEnd", x, y, t + 0.065);
-  const point = await limit(noGlide + " (two moving frames after release)", probe.evaluate(v => v.ready()));
-  check(point.released && point.moving, noGlide, point);
-  if (how === "tap") {
-    check(point.right > point.left, "SCENE: no visible tap target", point);
-    const at = (point.left + point.right) / 2;
-    await touch(cdp, "touchStart", at, point.y);
-    await touch(cdp, "touchEnd", at, point.y);
-  } else {
-    await limit("Enter on the gliding row", p.keyboard.press("Enter"));
+  }, { sign, how, scripted, tapClickMs });
+  if (scripted) await startTapPlant(row);
+  else {
+    const { x, y } = await probe.evaluate(v => v.center);
+    // Short stroke, fast release. Leave room for inertia even on a nearly fitting row.
+    const t = Date.now() / 1000 - 0.065;
+    await touch(cdp, "touchStart", x, y, t);
+    for (const dx of [5, 10, 15, 20]) await touch(cdp, "touchMove", x - sign * dx, y, t + dx * 0.003);
+    await touch(cdp, "touchEnd", x, y, t + 0.065);
   }
-  const pick = await limit(noGlide + " (trusted " + how + " input)", probe.evaluate(v => v.pick));
-  check(pick.glide, noGlide, pick);
-  await limit("trusted " + how + " click on the intended tab", probe.evaluate(v => v.activated));
-  if (planted) await plantGlide(row);
+  async function press(control: boolean) {
+    const point = await limit(noGlide + " (two moving frames)", probe.evaluate((v, rest) => v.ready(rest), control));
+    if (!control) check(point.released && point.moving, noGlide, point);
+    if (how === "tap") {
+      check(point.right > point.left, missed, point);
+      const at = (point.left + point.right) / 2;
+      await touch(cdp, "touchStart", at, point.y);
+      await touch(cdp, "touchEnd", at, point.y);
+    } else {
+      await limit("Enter on the gliding row", p.keyboard.press("Enter"));
+    }
+    const { input, click } = await limit("trusted " + how + " input", probe.evaluate(v => v.result()));
+    check(input?.onTarget && click !== false, how === "tap" ? missed : "Enter missed the tab", { input, click });
+    if (!control) check(input.glide, noGlide, input);
+    return { ...input, click };
+  }
+  const pick = await press(false);
+  if (planted && pick.click) await plantGlide(row);
   await finish(end, "picked row");
-  return { ...pick, ...await probe.evaluate(v => v.stop()) };
+  const measurement = await probe.evaluate(v => v.stop());
+  async function control() {
+    const retry = await press(true);
+    check(retry.click, missed, retry);
+    check(await target.getAttribute("aria-selected") === "true", "resting tap did not select the tab", retry);
+  }
+  return { ...pick, ...measurement, control };
 }
 
 async function swipeAway(p: Page, cdp: CDPSession, row: Locator, again: Again) {
@@ -247,6 +324,8 @@ async function swipeAway(p: Page, cdp: CDPSession, row: Locator, again: Again) {
 }
 
 async function trial(name: string, edge: Edge, how: Pick, finger: Finger, scenario?: Again | "planted") {
+  const planted = scenario === "planted";
+  let summary = "SCENE FAILED | TRAVEL n/a | tab whole n/a";
   const s = await limit("Settings stage", stage(), 15000);
   try {
     s.site("east");
@@ -272,17 +351,10 @@ async function trial(name: string, edge: Edge, how: Pick, finger: Finger, scenar
     if (how === "tap") await tab("Ads").focus();
     await limit("starting focus and layout", settle(p));
     const away = edge === "General" ? "left" : "right";
-    if (finger !== away) {
-      const box = (await row.boundingBox())!;
-      const end = await watchEnd(row);
-      await limit("positioning swipe", cdp.send("Input.synthesizeScrollGesture", {
-        x: box.x + box.width / 2, y: box.y + box.height / 2, gestureSourceType: "touch",
-        xDistance: away === "left" ? -130 : 130, speed: 700, preventFling: false,
-      }));
-      await finish(end, "positioning swipe");
-    }
+    if (finger !== away) await limit("positioning swipe", position(p, cdp, row, finger));
+    const startSelected = await tab("Ads").getAttribute("aria-selected");
+    check(startSelected === "true", "SCENE: start tab not selected", startSelected);
     check(await target.getAttribute("aria-selected") === "false", "unselected before pick", edge);
-    const planted = scenario === "planted";
     const pick = await pickDuringGlide(p, cdp, row, target, how, finger, planted);
     const measure = () => target.evaluate((tab: any) => {
       const row = tab.parentElement, r = row.getBoundingClientRect(), b = tab.getBoundingClientRect();
@@ -292,18 +364,29 @@ async function trial(name: string, edge: Edge, how: Pick, finger: Finger, scenar
     // Judge the pick at rest before a deliberate swipe can move it out of view.
     const rest = await measure();
     const whole = rest.tab[0] >= rest.row[0] - 1 && rest.tab[1] <= rest.row[1] + 1;
-    const outcome = pick.travel === 0 ? "STOPPED" : whole ? "TRAVELLED and whole" : "TRAVELLED and cut off";
+    const outcome = !pick.click ? "NO PICK" : pick.travel === 0 ? "STOPPED"
+      : whole ? "TRAVELLED and whole" : "TRAVELLED and cut off";
+    summary = `${outcome} | TRAVEL ${pick.travel} px | tab whole ${whole ? "yes" : "no"}`;
     const report = {
       name, frames: pick.frames, scrollLeftAtPick: pick.trace[0]!.scrollLeft,
       TRAVEL: { px: pick.travel, method: "sum in glide direction outside focus, click, scrollend and ResizeObserver reveals" },
-      trace: pick.trace, OUTCOME: outcome, rest,
+      onTarget: pick.onTarget, click: pick.click, trace: pick.trace, OUTCOME: outcome, rest,
     };
     let second: Awaited<ReturnType<typeof swipeAway>> | undefined;
     let final = rest;
     try {
       if (planted) {
+        if (how === "tap") check(pick.travelAfterClick > 0, "PLANT NOT SEEN", report);
         check(outcome === "TRAVELLED and cut off" && rest["aria-selected"] === "true",
           "PLANT NOT SEEN", report);
+        return;
+      }
+      if (!pick.click) {
+        console.log("OUTCOME NO PICK", { before: pick.before, after: pick.after });
+        check(pick.before === pick.after && rest["aria-selected"] === "false",
+          "selection changed without a click", { before: pick.before, after: pick.after, rest });
+        await pick.control();
+        final = await measure();
         return;
       }
       check(rest["aria-selected"] === "true", "picked " + edge, rest);
@@ -322,7 +405,14 @@ async function trial(name: string, edge: Edge, how: Pick, finger: Finger, scenar
     } finally {
       console.log("PICK " + JSON.stringify({ ...report, second, end: final }));
     }
-  } finally { await limit("stage close", s.close(), 10000); }
+  } catch (error) {
+    if (planted && error instanceof Error && !error.message.includes("PLANT NOT SEEN"))
+      throw new Error("PLANT NOT SEEN: " + error.message, { cause: error });
+    throw error;
+  } finally {
+    console.log(name + " | " + summary);
+    await limit("stage close", s.close(), 10000);
+  }
 }
 
 describe("T499.2 Settings 390px", () => {
@@ -335,7 +425,7 @@ describe("T499.2 Settings 390px", () => {
     }
   }
   for (const again of ["away", "away while narrowing"] as const) {
-    const name = "keyboard General then swipe " + again;
+    const name = (again === "away while narrowing" ? "older fault: " : "") + "keyboard General then swipe " + again;
     it(name, () => trial(name, "General", "keyboard", "left", again), 90000);
   }
   for (const how of ["tap", "keyboard"] as const) {
