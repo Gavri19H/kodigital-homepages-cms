@@ -138,23 +138,92 @@ for (const [name, group] of times) {
   table.push([name, mean(live, elapsed), mean(newer, elapsed), both(r => r.serverMs), both(r => r.page?.sum),
     both(r => r.restWithoutPause ?? r.rest)]);
 }
-const widths = table[0].map((_, i) => Math.max(...table.map(row => String(row[i]).length)));
+function format(rows) {
+  const widths = rows[0].map((_, i) => Math.max(...rows.map(row => String(row[i]).length)));
+  return rows.map(row => row.map((v, i) => i ? String(v).padStart(widths[i]) : v.padEnd(widths[i])).join(" | "));
+}
+
+const location = fn => fn.url + ":" + fn.line + ":" + fn.column;
+function cpuLines(name, group) {
+  const paired = group.filter(p => p.live.row.cdp?.cpu?.profiles && p.new.row.cdp?.cpu?.profiles);
+  if (!paired.length) return [];
+  const functions = new Map();
+  for (const pair of paired) for (const side of ["live", "new"]) {
+    const { self, total, other } = pair[side].row.cdp.cpu;
+    const seen = new Set();
+    for (const fn of [...self, ...total, ...other]) {
+      const place = location(fn);
+      if (seen.has(place + " " + fn.name)) continue; // in both top lists
+      seen.add(place + " " + fn.name);
+      // Inline scripts can move by thousands of lines between builds.
+      const key = JSON.stringify([fn.name, fn.url.replace(/^inline #\d+$/, "inline"), fn.source?.trim() || place]);
+      const entry = functions.get(key) ?? { fn, selfMs: [0, 0], totalMs: [0, 0] };
+      const i = side === "live" ? 0 : 1;
+      entry[side] = place;
+      for (const field of ["selfMs", "totalMs"]) entry[field][i] += fn[field] / paired.length;
+      functions.set(key, entry);
+    }
+  }
+  const lines = [];
+  for (const field of ["selfMs", "totalMs"]) {
+    const diff = f => f[field][1] - f[field][0];
+    lines.push("", name + " · " + (field === "selfMs" ? "SELF" : "TOTAL") + " (mean ms, 1280, n=" + paired.length + ")",
+      "    live |      new |    delta | function · live → new location · inline source");
+    for (const f of [...functions.values()].filter(f => f[field].some(Boolean))
+      .sort((a, b) => Math.abs(diff(b)) - Math.abs(diff(a))).slice(0, 15)) {
+      const where = f.live === f.new ? f.live : (f.live ?? "—") + " → " + (f.new ?? "—");
+      lines.push([...f[field], diff(f)].map(n => n.toFixed(2).padStart(8)).join(" | ") +
+        " | " + f.fn.name + " · " + where + (f.fn.source ? " · " + f.fn.source : ""));
+    }
+  }
+  return lines;
+}
+
+function pageLines() {
+  if (!ordered.some(p => p.live?.row.cdp || p.new?.row.cdp)) return [];
+  const out = ["", "PAGE WORK (means, live / new, durations in ms, counts are changes)",
+    "390 has no CPU profiling. At 1280 only Save, Reload section and Open section include profiler overhead (1 ms sampling).",
+    "CDP includes settling time. Step times exclude walk pauses. Two profiles split at the held navigation response omit the stop/start gap.",
+    "CPU delta = new − live, ranked by absolute change. Inline matches use name, URL and source excerpt. A missing side has zero samples."];
+  for (const width of [390, 1280]) {
+    const rows = [["kind of press · " + width, "step ms", "style rounds", "style ms", "layouts", "layout ms", "script ms"]];
+    for (const [name, group] of times) {
+      const pairs = group.filter(p => p.live.row.width === width && p.live.row.cdp?.metrics && p.new.row.cdp?.metrics);
+      if (!pairs.length) continue;
+      const both = get => ["live", "new"].map(side => mean(pairs, p => get(p[side].row))).join(" / ");
+      rows.push([name, both(elapsed), ...["RecalcStyleCount", "RecalcStyleDuration", "LayoutCount", "LayoutDuration", "ScriptDuration"]
+        .map(key => both(r => r.cdp.metrics[key]))]);
+    }
+    if (rows.length > 1) out.push("", ...format(rows));
+  }
+  for (const name of ["Save", "Reload section", "Open section"]) out.push(...cpuLines(name, times.get(name) ?? []));
+  for (const p of ordered) for (const side of ["live", "new"]) {
+    for (const note of p[side]?.row.cdp?.notes ?? []) out.push(p.id + " " + side + " · " + note);
+  }
+  return out;
+}
 const summary = ["WORTH LOOKING AT", ...(important.size ? lines(important, true) : ["None"]),
   "", "OTHER DIFFERENCES AND DIAGNOSTICS", ...lines(other, false), ...counts,
   "", "TIMES (mean ms, successful pairs, walkPause excluded where recorded)",
   "Server / page / rest columns show live / new. Server runs in the walk process and may overlap page work. — = unavailable.",
-  ...table.map(row => row.map((v, i) => i ? String(v).padStart(widths[i]) : v.padEnd(widths[i])).join(" | ")), ""].join("\n");
+  ...format(table), ...pageLines(), ""].join("\n");
 writeFileSync(join(root, "different.txt"), summary);
 
 function column(name, record) {
   if (!record) return '<div><strong>' + name + ' · Missing step</strong></div>';
   const { row, folder, raw } = record;
+  const cpu = row.cdp?.cpu;
+  const detail = cpu ? JSON.stringify(row, (_, value) => value === cpu ? undefined : value) : raw;
+  const list = field => cpu[field].map(fn => fn[field + "Ms"].toFixed(2).padStart(8) + "  " + fn.name + " · " +
+    location(fn) + (fn.source ? " · " + fn.source : ""));
+  const profile = cpu ? "<details><summary>CPU · 1 ms sampling · " + cpu.profiles + " recording(s)</summary><pre>" +
+    escape([JSON.stringify(cpu.special), "SELF ms", ...list("self"), "", "TOTAL ms", ...list("total")].join("\n")) + "</pre></details>" : "";
   const pictures = (row.images ?? []).map(image => {
     const href = link(resolve(folder, image));
     return '<a href="' + href + '"><img loading="lazy" alt="' + escape(row.action) + '" src="' + href + '"></a>';
   }).join("");
   return `<div><h3>${name} · ${escape(elapsed(row))} ms ${row.failed ? "<strong>Failed</strong>" : ""}</h3>
-    ${pictures || "<p>Picture unavailable</p>"}<pre>${escape(raw)}</pre></div>`;
+    ${pictures || "<p>Picture unavailable</p>"}${profile}<pre>${escape(detail)}</pre></div>`;
 }
 const sections = ordered.map(item => `<section id="${escape(item.id)}" class="${item.reasons.length ? "changed" : ""}">
   <h2><a href="#${escape(item.id)}">${escape(title(item))}</a>
