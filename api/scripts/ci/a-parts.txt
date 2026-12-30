@@ -1,0 +1,3 @@
+motion red then green | $V test/dyn-r2-entrance-edited.test.ts; echo "RED STATUS $?"; (cd .. && git apply api/scripts/ci/a-patches/motion.patch); git diff --stat; $V test/dyn-r2-entrance-edited.test.ts test/dyn-t436-1-motion.test.ts test/dyn-look-l1-css.test.ts; s=$?; echo "GREEN STATUS $s"; exit $s
+stuck page, label off then on | (cd .. && git apply api/scripts/ci/a-patches/label.patch); git diff --stat; timeout 400 $V test/p07-unmatched-preset-chip.test.ts -t "a stored exact headline size"; s=$?; echo "LINE OFF STATUS $s"; git checkout -q -- src; timeout 200 $V test/p07-unmatched-preset-chip.test.ts -t "a stored exact headline size"; echo "LINE ON STATUS $?"; exit $s
+pixels | timeout 900 $V test/dyn-r2-pixels.test.ts; s=$?; echo "PIXELS STATUS $s"; exit $s
