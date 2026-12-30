@@ -156,6 +156,21 @@ function measure(o: Region): Finding[] {
     }
     return !isLabel(e) || !/[\p{L}\p{N}]/u.test(own(e)) ? "" : getComputedStyle(e).textTransform === "uppercase" ? "head" : "label"; // the heads in small capitals over groups: 9.5
   };
+  // Tabs that touch and share one line are ONE bar: 7 at its two ends, 0 between. Says on which sides a tab is joined; null = a loose tab.
+  const joined = (e: Element) => {
+    const TAB = "[data-look-tab-toggle]";
+    if (!e.matches(TAB)) return null;
+    const rowOf = (x: Element) => { let p = x.parentElement; while (p && getComputedStyle(p).display === "contents") p = p.parentElement; return p; };
+    const line = (x: Element, d: string) => { const s = getComputedStyle(x) as any; return parseFloat(s[`border${d}Width`]) > 0 && s[`border${d}Style`] !== "none" && hex(s[`border${d}Color`]) ? [s[`border${d}Width`], s[`border${d}Style`], s[`border${d}Color`]].join(" ") : ""; };
+    const touch = (a: Element, b: Element) => {
+      const A = box(a), B = box(b), gap = B.left - A.right;
+      return gap > -0.1 && gap < 1.1 && Math.abs(A.top - B.top) < 0.1 && Math.abs(A.bottom - B.bottom) < 0.1 &&
+        ["Top", "Bottom"].every(d => line(a, d) && line(a, d) === line(b, d)) && !(line(a, "Right") && line(b, "Left"));
+    };
+    const T = all.filter(x => x !== e && x.matches(TAB) && rowOf(x) === rowOf(e));
+    const left = T.some(x => touch(x, e)), right = T.some(x => touch(e, x));
+    return left || right ? { left, right } : null;
+  };
   for (const e of all) {
     const s = getComputedStyle(e), t = own(e), k = kind(e), v = (k === "box" || k === "number") && (e as HTMLInputElement).value || t;
     if (!mine(e)) {
@@ -196,7 +211,11 @@ function measure(o: Region): Finding[] {
     if (!mine(e) && (k === "button" || k === "box" || k === "tile") && !(e.parentElement as HTMLElement).matches("[data-design=row]")) {
       const r = px(s.borderTopLeftRadius), line = parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== "none" || k !== "box";
       const radius = condition ? 5 : 7;
-      if (line && !near(r, radius) && !(k === "button" && near(r, 6))) say("Look", `corner ${s.borderTopLeftRadius} instead of ${radius}: ${name(e)}`);
+      const bar = joined(e);
+      if (bar) {
+        const is = [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius], l = bar.left ? 0 : 7, r = bar.right ? 0 : 7, want = [l, r, r, l];
+        if (is.some((c, i) => !near(px(c), want[i]!))) say("Look", `corner ${is.join(" ")} instead of ${want.join(" ")} in a joined row: ${name(e)}`);
+      } else if (line && !near(r, radius) && !(k === "button" && near(r, 6))) say("Look", `corner ${s.borderTopLeftRadius} instead of ${radius}: ${name(e)}`);
     }
   }
 
