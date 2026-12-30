@@ -2769,7 +2769,11 @@ function timelineLabel(p:Page,part:"Title"|"Button"){
   const caption=part==="Button" ? /^Button\s*[-·–]\s*Continue/ : /^Title\s*[-·–]\s*Sample headline/
   return visible(area(p),"[data-timing-part]>[role=button]").filter({hasText:caption})
 }
-async function pickTiming(p:Studio,part:"Title"|"Button",enter=false){
+async function onTimeline(p:Studio,part:"Title"|"Button"){
+  const names=await titleTimeline(p).allInnerTexts()
+  check(names.length===1 && names[0]!.includes(part),"Controls timeline selection "+part,names)
+}
+async function openTiming(p:Studio,part:"Title"|"Button",enter=false){
   const label=timelineLabel(p,part)
   if(enter){
     const action=label.locator("xpath=ancestor-or-self::*[self::button or @tabindex or @role='button'][1]")
@@ -2781,16 +2785,17 @@ async function pickTiming(p:Studio,part:"Title"|"Button",enter=false){
     .locator("xpath=ancestor-or-self::*[.//*[@data-timing-starts] and .//*[@data-timing-wait]][1]")
   await visible(row,"select[data-timing-starts],[data-timing-starts] + [data-choice-bar]").waitFor()
   await expect.poll(()=>visible(row,"[data-timing-desktop]").isEnabled(),{message:part+" Timing supported"}).toBe(true)
-  const selected=titleTimeline(p)
-  await proveFault(p,"Controls","lose timeline selection on "+(enter?"Enter":"click"),"timeline selection",selected,e=>{
-    e.removeAttribute("aria-current")
-    return ()=>e.setAttribute("aria-current","true")
-  },async()=>{
-    const names=await selected.allInnerTexts()
-    check(names.length===1 && names[0]!.includes(part),"Controls timeline selection "+part,names)
-  })
+  await onTimeline(p,part)
   const wait=visible(row,"[data-timing-wait] input,input[data-timing-wait]")
   await wait.waitFor()
+  return wait
+}
+async function pickTiming(p:Studio,part:"Title"|"Button",enter=false){
+  const wait=await openTiming(p,part,enter)
+  await proveFault(p,"Controls","lose timeline selection on "+(enter?"Enter":"click"),"timeline selection",titleTimeline(p),e=>{
+    e.removeAttribute("aria-current")
+    return ()=>e.setAttribute("aria-current","true")
+  },()=>onTimeline(p,part))
   return wait
 }
 async function lateRefusal(p:Studio,destination:"Button Wait"|"Button Content"){
@@ -2809,7 +2814,11 @@ async function lateRefusal(p:Studio,destination:"Button Wait"|"Button Content"){
   try{
     await jumpToTiming(p)
     await timingDevice(p,false)
-    if(timing)await pickTiming(p,"Title")
+    // The page gives an answer up after 15 seconds: the planted loss of the selection is shown before the Title change leaves.
+    if(timing){
+      await pickTiming(p,"Button")
+      await pickTiming(p,"Title")
+    }
     const {wait}=await titleControls(p)
     await wait.fill("1.3")
     await wait.press("Tab")
@@ -2819,14 +2828,14 @@ async function lateRefusal(p:Studio,destination:"Button Wait"|"Button Content"){
       await chooseRow(p,"next","part-button")
       await openTab(p,"Content")
     }
-    const field=timing ? await pickTiming(p,"Button") : label
+    const field=timing ? await openTiming(p,"Button") : label
     if(timing)same(Number(await field.inputValue()),.6,"Button Wait before late refusal")
     await field.fill(typed)
     const original=await field.elementHandle()
-    check(original,"missing focused "+destination,await seen(area(p)))
     const response=p.waitForResponse(r=>r.url().includes("/looks/plan") && r.status()===500 &&
       r.request().postDataJSON().part?.questionId===qid)
     release()
+    check(original,"missing focused "+destination,await seen(area(p)))
     await (await response).finished()
     await idlePaint(p)
     const intact=async()=>{
