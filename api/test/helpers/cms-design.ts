@@ -61,7 +61,8 @@ function measure(o: Region): Finding[] {
   const authored = (e: Element) => o.authoredText && e.matches(o.authoredText);
   const whole = (e: Element, plain = false): string => authored(e) ? "" : [...e.childNodes].map(n => n.nodeType === 3 ? (n as Text).data : n.nodeType === 1 && !(n as Element).matches("select, textarea, button, svg, .inp, .segA") && seen(n as Element) && !(plain && hex(getComputedStyle(n as Element).color) === "#8a93a3") ? whole(n as Element, plain) : "").join(" ").replace(/\s+/g, " ").trim();
   const words = (t: string) => t.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
-  const name = (e: Element) => (own(e) || e.getAttribute("aria-label") || e.getAttribute("placeholder") || (e as HTMLInputElement).value || e.tagName.toLowerCase()).slice(0, 40);
+  const LOOK_TAB = "[data-look-tab-toggle]"; // a tab of the look panel; its word stands in a label inside it
+  const name = (e: Element) => (own(e) || e.matches(LOOK_TAB) && e.textContent!.trim() || e.getAttribute("aria-label") || e.getAttribute("placeholder") || (e as HTMLInputElement).value || e.tagName.toLowerCase()).slice(0, 40);
   const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
   const px = (v: string) => Math.round(parseFloat(v) * 2) / 2;
 
@@ -134,7 +135,7 @@ function measure(o: Region): Finding[] {
     [e.textContent, e.getAttribute("aria-label"), e.title].some(t => /^(?:[+＋]\s*(?:Funnel|Page|Rule)|▶?\s*Preview)$/i.test(t?.trim() ?? "")));
   const boardPencil = (e: Element) => e.matches('[data-sec-chip] :is(.lg-chip-edit,[title="Edit screen"])');
   const boardSearch = (e: Element) => e.matches("input[data-lib-search], .lg-board-left input:is([placeholder='Search sections'],[aria-label='Search sections'])");
-  const kind = (e: Element): string => {
+  const kind = (e: Element, lookTab = true): string => {
     if (menuEntry(e)) return "menu entry";
     if (e.matches("input[type=button]")) return "button";
     if (drawn(e)) return "";
@@ -148,6 +149,7 @@ function measure(o: Region): Finding[] {
     if (e.matches("select, textarea, input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden]), .inp")) return e.matches("[type=number], .num, .cond *, [data-design=condition] *, [data-l12-rule] *") || px(getComputedStyle(e).width) < 60 ? "number" : "box";
     if (e.matches(".segA > b, [data-insp-form=joined] > button") || e.matches("button[aria-pressed], [role=radio]")) return "choice";
     if (e.matches("[role=menuitem], [role=menuitemradio], [role=option], .menu *, .li, [aria-haspopup=listbox], [aria-haspopup=dialog], .builder-pop :is(button, a)")) return "row";
+    if (lookTab && e.matches(`${LOOK_TAB}, [data-look-tab-label]`)) return "tab";
     if (parseFloat(getComputedStyle(e).borderTopLeftRadius) > 99) return ""; // a round label that can be pressed
     if (e.matches("button, [role=button]") && hex(getComputedStyle(e).borderTopColor) === "#e1e6ee" && parseFloat(getComputedStyle(e).borderTopWidth) > 0) return "box";
     if (e.matches("button, a, [role=button], .a-btn, .link, .add")) {
@@ -157,26 +159,31 @@ function measure(o: Region): Finding[] {
     return !isLabel(e) || !/[\p{L}\p{N}]/u.test(own(e)) ? "" : getComputedStyle(e).textTransform === "uppercase" ? "head" : "label"; // the heads in small capitals over groups: 9.5
   };
   // Tabs that touch and share one line are ONE bar: 7 at its two ends, 0 between. Says on which sides a tab is joined; null = a loose tab.
+  const rowOf = (x: Element) => { let p = x.parentElement; while (p && getComputedStyle(p).display === "contents") p = p.parentElement; return p; };
   const joined = (e: Element) => {
-    const TAB = "[data-look-tab-toggle]";
-    if (!e.matches(TAB)) return null;
-    const rowOf = (x: Element) => { let p = x.parentElement; while (p && getComputedStyle(p).display === "contents") p = p.parentElement; return p; };
+    if (!e.matches(LOOK_TAB)) return null;
     const line = (x: Element, d: string) => { const s = getComputedStyle(x) as any; return parseFloat(s[`border${d}Width`]) > 0 && s[`border${d}Style`] !== "none" && hex(s[`border${d}Color`]) ? [s[`border${d}Width`], s[`border${d}Style`], s[`border${d}Color`]].join(" ") : ""; };
     const touch = (a: Element, b: Element) => {
       const A = box(a), B = box(b), gap = B.left - A.right;
       return gap > -0.1 && gap < 1.1 && Math.abs(A.top - B.top) < 0.1 && Math.abs(A.bottom - B.bottom) < 0.1 &&
         ["Top", "Bottom"].every(d => line(a, d) && line(a, d) === line(b, d)) && !(line(a, "Right") && line(b, "Left"));
     };
-    const T = all.filter(x => x !== e && x.matches(TAB) && rowOf(x) === rowOf(e));
+    const T = all.filter(x => x !== e && x.matches(LOOK_TAB) && rowOf(x) === rowOf(e));
     const left = T.some(x => touch(x, e)), right = T.some(x => touch(e, x));
     return left || right ? { left, right } : null;
+  };
+  // The round knob of the approved switch: one white spot with a hard edge, no wider than the switch is high. Every other gradient is a colour run.
+  const knob = (e: Element) => {
+    const m = e.matches("input[type=checkbox], [role=switch]") &&
+      getComputedStyle(e).backgroundImage.match(/^radial-gradient\(circle at [\d.]+px [\d.]+(?:px|%), rgb\(255, 255, 255\) ([\d.]+)px, rgba\(\d+, \d+, \d+, 0\) ([\d.]+)px\)$/);
+    return !!m && +m[1]! <= 7.5 && +m[2]! >= +m[1]! && +m[2]! - +m[1]! <= 1;
   };
   for (const e of all) {
     const s = getComputedStyle(e), t = own(e), k = kind(e), v = (k === "box" || k === "number") && (e as HTMLInputElement).value || t;
     if (!mine(e)) {
       if (v && !/^["']?Inter\b/.test(s.fontFamily)) say("Look", `font ${s.fontFamily.split(",")[0]}: ${name(e)}`);
       const swatch = e.matches("[type=color], [data-design=swatch]") || !e.children.length && !t && box(e).width <= 24;
-      if (/gradient/.test(s.backgroundImage) && !swatch && !e.matches("select") && !e.matches(".a-canvas, .tr")) say("Look", `a colour run: ${name(e)}`);
+      if (/gradient/.test(s.backgroundImage) && !knob(e) && !swatch && !e.matches("select") && !e.matches(".a-canvas, .tr")) say("Look", `a colour run: ${name(e)}`);
       if (t && (+s.opacity < 0.4 || /, 0?\.[0-3]\d*\)$/.test(s.color))) say("Look", `words hardly to be seen: ${name(e)}`);
       if (!swatch) for (const c of [["words", t || v ? s.color : ""], ["ground", s.backgroundColor]] as const) { const h = hex(c[1]); if (h && !COLOURS.includes(h) && h !== WARNING[c[0]]) say("Look", `${c[0]} in ${h}: ${name(e)}`); }
       if (!swatch) for (const d of ["Top", "Right", "Bottom", "Left"]) if (parseFloat((s as any)[`border${d}Width`]) > 0 && (s as any)[`border${d}Style`] !== "none") { const h = hex((s as any)[`border${d}Color`]); if (h && !COLOURS.includes(h)) say("Look", `line in ${h}: ${name(e)}`); }
@@ -208,14 +215,39 @@ function measure(o: Region): Finding[] {
     } else if (!mine(e) && (k === "box" && parseFloat(s.borderTopWidth) > 0 || k === "button" && /[\p{L}\p{N}]/u.test(t) && near(px(s.borderTopLeftRadius), 7))) { const w = k === "box" ? [6, 8] : [5, 12]; if (!near(px(s.paddingTop), w[0]!) || !near(px(s.paddingLeft), w[1]!)) say("Look", `${k} inside ${s.paddingTop} x ${s.paddingLeft} instead of ${w.join(" x ")}: ${name(e)}`); }
     const condition = e.matches("[data-inspector-reqcond], [data-reqcond-wrap] :is(input,select)");
     if (k === "number" && !mine(e) && parseFloat(s.borderTopWidth) > 0 && !(condition ? [5] : [5, 7]).some(n => near(px(s.borderTopLeftRadius), n))) say("Look", `corner ${s.borderTopLeftRadius} instead of 5: ${name(e)}`);
-    if (!mine(e) && (k === "button" || k === "box" || k === "tile") && !(e.parentElement as HTMLElement).matches("[data-design=row]")) {
-      const r = px(s.borderTopLeftRadius), line = parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== "none" || k !== "box";
+    const shape = e.matches(LOOK_TAB) ? kind(e, false) : k; // the corner of a look tab goes by how it is drawn
+    if (!mine(e) && (shape === "button" || shape === "box" || shape === "tile") && !(e.parentElement as HTMLElement).matches("[data-design=row]")) {
+      const r = px(s.borderTopLeftRadius), line = parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== "none" || shape !== "box";
       const radius = condition ? 5 : 7;
       const bar = joined(e);
       if (bar) {
         const is = [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius], l = bar.left ? 0 : 7, r = bar.right ? 0 : 7, want = [l, r, r, l];
         if (is.some((c, i) => !near(px(c), want[i]!))) say("Look", `corner ${is.join(" ")} instead of ${want.join(" ")} in a joined row: ${name(e)}`);
-      } else if (line && !near(r, radius) && !(k === "button" && near(r, 6))) say("Look", `corner ${s.borderTopLeftRadius} instead of ${radius}: ${name(e)}`);
+      } else if (line && !near(r, radius) && !(shape === "button" && near(r, 6))) say("Look", `corner ${s.borderTopLeftRadius} instead of ${radius}: ${name(e)}`);
+    }
+  }
+
+  // The look panel's tabs: one row, one height, no word cut. A loose tab is 3 x 8 inside; the number of a joined
+  // row is still open (S0), so its padding is named only where a word is cut or the row breaks.
+  const lookTabs = all.filter(e => e.matches(LOOK_TAB) && !mine(e));
+  for (const row of new Set(lookTabs.map(rowOf))) {
+    const T = lookTabs.filter(e => rowOf(e) === row), lines: Element[][] = [];
+    for (const e of [...T].sort((a, b) => box(a).top - box(b).top)) {
+      const line = lines[lines.length - 1];
+      if (line && box(e).top < Math.min(...line.map(x => box(x).bottom)) - 1) line.push(e); else lines.push([e]);
+    }
+    if (lines.length > 1) say("Phone and computer", `tabs in ${lines.length} rows`);
+    if (lines.some(line => line.some(e => !near(box(e).height, box(line[0]!).height)))) say("Phone and computer", `tabs of different heights: ${T.map(name).join(", ").slice(0, 60)}`);
+    const clipped = (e: Element) => [e, ...e.querySelectorAll("*")].some(x => getComputedStyle(x).overflowX !== "visible" && x.scrollWidth > x.clientWidth + 1); // named below, with every other cut word
+    const spills = (e: Element) => { const range = document.createRange(), b = box(e); range.selectNodeContents(e); return [...range.getClientRects()].some(q => q.width > 0 && (q.left < b.left - 1 || q.right > b.right + 1)); };
+    for (const e of T) if (!clipped(e) && spills(e)) say("Phone and computer", `cut off: ${name(e)}`);
+    const inside = (e: Element) => { const s = getComputedStyle(e); return [px(s.paddingTop), px(s.paddingLeft)] as const; };
+    const bar = T.filter(joined);
+    if (bar.length && (lines.length > 1 || T.some(e => clipped(e) || spills(e)))) for (const p of new Set(bar.map(e => inside(e).join("x")))) say("Look", `tab padding ${p}`);
+    for (const e of T) {
+      if (joined(e) || bar.length && lines.some(line => line.length === 1 && line[0] === e)) continue; // the last tab of a broken bar
+      const [y, x] = inside(e);
+      if (!near(y, 3) || !near(x, 8)) say("Look", `tab inside ${y}px x ${x}px instead of 3 x 8: ${name(e)}`);
     }
   }
 
@@ -282,7 +314,7 @@ function measure(o: Region): Finding[] {
     const t = own(e) || (e.matches("select") ? (e as HTMLSelectElement).selectedOptions[0]?.text ?? "" : ""), r = box(e), s = getComputedStyle(e);
     if (!t && !e.matches("input, textarea, button, a, [role=button]")) continue;
     if (!scroller(e, true) && (r.right > rr.right + 1 || r.left < rr.left - 1)) say("Phone and computer", `stands past the edge: ${name(e)}`);
-    if (!mine(e) && s.overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1 && !e.matches("input, textarea") && !(s.textOverflow === "ellipsis" && !isLabel(e) && !e.matches("button, [role=tab]"))) say("Phone and computer", `cut off: ${name(e)}`);
+    if (!mine(e) && s.overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1 && !e.matches("input, textarea") && !(s.textOverflow === "ellipsis" && !isLabel(e) && !e.matches("button, [role=tab], [data-look-tab-label]"))) say("Phone and computer", `cut off: ${name(e)}`);
     // A list whose words stand whole beside it (a colour box: spot, name, list) isn't cut.
     const twin = e.matches("select") && [...(e.closest("[data-studio-colour], [data-look-control=colour]")?.querySelectorAll("*") ?? [])].some(x => x !== e && !x.matches("option, select") && seen(x) && own(x) === t && x.scrollWidth <= x.clientWidth + 1);
     const unseen = /, 0\)$|^transparent$/.test(s.color); // its words are transparent: the box beside it carries them and is measured itself
