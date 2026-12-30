@@ -37,6 +37,11 @@ beforeAll(() => {
 const path = "/api/admin/leadgen/dyn/l12/flow?quote_id=1";
 const hide = "Hide on this screen", back = "look/back-button", logo = "look/logo";
 const conflict = "Changed in another window. Copy your change, reload, then save again.";
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
 describe.each(["untouched", "weak"] as const)("%s ETags", mode => {
 let beforeWrite: (() => void) | undefined;
 let sectionRequest: (url: string, init: RequestInit) => Promise<Response>;
@@ -65,7 +70,7 @@ afterEach(() => db.close());
 async function read() {
   const reply = await route();
   expect(reply.status).toBe(200);
-  return (await reply.json()).settings;
+  return ((await reply.json()) as { settings: { screens?: unknown[] } }).settings;
 }
 
 async function open(send = route, revision?: string, mode?: "live" | "frame", storage = new Map<string, string>()) {
@@ -101,7 +106,7 @@ async function open(send = route, revision?: string, mode?: "live" | "frame", st
     if (path.endsWith("/quotes/lgq_one")) return Response.json({ funnels: [] });
     if (path.endsWith("/duplicate")) {
       const reply = await sectionRequest(path, init);
-      copies.push((await reply.clone().json()).public_id);
+      copies.push(((await reply.clone().json()) as { public_id: string }).public_id);
       return reply;
     }
     if (mode === "frame" && path.endsWith("/frame")) {
@@ -168,7 +173,7 @@ it("same Back button, the first window keeps Hide and the second keeps its draft
 
 it("Back and Logo survive when both fresh reads precede either write", async () => {
   let hold = false, reads = 0;
-  const both = Promise.withResolvers<void>();
+  const both = deferred<void>();
   async function overlap(init: RequestInit = {}) {
     const response = await route(init);
     if (hold && !init.method) {
@@ -322,7 +327,7 @@ it("the route refuses a new setting when the screen has left the funnel", async 
   const issues: unknown[] = [];
   const b = await open(async init => {
     const reply = await route(init);
-    if (reply.status === 400) issues.push(...(await reply.clone().json()).issues);
+    if (reply.status === 400) issues.push(...((await reply.clone().json()) as { issues: unknown[] }).issues);
     return reply;
   });
   b.pick(logo, hide);
@@ -346,7 +351,7 @@ it("the route accepts settings for a triggered pop-up with no placement", async 
   db.prepare("UPDATE leadgen_sections SET display_mode='popup', status='active' WHERE id=1").run();
   const rules = [{ id: "exit", popup: id, trigger: { kind: "back_press" }, where: [], once: false }];
   db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id,area,json) VALUES (1,'popups',?)").run(JSON.stringify({ rules }));
-  expect((await (await route()).json()).screens).not.toContainEqual(expect.objectContaining({ public_id: id }));
+  expect(((await (await route()).json()) as { screens: unknown[] }).screens).not.toContainEqual(expect.objectContaining({ public_id: id }));
   const b = await open();
   b.pick(back, hide);
   await b.save();
@@ -837,7 +842,7 @@ it("a lost Hide, Theme during its check, then a new Hide during the clear check"
 });
 
 it("5/14 Save stays busy, warns and blocks Edit a copy through the second question", async () => {
-  const hold = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+  const hold = deferred<void>(), started = deferred<void>();
   const calls: string[] = [];
   const b = await open(async (init = {}) => {
     if (init.method === "PUT") {
