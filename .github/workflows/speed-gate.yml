@@ -10,11 +10,11 @@ permissions:
 jobs:
   speed:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        from: [release]
+        set: ["K", "J", "M", "N", "X", "C2,L", "J2,N2", "XR,X+K+C2"]
     defaults:
       run:
         working-directory: api
@@ -29,6 +29,4 @@ jobs:
           cache-dependency-path: api/package-lock.json
       - run: npm ci
       - run: bash scripts/ci/install-browser.sh
-      - if: matrix.from == 'live'
-        run: git checkout a79bca325 -- src
-      - run: SEEN_AS=${{ matrix.from }} npx vitest run --maxWorkers=1 --reporter=verbose test/zz-has-why.test.ts 2>&1
+      - run: SEEN_AS=release SWITCHES="${{ matrix.set }}" npx vitest run --maxWorkers=1 --reporter=verbose test/zz-jk-why.test.ts 2>&1
