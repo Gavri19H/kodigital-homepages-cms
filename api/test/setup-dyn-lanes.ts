@@ -63,12 +63,34 @@ if (onGitHub() && /\/dyn-[a-z0-9-]+\.test\.ts$/.test(expect.getState().testPath 
 
 const simulate = onGitHub() && process.env.LG_AS_GITHUB === "1";
 
+// The switch: a fixed wait of the test also lets every open request of the page end (a request held longer than 2.5 s is held on purpose).
+function idle(page: any) { if (page.lgIdle) return; page.lgIdle = true; const open = new Map(); let last = 0; const counts = (q: any) => ["fetch", "xhr"].includes(q.resourceType());
+  page.on("request", (q: any) => { if (counts(q)) open.set(q, Date.now()); }); for (const e of ["requestfinished", "requestfailed"]) page.on(e, (q: any) => { if (open.delete(q)) last = Date.now(); });
+  const wait = page.waitForTimeout.bind(page);
+  page.waitForTimeout = async (ms: number) => { await wait(ms); for (const end = Date.now() + 8000; Date.now() < end;) { const now = Date.now(); if (![...open.values()].some(t => now - t < 2500) && now - last >= 400) return; await wait(50); } }; }
+let lateSeed = Number(process.env.LG_SHAKE || 1) * 7919; const lateNext = () => (lateSeed = (lateSeed * 48271) % 2147483647) / 2147483647;
+// Late answers at the server: the answer of every fetch waits, so the request stays open for the page and for the test.
+function late(owner: any) { if (owner.lgLate) return; owner.lgLate = true; const made = new WeakMap(), route = owner.route.bind(owner), un = owner.unroute.bind(owner);
+  owner.route = (u: any, h: any, o: any) => { let w = made.get(h); if (!w) made.set(h, w = async (r: any, q: any) => { if (["fetch", "xhr"].includes(q.resourceType()) && !q.lgWaited) { q.lgWaited = true; const send = r.fulfill.bind(r); r.fulfill = async (a: any) => { await new Promise(k => setTimeout(k, lateNext() < .35 ? 300 + lateNext() * 1500 : lateNext() * 60)); return send(a); }; } return h(r, q); }); return route(u, w, o); };
+  owner.unroute = (u: any, h: any) => un(u, h && (made.get(h) ?? h)); }
+// Planted fault: the server says yes to PATCH and PUT and stores nothing.
+function lost(owner: any) { if (owner.lgLost) return; owner.lgLost = true; const made = new WeakMap(), route = owner.route.bind(owner), un = owner.unroute.bind(owner);
+  owner.route = (u: any, h: any, o: any) => { let w = made.get(h); if (!w) made.set(h, w = async (r: any, q: any) => ["PATCH", "PUT"].includes(q.method()) && ["fetch", "xhr"].includes(q.resourceType()) ? r.fulfill({ status: 200, json: { ok: true } }) : h(r, q)); return route(u, w, o); };
+  owner.unroute = (u: any, h: any) => un(u, h && (made.get(h) ?? h)); }
 async function prepare(context: BrowserContext) {
   limits?.(context);
   const wider = simulate ? Number(process.env.LG_WIDER ?? 6) : 0;
   await context.addInitScript(installReady, wider);
+  if (process.env.LG_SHAKE) late(context);
+  if (process.env.LG_PLANT === "look") await context.addInitScript(() => { const put = () => { if (document.getElementById("zz-plant") || !document.head) return; const e = document.createElement("style"); e.id = "zz-plant"; e.textContent = "button,select,input,summary,label,[data-insp-control],[data-lg-choice],[data-lg-dyn-id],.lg-card-panel{margin-top:9px!important;letter-spacing:1.5px!important;color:rgb(200,0,200)!important}"; document.head.append(e); }; put(); document.addEventListener("DOMContentLoaded", put); new MutationObserver(put).observe(document, { childList: true, subtree: true }); });
+  if (process.env.LG_PLANT === "store") lost(context);
+  if (process.env.LG_PLANT === "size") await context.addInitScript(() => { const put = () => { if (document.getElementById("zz-plant") || !document.head) return; const e = document.createElement("style"); e.id = "zz-plant"; e.textContent = "*{font-size:19px!important;line-height:2!important;border-radius:3px!important}button,select,input,img,p,h1,h2,h3{max-width:71%!important}"; document.head.append(e); }; put(); document.addEventListener("DOMContentLoaded", put); new MutationObserver(put).observe(document, { childList: true, subtree: true }); });
+  if (process.env.LG_PLANT === "sent") await context.addInitScript(() => { const real = window.fetch, mark = (x: any): any => { if (x && typeof x === "object") { for (const k of Object.keys(x)) mark(x[k]); if (!Array.isArray(x)) x.zz_plant = 1; } return x; };
+    window.fetch = function (u: any, o: any) { if (o && typeof o.body === "string" && /^(PATCH|PUT|POST)$/i.test(o.method || "")) try { o = { ...o, body: JSON.stringify(mark(JSON.parse(o.body))) }; } catch { /* no JSON */ } return real.call(this, u, o); }; });
   const throttling = new WeakMap<Page, Promise<unknown>>();
   function attach(page: Page) {
+    if (process.env.LG_SHAKE) { late(page); idle(page); }
+    if (process.env.LG_PLANT === "store") lost(page);
     watchRequests(page);
     pageLimits?.(page);
     page.on("domcontentloaded", () => void page.evaluate(() => (globalThis as any).__lgRest?.sameDocument()).catch(() => {}));
