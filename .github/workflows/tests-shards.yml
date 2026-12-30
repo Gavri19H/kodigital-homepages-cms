@@ -5,8 +5,6 @@ name: Tests (shards)
 # workflow_call lets another workflow reuse the same shards later.
 
 on:
-  push:
-    branches: ['looks/**']
   workflow_dispatch:
   workflow_call:
 
