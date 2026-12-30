@@ -401,7 +401,10 @@ ${asks ? `  // As numbers: 50 and 50.00 are the same share. An emptied box is no
   submit.textContent = 'Save';
   submit.setAttribute('form', form.id);
   root.querySelector('[data-insp-host-save]').replaceWith(submit);
-  function paintShares() { submit.disabled = pending || shares() === savedShares; }
+  function paintShares() {
+    submit.disabled = pending || shares() === savedShares;
+    if (!submit.disabled && message.textContent === 'Saved') { message.textContent = ''; }
+  }
   form.addEventListener('input', paintShares);
   form.addEventListener('click', paintShares);
   new MutationObserver(paintShares).observe(form.querySelector('fieldset'), { attributes: true, attributeFilter: ['disabled'] });
