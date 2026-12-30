@@ -1,4 +1,4 @@
-import { CLASSIC_ELIGIBILITY_REASON_LABELS, LEADGEN_ELIGIBILITY_REASON_LABELS } from "../../ui-offers";
+import { CLASSIC_ELIGIBILITY_REASON_LABELS, LEADGEN_ELIGIBILITY_REASON_LABELS } from "../../eligibility-labels";
 import { escapeHtml } from "../../../templates/layout";
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { PREFLIGHT_BLOCK_CODE_LABELS } from "../../quotes-tabs/shared";
