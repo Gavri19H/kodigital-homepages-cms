@@ -907,6 +907,7 @@ export function widgetClientTable(lazy = false): string {
           alert.textContent = error && error.name === 'InspectorSaveError' ? error.message
             : 'Could not save the selected part. ' + failureReason(error, 'Its settings could not be read.');
           alert.hidden = false;
+          if (typeof showRefused === 'function') showRefused(alert);
         }
       }
     }, true);
