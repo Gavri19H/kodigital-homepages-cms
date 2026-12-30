@@ -265,6 +265,13 @@ interface FunnelInputs {
   baseline?: true;
 }
 
+// Start independent work now. Observe any rejection immediately but throw only where the
+// original reader needed this result (an earlier refusal may never need it).
+export function ahead<T>(read: Promise<T>): Promise<T> {
+  read.catch(() => {});
+  return read;
+}
+
 // Each funnel is read once; every change is decided over the same reads. `keep` (slice 3.1f): the funnels whose page
 // after the save carries a look, public id → original row (decide). `baseline` (G2): a funnel with no active version is
 // decided on its last archived version (loadFunnel), so a theme or frame edit cannot switch the engine its next version gets.

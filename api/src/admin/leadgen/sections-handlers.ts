@@ -52,7 +52,7 @@ import { picturePreviewBranding } from "./picture-preview-branding";
 // R2 P3 (element J) D2 — the SAME pure, synchronous frame-merge used just
 // below (resolveFrameComposition's own inputs) to find a footer's picked
 // legal-links leg before resolveSiteBranding runs.
-import { dedupeSharedFirstPage, getBundleQuote, getControlVariantForFunnel, loadSharedPages, loadVariantPages, resolveEffectiveFrameOnly, resolveQuoteDyn, sectionsFromPages, singleControlAssignmentDims } from "../../public/leadgen/resolver";
+import { dedupeSharedFirstPage, getBundleQuote, getControlVariantForFunnel, loadSharedPages, loadVariantPages, planPages, resolveEffectiveFrameOnly, resolveQuoteDyn, sectionsFromPages, singleControlAssignmentDims } from "../../public/leadgen/resolver";
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "../../public/leadgen/resolver";
 import { footerLegalPagePicks, parseSavedFrameTemplateDefaults, registeredFrameProgressStyle } from "../../public/leadgen/designs/frames";
 import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
@@ -124,7 +124,7 @@ import { applyPartLooksToNodes, applyQuotePartLooks, sectionLookKind } from "../
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
 import { frameChange, frameVersion } from "./frame-handlers";
-import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
+import { affectedFunnels, ahead, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
 import { partCountsInField, partKeptBack, partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
@@ -2437,6 +2437,7 @@ async function loadSavedFrameTemplateDefaults(
   db: D1Database,
   ftid: number | null,
   quotePublicId?: string,
+  prepared = false,
 ): Promise<EffectiveFrameConfig | null> {
   if (ftid !== null) {
     const row = await db
@@ -2457,9 +2458,39 @@ async function loadSavedFrameTemplateDefaults(
       .bind(quotePublicId)
       .first<{ frame_json: string | null }>();
     return row === null ? null : parseSavedFrameTemplateDefaults(row.frame_json);
-  } catch {
+  } catch (error) {
+    if (prepared) throw error;
     return null;
   }
+}
+
+async function previewFunnel(db: D1Database, publicId: string | null) {
+  return db.prepare("SELECT * FROM leadgen_funnels WHERE public_id = ? LIMIT 1")
+    .bind(publicId).first<LeadgenFunnelRow>();
+}
+
+async function drawingPages(db: D1Database, owner: "quote_id" | "variant_id", id: number) {
+  const pages = (await planPages(db, owner, [id])).get(id)!;
+  // Only the serial loaders can distinguish an empty page from missing attachments on a slotless shared page.
+  if (pages.some(page => page.slots.every(slot => slot.candidates.length === 0))) {
+    throw new Error("Preview page has no sections");
+  }
+  return pages;
+}
+
+// Missing identity refuses the frame. A missing bundle only disables the live page.
+async function previewQuoteId(db: D1Database, id: number) {
+  return db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ? LIMIT 1")
+    .bind(id).first<{ public_id: string }>();
+}
+
+function drawingQuote(db: D1Database, id: number) {
+  return {
+    identity: ahead(previewQuoteId(db, id)),
+    // getBundleQuote can also throw synchronously while preparing the query.
+    bundle: ahead(Promise.resolve().then(() => getBundleQuote(db, id))),
+    shared: ahead(drawingPages(db, "quote_id", id)),
+  };
 }
 
 // Parse + resolve the §13.4 frame_context body param. `explicitDesignId` is
@@ -2472,6 +2503,7 @@ async function resolveSectionPreviewFrame(
   raw: unknown,
   explicitDesignId: string | null,
   cache: KVNamespace,
+  drawingFunnel?: ReturnType<typeof previewFunnel>,
 ): Promise<SectionPreviewFrameResult> {
   if (!isRecord(raw)) {
     return {
@@ -2557,10 +2589,7 @@ async function resolveSectionPreviewFrame(
   if (Object.keys(fields).length > 0) return { kind: "invalid", fields };
 
   // Unknown funnel → 404 (§13.4).
-  const funnel = await db
-    .prepare("SELECT * FROM leadgen_funnels WHERE public_id = ? LIMIT 1")
-    .bind(funnelPublicId)
-    .first<LeadgenFunnelRow>();
+  const funnel = await (drawingFunnel ?? previewFunnel(db, funnelPublicId));
   if (funnel === null) return { kind: "not_found" };
   const refused = draftTheme === null ? [] : sentThemeProblems(draftTheme, parseJsonColumn(funnel.theme_json));
   if (refused.length) return { kind: "invalid", fields: { "frame_context.draft_theme": refused.map(p => p.message).join(" ") } };
@@ -2569,12 +2598,33 @@ async function resolveSectionPreviewFrame(
   // §11.1 progress total ride the variant).
   let variant: LeadgenFunnelVariantRow | null = null;
   let sectionCount = 1;
+  // Only an editor drawing with a named version has a pending funnel read.
+  const early = drawingFunnel ? drawingQuote(db, funnel.quote_id) : undefined;
+  let liveRead: ReturnType<typeof loadPreviewLivePage> | undefined;
+  let templateRead: ReturnType<typeof loadSavedFrameTemplateDefaults> | undefined;
+  let themeRead: ReturnType<typeof getThemeRecord> | undefined;
+  // An unsaved theme without looks of its own keeps the funnel's, as the theme save does (the version preview too).
+  const ownLooks = previewObject(funnel.theme_json)?.["looks"];
+  if (draftTheme !== null && draftTheme["looks"] === undefined && ownLooks !== undefined) draftTheme = { ...draftTheme, looks: ownLooks };
+  const funnelTheme = draftTheme ?? previewObject(funnel.theme_json);
+  const readTheme = async () => {
+    const id = winningThemeId(funnelTheme, parseJsonColumn(variant?.frame_overrides_json ?? null));
+    return id === null ? null : getThemeRecord(cache, id);
+  };
+  const readTemplate = (quoteId: string) => loadSavedFrameTemplateDefaults(
+    db, variant?.frame_template_id ?? funnel.frame_template_id, quoteId, !!early);
   if (variantPublicId !== null) {
     variant = await db
       .prepare("SELECT * FROM leadgen_funnel_variants WHERE public_id = ? AND funnel_id = ? LIMIT 1")
       .bind(variantPublicId, funnel.id)
       .first<LeadgenFunnelVariantRow>();
     if (variant === null) return { kind: "not_found" };
+    // Start the version's reads alongside the count. Observe failures in the original order below.
+    if (early) {
+      liveRead = ahead(loadPreviewLivePage(db, funnel, variant, early));
+      templateRead = ahead(early.identity.then(q => q && readTemplate(q.public_id)));
+      themeRead = ahead(readTheme());
+    }
     // Rework §4.3-11: the LIVE progress-bar total = shared-page sections +
     // the routed funnel's own sections (resolver.ts owns that exact
     // computation as a separate P1 slice — serve.ts's `resolved.sections`
@@ -2598,13 +2648,11 @@ async function resolveSectionPreviewFrame(
 
   // The owning quote's public id (root identity attr — the funnel always has
   // one; a broken FK degrades to Not Found rather than a corrupt render).
-  const quote = await db
-    .prepare("SELECT public_id FROM leadgen_quotes WHERE id = ? LIMIT 1")
-    .bind(funnel.quote_id)
-    .first<{ public_id: string }>();
+  const quote = await (early?.identity ?? previewQuoteId(db, funnel.quote_id));
   if (quote === null) return { kind: "not_found" };
   // R6-INT3: one read of the quote's saved dyn settings feeds both the header counter and the live dyn-page check.
-  const live = await loadPreviewLivePage(db, funnel, variant);
+  const live = await (liveRead ?? loadPreviewLivePage(db, funnel, variant));
+  if (early && live === null) return { kind: "not_found" }; // Let the serial read decide a missing bundle.
   const progressCounter = (live?.dyn?.quote as { progress?: { counter?: SectionPreviewFrame["progressCounter"] } } | undefined)
     ?.progress?.counter;
 
@@ -2617,11 +2665,7 @@ async function resolveSectionPreviewFrame(
   // as resolver.ts's resolveSavedFrameTemplateDefaultsFor and quotes-
   // handlers.ts's own loadSavedFrameTemplateDefaults: variant.frame_template_id
   // ?? funnel.frame_template_id ?? the per-quote default (quote.public_id).
-  const previewSavedTemplateDefaults = await loadSavedFrameTemplateDefaults(
-    db,
-    variant?.frame_template_id ?? funnel.frame_template_id,
-    quote.public_id,
-  );
+  const previewSavedTemplateDefaults = await (templateRead ?? readTemplate(quote.public_id));
 
   // site_id (C4): ANY CMS site is legal — branding preview needs no
   // activation and creates none. Unknown site → 404 (the variant-preview rule).
@@ -2667,15 +2711,9 @@ async function resolveSectionPreviewFrame(
   // funnel's stored theme_json for THIS render only (nothing persists) —
   // including for the winning-theme_id resolution, so a draft that is itself
   // a {theme_id} reference still fetches + composes its KV record.
-  // An unsaved theme without looks of its own keeps the funnel's, as the theme save does (the version preview too).
-  const ownLooks = previewObject(funnel.theme_json)?.["looks"];
-  if (draftTheme !== null && draftTheme["looks"] === undefined && ownLooks !== undefined) draftTheme = { ...draftTheme, looks: ownLooks };
   const effectiveThemeJson = draftTheme !== null ? JSON.stringify(draftTheme) : funnel.theme_json;
-  const funnelTheme = draftTheme ?? previewObject(funnel.theme_json);
-  const naturalThemeId = winningThemeId(funnelTheme, parseJsonColumn(variant?.frame_overrides_json ?? null));
   // D9/B3: with the funnel's own values beside theme_id on top, as the live page draws it.
-  const naturalThemeRecord = withFunnelOwnValues(
-    naturalThemeId !== null ? await getThemeRecord(cache, naturalThemeId) : null, effectiveThemeJson);
+  const naturalThemeRecord = withFunnelOwnValues(await (themeRead ?? readTheme()), effectiveThemeJson);
   // R2 P3 tail (item 4, coordinator-extended scope) — the SIBLING call the
   // named fix alone left blind: without saved_template_defaults here, a
   // template-seeded funnel (frame_config_json truly absent) resolved
@@ -2742,22 +2780,25 @@ async function resolveSectionPreviewFrame(
 // dyn comes from the quote's saved dyn settings, so a quote can be dyn through a quote-level setting alone (the
 // header progress counter). The preview builds the same config from the same stored rows the live resolver reads
 // (shared first page + the served version's pages, resolveQuoteDyn), so both sides take the same branch.
-async function loadPreviewLivePage(db: D1Database, funnel: LeadgenFunnelRow, variant: LeadgenFunnelVariantRow | null) {
+async function loadPreviewLivePage(db: D1Database, funnel: LeadgenFunnelRow, variant: LeadgenFunnelVariantRow | null,
+  early?: ReturnType<typeof drawingQuote>) {
   try {
+    const own = early && variant ? ahead(drawingPages(db, "variant_id", variant.id)) : undefined;
     const [bundleQuote, served] = await Promise.all([
-      getBundleQuote(db, funnel.quote_id),
+      early?.bundle ?? getBundleQuote(db, funnel.quote_id),
       variant !== null ? variant : getControlVariantForFunnel(db, funnel.id),
     ]);
     if (bundleQuote === null) return null;
     const { quote_settings_json: settings, ...quote } = bundleQuote;
     const [sharedPages, variantPages, { dyn }] = await Promise.all([
-      loadSharedPages(db, quote.id).catch(() => []),
-      served === null ? [] : loadVariantPages(db, served.id),
+      early?.shared ?? loadSharedPages(db, quote.id).catch(() => []),
+      served === null ? [] : own ?? loadVariantPages(db, served.id),
       // No served version: the quote's own areas still give the counter (the preview-progress.ts -1 idiom).
       resolveQuoteDyn(db, settings, { quoteId: quote.id, funnelId: funnel.id, variantId: served?.id ?? -1 }, funnel.theme_json),
     ]);
     return { quote, funnel, served, dyn, pages: dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length) };
   } catch (error) {
+    if (early) throw error;
     // An older schema without the dyn settings or page tables previews as before (no counter, no saved dyn).
     if (/no such (?:table|column)/i.test(String(error) + String((error as Error)?.cause ?? ""))) return null;
     throw error;
@@ -3073,16 +3114,28 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // ponytail: a text search for a stored look, cards and groups included (flattenComponents leaves those out). A false hit costs one read.
   const draftJson = inspector ? JSON.stringify(content.components) : "";
   const drawnId = (draftJson.includes('"look":{') || (body.look_read_back === true && /"height":"(small|medium|large)"/.test(draftJson))) && body["section_public_id"];
-  const drawnRow = typeof drawnId === "string" && drawnId ? await resolveSectionRow(c.env.DB, drawnId) : null;
-  if (drawnRow) {
-    const draft = content as unknown as Record<string, unknown>;
-    let own = draft;
-    // An edit the save would refuse (a bar's colour typed halfway) is drawn as the editor sent it. The save itself still refuses it.
-    try { own = partsAsStored(parseJsonColumn(drawnRow.content_json), draft, body["look_read_back"] === true); } catch { /* as sent */ }
-    if (own !== draft && await sectionOnNewerEngine(c, drawnRow)) {
-      content = own as unknown as LeadgenSectionContent;
+  const context = body["frame_context"];
+  const funnelId = inspector && isRecord(context) && trimmedString(context.variant_public_id) && trimmedString(context.funnel_public_id);
+  const readDrawing = async (prepare = false) => {
+    const sectionRead = typeof drawnId === "string" && drawnId ? resolveSectionRow(c.env.DB, drawnId) : null;
+    const drawingFunnel = prepare && funnelId ? ahead(previewFunnel(c.env.DB, funnelId)) : undefined;
+    const drawnRow = sectionRead && await sectionRead;
+    let draftContent = content;
+    if (drawnRow) {
+      const draft = content as unknown as Record<string, unknown>;
+      let own = draft;
+      // An edit the save would refuse (a bar's colour typed halfway) is drawn as the editor sent it. The save itself still refuses it.
+      try { own = partsAsStored(parseJsonColumn(drawnRow.content_json), draft, body["look_read_back"] === true); } catch { /* as sent */ }
+      if (own !== draft && await sectionOnNewerEngine(c, drawnRow)) draftContent = own as unknown as LeadgenSectionContent;
     }
-  }
+    const resolvedFrame = context == null ? null : await resolveSectionPreviewFrame(
+      c.env.DB, context, typeof rawDesignId === "string" ? rawDesignId : null, c.env.CACHE, drawingFunnel);
+    return { drawnRow, draftContent, resolvedFrame };
+  };
+  // Only a complete drawing can use prepared reads. Re-read everything once in the original order on any failure or refusal.
+  const prepared = funnelId ? await readDrawing(true).catch(() => null) : null;
+  const { drawnRow, draftContent, resolvedFrame } = prepared?.resolvedFrame?.kind === "ok" ? prepared : await readDrawing();
+  content = draftContent;
   const sectionCtx: LeadgenSectionRenderCtx = {
     classic_studio: !inspector,
     headline_text: typeof ctxHeadlineRaw === "string" ? ctxHeadlineRaw : "",
@@ -3111,13 +3164,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   let frame: SectionPreviewFrame | null = null;
   let header: ResolvedFunnelSection[] | undefined;
   let editingHeader = false;
-  if (body["frame_context"] !== undefined && body["frame_context"] !== null) {
-    const resolvedFrame = await resolveSectionPreviewFrame(
-      c.env.DB,
-      body["frame_context"],
-      typeof rawDesignId === "string" ? rawDesignId : null,
-      c.env.CACHE,
-    );
+  if (resolvedFrame) {
     if (resolvedFrame.kind === "invalid") {
       return c.json({ error: "Validation failed", fields: resolvedFrame.fields }, 400);
     }

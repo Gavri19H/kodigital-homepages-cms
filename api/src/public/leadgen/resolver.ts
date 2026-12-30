@@ -2358,7 +2358,51 @@ const VARIANT_BUNDLE_WITH_QUOTE_SETTINGS_SQL = `SELECT bundle.*, CASE WHEN bundl
     SELECT json_group_object(area, json) FROM leadgen_dyn_quote_settings WHERE quote_id = bundle.quote_id
   ) END AS quote_settings_json FROM (` + VARIANT_BUNDLE_SQL + `) AS bundle`;
 
-function pagesFromBundleRows(header: VariantBundleHeader, placements: BundlePlacement[]): ResolvedFunnelPage[] {
+// Bind the groups of 80 as one JSON value, even for a large A/B test.
+async function planRows<T>(db: D1Database, sql: string, ids: readonly (number | string)[]): Promise<T[]> {
+  if (!ids.length) return [];
+  const lists = [];
+  for (let i = 0; i < ids.length; i += 80) lists.push(ids.slice(i, i + 80));
+  const select = "SELECT item.value FROM json_each(?) batch, json_each(batch.value) item";
+  return (await db.prepare(sql.replace(":ids", select)).bind(JSON.stringify(lists)).all<T>()).results;
+}
+
+// Page/slot pairs and attachments are independent. The live bundle assembler also handles
+// slotless shared pages, original pages without slots and candidate order.
+export async function planPages(db: D1Database, owner: "quote_id" | "variant_id", ids: number[]) {
+  const shared = owner === "quote_id";
+  // A null page confirms an owner has no real pages. A missing owner cannot justify synthesizing pages.
+  type Page = VariantPageRow & { owner: number; slots: string };
+  const pages = planRows<Page | { owner: number; id: null }>(db, `SELECT p.id, p.public_id, p.position, p.name, i.value AS owner,
+      (SELECT json_group_array(json_object('id', id, 'page_id', page_id, 'position', position, 'slot_revision', slot_revision,
+        'rules_json', rules_json, 'ab_allocations_json', ab_allocations_json) ORDER BY position)
+        FROM leadgen_funnel_page_slots WHERE page_id = p.id) AS slots
+      FROM (:ids) i LEFT JOIN leadgen_funnel_pages p ON p.${owner} = i.value ORDER BY p.position`, ids);
+  const rows = planRows<Omit<BundlePlacement, "section"> & LeadgenSectionRow>(db, `WITH owners AS (:ids)
+      SELECT fvs.id AS variant_section_id, fvs.position, fvs.variant_id, fvs.quote_id, fvs.page_id, fvs.slot_id, s.* FROM leadgen_funnel_variant_sections fvs
+      JOIN leadgen_sections s ON s.id = fvs.section_id WHERE ${shared ? `fvs.id IN (
+        SELECT id FROM leadgen_funnel_variant_sections WHERE quote_id IN (SELECT value FROM owners)
+        UNION SELECT a.id FROM leadgen_funnel_pages p CROSS JOIN leadgen_funnel_variant_sections a ON a.page_id = p.id
+        WHERE p.quote_id IN (SELECT value FROM owners) AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots WHERE page_id = p.id))`
+        : "fvs.variant_id IN (SELECT value FROM owners)"} ORDER BY fvs.position, fvs.id`, ids);
+  const [results, attached] = await Promise.all([pages, rows]);
+  if (ids.some(id => !results.some(p => p.owner === id))) throw Error("Missing page owner");
+  const pageRows = results.filter((p): p is Page => p.id !== null);
+  if (pageRows.some(p => !ids.includes(p.owner)) || attached.some(r =>
+    !ids.includes(r[owner]!) && !(shared && pageRows.some(p => p.id === r.page_id)))) throw Error("Unexpected page owner");
+  return new Map(ids.map(id => {
+    const owned = pageRows.filter(p => p.owner === id);
+    const placements = attached.filter(r => r[owner] === id || (shared && owned.some(p => p.id === r.page_id)))
+      .map(({ variant_section_id, position, variant_id, quote_id, page_id, slot_id, ...s }) =>
+      ({ variant_section_id, position, variant_id, quote_id, page_id, slot_id, section: omitUnsetDynamicSectionColumns(s) }));
+    const parts = pagesFromBundleRows({ quote: { id: shared ? id : -1 }, variant: { id: shared ? -1 : id },
+      pages: owned.map(p => ({ ...p, quote_id: shared ? id : null })), slots: owned.flatMap(p => JSON.parse(p.slots)) }, placements);
+    return [id, parts] as const;
+  }));
+}
+
+function pagesFromBundleRows(header: Pick<VariantBundleHeader, "pages" | "slots"> & { quote: { id: number }; variant: { id: number } },
+  placements: BundlePlacement[]): ResolvedFunnelPage[] {
   const slotsByPage = new Map<number, VariantPageSlotRow[]>();
   for (const slot of header.slots) {
     const slots = slotsByPage.get(slot.page_id) ?? [];
