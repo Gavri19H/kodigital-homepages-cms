@@ -359,6 +359,17 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (row.dataset.lookKey) for (const key of (row.dataset.lookEditing || row.dataset.lookKey).split(" ")) keys.set(key, row);
       if (row.dataset.lookPreset) presets.set(row.dataset.lookPreset, row);
     }
+    // These elements draw no words themselves; in a list the mark follows the card's size. A value of its own stays, to be reset.
+    const idle = new Set<any>(), element = entry + " " + data.role;
+    const card = /^part-(multi-select|picture-answers) answer_card$/.test(element);
+    // Rows of the same name that do another job: the older fields for the answers' words stay.
+    const otherJob = new Set(card ? ["text.size", "text.scale", "text.colour"] : []);
+    if (card ? !data.mark : ["part-slider slider", "part-picture picture", "part-in-page-progress slot"].includes(element))
+      for (const key of ["text.size", "text.scale"]) {
+        if (!keys.has(key) || ["", "@phone", "@desktop"].some(width => data.values[key + width] !== undefined)) continue;
+        idle.add(keys.get(key));
+        keys.delete(key);
+      }
     const original = (id: string) => {
       const field = panel.querySelector('[data-insp-control="' + id + '"]');
       return field?.heightWidget || field;
@@ -411,7 +422,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     for (const map of data.otherControls || []) {
       const field = original(map.id);
       if (!available.has(map.role) || !field?.closest("[data-part-fold]")) continue;
-      if (map.keys.some((key: string) => keys.has(key) && ["box.border.width", "box.border.colour",
+      if (map.keys.some((key: string) => keys.has(key) && !otherJob.has(key) && ["box.border.width", "box.border.colour",
           "text.size", "text.line_height", "text.colour", "box.corners.all"].includes(key))) hold(field);
     }
     // Use one alignment list. The legacy layout buttons supply the
@@ -962,6 +973,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       hold(field);
     }
     for (const row of rows) {
+      if (idle.has(row)) { row.remove(); continue; }
       const key = row.dataset.lookKey || "", id = row.dataset.lookPreset || "";
       const motion = key.startsWith("motion.") || id.includes("/animation/");
       if (key === "motion.in.start" ||
