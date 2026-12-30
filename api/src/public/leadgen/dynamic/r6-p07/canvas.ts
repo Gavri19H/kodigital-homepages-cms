@@ -261,7 +261,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       if (!text) return;
       var room = ["left", "right"].map(function (side) {
         return on(side).length ? "padding-" + side + ":calc(" + (read(above, "padding-" + side) || "0px") + " + " +
-          Math.max.apply(null, on(side).map(function (one) { return wide(one.slot); })) + "px)!important;" : "";
+          Math.max.apply(null, on(side).map(function (one) { return wide(one.slot); })) + "px + 12px)!important;" : "";
       }).join("");
       set(above, room + "box-sizing:border-box!important;overflow-wrap:anywhere!important");
       if (Math.abs(wide(above) - full) > .5) set(above, "max-width:none!important;width:" + full + "px!important");
