@@ -1,6 +1,6 @@
-// T387. One T308 world per part. CAT rows exercise the example in the order.
+// T387: the sixteen settings of the question parts. One file per part and width, each with a world of its own.
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { Session, type Setting } from "./helpers/dyn-t387-settings";
+import { Session, type Setting } from "./dyn-t387-settings";
 
 const animation = "animation/when-the-";
 const valid = [animation + "answer-is-valid", "answer_motion.valid",
@@ -21,7 +21,7 @@ function row(key: string, part: string, [id, path, choices, older, measure]:
   return { name: "T387." + key, part: "part-" + part, control: "part-" + part + "/" + id,
     path: "props.dyn." + path, choices, older, measure };
 }
-const table = [
+export const table = [
   row("1-1 P04:B359", "name", valid),
   row("1-2 P04:B360", "name", wrong),
   row("1-3 P05:CAT-36", "name", look),
@@ -39,18 +39,17 @@ const table = [
   row("5-15 P04:B042", "amount", wrong),
   row("5-16 P05:CAT-03", "amount", valid),
 ];
-for (let piece = 1; piece <= 5; piece++) describe.sequential("piece " + piece, () => {
-  const rows = table.filter(r => r.name.startsWith("T387." + piece + "-"));
+/** All rows of one part at one width. */
+export const t387 = (part: string, width: 390 | 1280) => describe.sequential(width + "px", () => {
+  const rows = table.filter(r => r.part === "part-" + part);
   let session: Session | undefined;
   let problem: unknown;
   beforeAll(async () => {
     try { session = await Session.start(rows); } catch (error) { problem = error; }
   }, 600_000);
   afterAll(async () => { await session?.close(); }, 60_000);
-  for (const width of [390, 1280]) for (const row of rows) {
-    it(row.name + " " + width, async () => {
-      if (!session) throw Error(row.name + " pressed=setup stored=? canvas=? visitor=? " + String(problem).split("\n")[0]);
-      await session.exercise(row, width);
-    }, 600_000);
-  }
+  for (const row of rows) it(row.name + " " + width, async () => {
+    if (!session) throw Error(row.name + " pressed=setup stored=? canvas=? visitor=? " + String(problem).split("\n")[0]);
+    await session.exercise(row, width);
+  }, 600_000);
 });
