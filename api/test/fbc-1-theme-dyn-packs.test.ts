@@ -22,6 +22,7 @@ import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
 import { visiblePage } from "./helpers/leadgen-visible-paint";
 import { parseHtml, type MiniNode } from "./helpers/mini-dom";
+import { withoutFirstMoment } from "./helpers/recorded-page";
 
 const number: LeadgenComponentNode = {
   type: "NumberInputQuestion", question_id: "age", internal_field: "age", answer_type: "number",
@@ -65,7 +66,9 @@ it("serves l2-units and paints a lone plain number in the saved Big number style
   });
   const response = await app.request("/lg", {}, buildEnv(makeFakeDb().db));
   expect(response.status).toBe(200);
-  const doc = parseHtml(await response.text());
+  // T455.2-10 put a line right behind Back, before the screens. Exactly that piece is out from the start: the frame below ends at the first script,
+  // and it has to come from the document the pack works on (a page read anew has none of the pack's marks, and so none of its styles).
+  const doc = parseHtml(withoutFirstMoment(await response.text()));
   const cfg: LeadgenPublicConfig = JSON.parse(doc.querySelector("#lg-config")!.textContent);
   expect(cfg.sections[0]!.components.map(part => [part.type, part.dyn])).toEqual([["NumberInputQuestion", undefined]]);
   const pack = LG_DYN_PACKS["l2-units"]!;

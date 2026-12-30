@@ -1,5 +1,5 @@
 import { withoutLogoChip } from "./helpers/no-logo-chip";
-import { withNumber23 } from "./helpers/recorded-page";
+import { withNumber23, withoutFirstMoment } from "./helpers/recorded-page";
 import { gunzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -374,8 +374,9 @@ function expectOriginalBuild(kind: keyof typeof original, bytes: string) {
     expect(bindings).toHaveProperty("auction_config_version");
     expected = JSON.stringify(definition);
   }
-  // Only the page (shell) names the page script; its number is the one thing that moved since the recording.
-  expect(kind === "shell" ? withNumber23(bytes) : bytes).toBe(withoutLogoChip(expected));
+  // Only the page (shell) names the page script, whose number moved since the recording. T455.2-10 and T455.2-11 added the line behind Back
+  // and the waiting of an early Continue. Without exactly these the page is the recorded one.
+  expect(kind === "shell" ? withoutFirstMoment(withNumber23(bytes)) : bytes).toBe(withoutLogoChip(expected));
   expect(rounds.length).toBeLessThanOrEqual(3);
   // An attempt's primary batch overlaps the definition read on a cold miss.
   expect(rounds.map(round => round.length)).toEqual(kind === "attempt" ? [2, 2] : [1, 2]);
