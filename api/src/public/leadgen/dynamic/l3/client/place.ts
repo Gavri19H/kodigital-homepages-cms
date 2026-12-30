@@ -1,6 +1,7 @@
 import { ownColourHex } from "../../../designs/colour";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks } from "../../client/hooks";
+import { cornerRoom } from "../corner-room";
 
 type PlaceComponent = LgComponentConfig & {
   dyn?: { corner?: { at?: string }; steps?: { colour?: string } };
@@ -35,11 +36,13 @@ export function placeOnCorner(el: HTMLElement, at: string, type?: string): void 
 }
 
 const MEDIA = "img,svg,video,canvas,picture";
+const ownWidth = ".lg-card-panel,.lg-columns";
 
 // A Card or Columns is only as wide as its content, at most half of the part
 // above. That part keeps its outer box: a text wraps in the room that is left.
 // A picture stays where it is, because its styles need its own parent: there
 // the frame takes no space and stands beside it.
+// One that is taller gives the part above its height: around a text on the frame, else inside the part itself.
 // A second one joins the same frame. r6-p07/canvas.ts draws the same.
 const cornerFrames = new WeakMap<HTMLElement, { parts: [HTMLElement, HTMLElement][]; draw(): void; beside: boolean; watcher?: ResizeObserver }>();
 function fitOnCorner(el: HTMLElement, slot: HTMLElement, above: HTMLElement, at: string): void {
@@ -70,6 +73,20 @@ function fitOnCorner(el: HTMLElement, slot: HTMLElement, above: HTMLElement, at:
   const plain = [look.paddingLeft, look.paddingRight, look.boxSizing, look.width, look.maxWidth, look.overflowWrap];
   const own = new Map<HTMLElement, { width: string; maxWidth: string }>();
   const parts: [HTMLElement, HTMLElement][] = [[slot, el]];
+  const host = text ? frame : above;
+  let given: [paddingTop: string, paddingBottom: string, minHeight: string] | undefined;
+  const giveRoom = () => {
+    const { height } = above.getBoundingClientRect();
+    const room = cornerRoom(parts.filter(([, inner]) => inner.matches(ownWidth)).map(([one]) =>
+      ({ edge: one.getAttribute("data-lg-corner")!.split("_")[0]!, height: one.getBoundingClientRect().height })), height, !text);
+    if (!room.top && !room.bottom) return;
+    const { style } = host, { paddingTop, paddingBottom, boxSizing } = window.getComputedStyle(host);
+    given = [style.paddingTop, style.paddingBottom, style.minHeight];
+    if (room.top) style.paddingTop = `calc(${paddingTop} + ${room.top}px)`;
+    if (room.bottom) style.paddingBottom = `calc(${paddingBottom} + ${room.bottom}px)`;
+    // A height of its own, or a crop, would take the room from the picture instead.
+    if (!text && boxSizing === "border-box") style.minHeight = `${height + room.top + room.bottom}px`;
+  };
   // A part that is still moving in is measured where it comes to rest: an important value outranks a running
   // animation and does not restart it. One with a transition is left alone, as this would start that transition.
   const draw = () => {
@@ -77,7 +94,15 @@ function fitOnCorner(el: HTMLElement, slot: HTMLElement, above: HTMLElement, at:
       one.getAnimations?.().length && !parseFloat(window.getComputedStyle(one).transitionDuration));
     const before = moving.map(({ style }) => [style.getPropertyValue("transform"), style.getPropertyPriority("transform")] as const);
     for (const { style } of moving) style.setProperty("transform", "none", "important");
-    lay();
+    // Measured without the room of the last draw. The page keeps its length meanwhile, or a window at its end would jump.
+    const page = document.body?.style, long = page?.minHeight;
+    if (given) {
+      page.minHeight = `${document.documentElement.scrollHeight}px`;
+      [host.style.paddingTop, host.style.paddingBottom, host.style.minHeight] = given;
+      given = undefined;
+      lay();
+      page.minHeight = long;
+    } else lay();
     moving.forEach(({ style }, i) => style.setProperty("transform", ...before[i]!));
   };
   const lay = () => {
@@ -90,7 +115,7 @@ function fitOnCorner(el: HTMLElement, slot: HTMLElement, above: HTMLElement, at:
     const share = box.width / (text && left.length && right.length ? 3 : 2);
     for (const [one, inner] of parts) {
       // A Group or Grid that joins may be as wide as the part above, as ever.
-      const most = inner.matches(".lg-card-panel,.lg-columns") ? share : box.width;
+      const most = inner.matches(ownWidth) ? share : box.width;
       // The place of the last draw would narrow what is measured.
       one.style.left = one.style.right = "";
       const wide = (width: string) => { one.style.width = width; return one.getBoundingClientRect().width; };
@@ -121,6 +146,7 @@ function fitOnCorner(el: HTMLElement, slot: HTMLElement, above: HTMLElement, at:
         look.width = `${box.width}px`;
       }
     }
+    giveRoom();
     const from = frame.getBoundingClientRect(), to = above.getBoundingClientRect();
     for (const [one] of parts) {
       const [edge, side] = one.getAttribute("data-lg-corner")!.split("_") as ["top" | "bottom", "left" | "right"];

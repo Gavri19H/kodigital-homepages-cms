@@ -1,6 +1,7 @@
 import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../../../../../public/leadgen/designs/theme";
 import { SCROLL_TIMES, SLIDE_CHANGE_TIMES, SLIDE_TIMES } from "../../../../../public/leadgen/dynamic/l3/options";
 import { paintLayoutCanvas } from "../../../../../public/leadgen/dynamic/r6-p07/canvas";
+import { cornerRoom } from "../../../../../public/leadgen/dynamic/l3/corner-room";
 import { rankBarCss, rankBarWidth } from "../../../../../public/leadgen/dynamic/l3/rank-bar";
 import { embedFn } from "../../../embed-fn";
 import { registerInspectorWidget } from "../../adapter";
@@ -456,11 +457,12 @@ const canvasScript = `
   if (editFrame && typeof window.requestAnimationFrame === 'function') {
     var drawLayout = ${embedFn(paintLayoutCanvas)};
     var barWidth = ${embedFn(rankBarWidth)};
+    var roomFor = ${embedFn(cornerRoom)};
     function paint(doc, parts, samples) {
       var layout = inspector.layoutPreview && inspector.layoutPreview(parts, inspector.studio.state().public_id, false);
       var release, cancelled;
       function apply(preview) {
-        if (!cancelled) release = drawLayout(doc, parts, samples, barWidth, ${JSON.stringify(rankBarCss)}, preview, !!inspector.bindPreviewCharts);
+        if (!cancelled) release = drawLayout(doc, parts, samples, barWidth, ${JSON.stringify(rankBarCss)}, preview, !!inspector.bindPreviewCharts, roomFor);
       }
       if (layout) layout.then(apply);
       else apply();
