@@ -399,7 +399,7 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     await change(t, STAYS, "5");
     await change(t, COUNTER, "12");
     const seen = t.seen.length;
-    c.ok("the live question did not come", await press(t));
+    c.ok("the live question did not come", await pressAndWaitForSaved(t));
     await quiet(t);
     c.note(`sent [${list(t, 0).join(", ")}], 'Saved' ${JSON.stringify(t.seen.slice(seen).find(s => s.saved)?.saved ?? "")}, dot ${last(t).dot}`);
     c.is("sent", list(t, 0).sort(), ["Counter number=12", "Stays for=5", `text=${NEW_TEXT}`]);
