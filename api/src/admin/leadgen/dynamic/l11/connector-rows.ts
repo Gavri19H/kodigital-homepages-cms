@@ -1160,10 +1160,17 @@ ${ENGINE_REFUSAL_SCRIPT}
     var opened = row && row.cells[at[2]] && save.refusedCell && save.refusedCell(row.moment, row.cells[at[2]], there.map(function (issue) {
       return { kind: 'server', index: cellOf(issue)[3], named: /\.name$/.test(issue.path), code: issue.code, message: planRefusals[issue.code] };
     }));
+    var said = [];
     return issuesText(issues.map(function (issue) {
       return { path: issue.path, message: known.indexOf(issue) === -1 ? notSaved
         : issue.code === 'ga_ep_prefix' ? 'Remove the ep. prefix from the field name. Google Analytics adds it when sending.'
         : opened && there.indexOf(issue) !== -1 ? 'Check this event.' : planRefusals[issue.code] };
+    }).filter(function (line) {
+      // What no field owns says the same words once for each event.
+      var cell = cellOf(line);
+      if (!cell || cell[3]) return true;
+      var words = cell[0] + line.message;
+      return said.indexOf(words) === -1 && said.push(words);
     }), sent);
   }
   // The first refused connection opens and each of its lines stands at its box. Gives the words for the foot.
