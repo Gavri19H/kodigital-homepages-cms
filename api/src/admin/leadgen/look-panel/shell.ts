@@ -613,7 +613,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         states[s] = group;
         body.appendChild(group);
       });
-      states.normal.appendChild(el("span", {}, "Normal uses base settings. Set time and curve per state."));
+      states.normal.appendChild(el("span", {}, "Base look. Set time and curve per state."));
     }
     tab.keys.forEach(function (k) {
       if (tab.presets.some(function (p) { return p.pair && p.pair[0] === k.key && p.field !== k.key; })) return; // held by the chips' row
