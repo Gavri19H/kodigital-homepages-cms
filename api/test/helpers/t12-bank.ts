@@ -8,6 +8,7 @@ import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { vaultPut } from "../../src/leadgen/dyn-vault";
 import { mintTestToken, testVisitSecret } from "../../src/public/leadgen/dynamic/shared/test-visit-server";
+import { readsFirst } from "./reads-first";
 import { PriceSide } from "./t07-checkout";
 import { addSite, call, createDb, env as sqliteEnv, type SqliteDb } from "./x06-a2-sqlite";
 
@@ -284,6 +285,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   browser ??= await chromium.launch({ ...(process.env.T12_BROWSER && { executablePath: process.env.T12_BROWSER }), args: ["--host-resolver-rules=MAP *.t12.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=*.t12.test"] });
   const context = await browser.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US" });
   const page = await context.newPage();
+  await readsFirst(page);
   page.setDefaultTimeout(10_000);
   await page.route(/^https?:\/\//, async route => {
     const request = route.request(), url = new URL(request.url());
