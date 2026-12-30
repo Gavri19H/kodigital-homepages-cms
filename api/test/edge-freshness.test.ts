@@ -87,7 +87,7 @@ describe("edge publish freshness", () => {
     expect(env.CACHE.put).not.toHaveBeenCalled();
     const expected = allowFirstAssetFill && cacheApi.match.mock.calls.length ? [
       PUBLIC_CSS_PATH, PUBLIC_JS_PATH, ...PUBLIC_FONT_FILES.keys(), ...LEADGEN_FONT_FILES.keys(),
-      `/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js`, `/lg/runtime/${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`,
+      `/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js`, `/lg/runtime/${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`, "/lg/runtime/24.js",
     ].map(path => origin + path).sort() : [];
     expect(cacheApi.match.mock.calls.map(([key]) => new Request(key).url).sort()).toEqual(expected);
     expect(cacheApi.put.mock.calls.map(([key]) => new Request(key).url).sort()).toEqual(expected);

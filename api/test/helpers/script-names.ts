@@ -3,7 +3,7 @@
 // Literals on purpose, never the product's constants: a changed script stays red in all four until this place is renewed and read.
 // Renew after a build, from api/: node test/helpers/renew-script-names.mjs (prints old -> new; the reader of the commit reads that change).
 export const SCRIPT_NAMES = {
-  "engine": "engine.c3d00e69.js",
+  "engine": "engine.d3a0350e.js",
   "f-history": "f-history.911b4787.js",
   "get-app": "get-app.e6b2891a.js",
   "highlight": "highlight.06266355.js",

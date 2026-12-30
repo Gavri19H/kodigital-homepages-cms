@@ -184,9 +184,9 @@ describe("pre-L8a-40 bytes", () => {
 
   it.each([...liveThemes, { id: "null theme", theme_json: null, frame_config_json: null }])(
     "matches the complete visitor HTML and dynamic stylesheet for $id", async fixture => {
-      const before = withoutLogoChip(await shell(originalShell, fixture)).replaceAll("/lg/runtime/23.js", "/lg/runtime/25.js"); // v25 moved the number
+      const before = withoutLogoChip(await shell(originalShell, fixture)).replaceAll("/lg/runtime/23.js", "/lg/runtime/26.js"); // v26 (T455) moved the number
       const after = await shell(serveFunnelShell, fixture);
-      expect(after).toContain("/lg/runtime/25.js");
+      expect(after).toContain("/lg/runtime/26.js");
       // T455.2-10 and T455.2-11 added the line behind Back and the waiting of an early Continue: without exactly these the page is the one of 0a7ef7ae.
       expect(withoutFirstMoment(after)).toBe(before);
       const inline = fixture.theme_json === null ? null : JSON.parse(fixture.theme_json);

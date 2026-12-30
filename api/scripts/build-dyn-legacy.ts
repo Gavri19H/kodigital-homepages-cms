@@ -10,6 +10,7 @@
  * file is not in the current manifest (runtime-routes.ts).
  *
  * Usage (from api/):
+ *   node --import tsx scripts/build-dyn-legacy.ts --from <live version's commit>
  *   node --import tsx scripts/build-dyn-legacy.ts --from <previous-release api dir>
  *   node --import tsx scripts/build-dyn-legacy.ts --from <dir> --check   # exit 1 if stale
  *   node --import tsx scripts/build-dyn-legacy.ts --check   # (verify:all) committed file integrity:
@@ -21,10 +22,16 @@
  * dyn-legacy.generated.ts, when present, is carried forward so pages published
  * by older releases keep working too. Each entry's hash is re-checked against
  * sha256(js) so a corrupted copy can never be served under an immutable URL.
+ *
+ * The list holds EVERY file of the live version, also one this build still
+ * serves itself: work joined later changes packs too, and a list cut down to
+ * what one branch replaces then misses them (T455 / S0-1081).
  */
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const API_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -78,6 +85,17 @@ export async function buildDynLegacy(fromDir: string): Promise<{ source: string;
   return { source, files: sorted };
 }
 
+/** The three generated modules of a commit, written to a temporary api/ dir. */
+function checkoutCommit(commit: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "dyn-legacy-from-"));
+  for (const rel of [ENGINE_REL, PACKS_REL, LEGACY_REL]) {
+    const source = execFileSync("git", ["show", `${commit}:api/${rel}`], { cwd: API_ROOT, maxBuffer: 1 << 28 });
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), source);
+  }
+  return dir;
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const fromIdx = args.indexOf("--from");
@@ -97,10 +115,13 @@ async function main(): Promise<void> {
     return;
   }
   if (!from) {
-    console.error("usage: build-dyn-legacy.ts --from <previous-release api dir> [--check]");
+    console.error("usage: build-dyn-legacy.ts --from <live commit | previous-release api dir> [--check]");
     process.exit(2);
   }
-  const { source, files } = await buildDynLegacy(from);
+  const temp = existsSync(from) ? undefined : checkoutCommit(from);
+  const { source, files } = await buildDynLegacy(temp ?? from).finally(() => {
+    if (temp) rmSync(temp, { recursive: true, force: true });
+  });
   const bytes = Object.values(files).reduce((n, js) => n + js.length, 0);
   if (args.includes("--check")) {
     const committed = existsSync(DYN_LEGACY_PATH) ? readFileSync(DYN_LEGACY_PATH, "utf8") : null;

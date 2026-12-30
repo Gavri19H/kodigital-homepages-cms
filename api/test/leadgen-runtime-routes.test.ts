@@ -701,12 +701,20 @@ describeDb("GET /lg/runtime/:version.js — committed bundle route (03 §3.2)", 
     expect(new TextEncoder().encode(body).byteLength).toBe(LEADGEN_RUNTIME_JS_BYTES);
   });
 
-  it("a page of release 3 still gets its script: 24.js answers with release 3's own bytes", async () => {
+  it("24.js, 25.js and 26.js each answer with their own bytes (T455 / S0-0975)", async () => {
     const { env } = newHarness();
-    const res = await reqTenant(env, "/lg/runtime/24.js");
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
-    expect(createHash("sha256").update(await res.text(), "utf8").digest("hex")).toBe("1a49fa1e361999f6d0c4163fe1c78484b4051859fe610753a2acedb18f51655f");
+    const { LEADGEN_RUNTIME_JS } = await import("../src/public/leadgen/runtime/engine-bundle.generated");
+    const digest = (js: string) => createHash("sha256").update(js, "utf8").digest("hex");
+    for (const [number, sha256] of [
+      [24, "1a49fa1e361999f6d0c4163fe1c78484b4051859fe610753a2acedb18f51655f"], // release 3
+      [25, "b86a685e00888bd21dfb4989b9a624ebf4161aec83dd79d9759beff419f31633"], // release 1
+      [26, digest(LEADGEN_RUNTIME_JS)],
+    ] as const) {
+      const res = await reqTenant(env, `/lg/runtime/${number}.js`);
+      expect(res.status, `${number}.js`).toBe(200);
+      expect(res.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+      expect(digest(await res.text()), `${number}.js`).toBe(sha256);
+    }
   });
 
   it("404 no-store for any other version and for non-.js paths (never a stale engine)", async () => {
