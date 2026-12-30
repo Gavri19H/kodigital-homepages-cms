@@ -2694,4 +2694,9 @@
 "test/z2-saved-theme-own-defaults.test.ts":1.7,
 "test/z4-editor-load-failures.test.ts":2.6,
 "test/z5-after-answer-at-once.test.ts":1,
-"test/zone-speed-settings.test.ts":4.7}
+"test/zone-speed-settings.test.ts":4.7,
+"test/dyn-look-dead-size-boxes.test.ts":1904.1,
+"test/dyn-fixed-marks.test.ts":60.0,
+"test/dyn-kind-elements.test.ts":186.0,
+"test/dyn-dev-header.test.ts":27.0
+}
