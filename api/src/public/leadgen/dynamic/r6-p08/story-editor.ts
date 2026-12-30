@@ -78,7 +78,7 @@ export const storyEditorScript = `
         button.addEventListener('click', function () {
           var states = view.buttons.map(function (item) { return item.getAttribute('aria-pressed') === 'true'; });
           if (mode === 'single') {
-            if (states[i]) return;
+            if (states[i] && !view.hasOverride) return;
             states = states.map(function (_, index) { return index === i; });
           } else states[i] = !states[i];
           if (mode === 'progress') {
@@ -101,6 +101,13 @@ export const storyEditorScript = `
         var storedValue = readPath(record, view.config.path);
         var labels = Object.keys(view.config.options);
         view.initial = storedValue === undefined ? 0 : labels.findIndex(function (label) { return view.config.options[label] === storedValue; });
+        // The shortcut is shown on the phone row. A desktop-only number leaves its name selected,
+        // but pressing that name again still replaces the override.
+        if (view.config.path === 'props.dyn.story_settings.text_size') {
+          var sizes = readPath(record, 'look.picture');
+          view.hasOverride = readPath(record, 'props.text_size_drawn') === true && !!sizes;
+          if (view.hasOverride && (sizes['text.size'] != null || sizes['text.size@phone'] != null)) view.initial = -1;
+        }
         paint(view, labels.map(function (_, i) { return i === view.initial; }));
       } else {
         view.initial = toggles(record, view.mode);

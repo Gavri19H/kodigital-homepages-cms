@@ -39,6 +39,7 @@ import {
 import type { Problem } from "../public/leadgen/designs/theme";
 import { providerNodeType } from "./answers";
 import { olderMissingIds } from "./older-missing-ids";
+import { olderNumbers } from "./older-numbers";
 import type { FieldErrors } from "./validation";
 import type { LeadgenAnswerSendAs, LeadgenPayloadNodeType, LeadgenTransformStep } from "./payload";
 // F18 Vehicle database "Source" (pure).
@@ -302,7 +303,8 @@ function parseContentJson(raw: unknown): { content: unknown } | string {
 // body that passes the Stage-A validateSectionContent (≥1 component, each
 // question well-formed). PURE — Offer referential checks are
 // validateMappingReferences's job. `stored`: the content a PATCH replaces, so
-// that an Analytics ID missing there already comes back as a warning.
+// that an Analytics ID missing there already, or a number outside today's
+// limits that stood there already, comes back as a warning.
 export function validateSection(raw: unknown, stored?: unknown): LeadgenSectionValidationResult {
   const errors: FieldErrors = {};
   const problems: Problem[] = [];
@@ -425,7 +427,8 @@ export function validateSection(raw: unknown, stored?: unknown): LeadgenSectionV
     // an auto_advance composition the engine could never advance (stuck funnel).
     const verdict = validateSectionContent(parsedContent.content, continueMode);
     const older = olderMissingIds(parsedContent.content, stored);
-    const refused = verdict.errors.filter((err) => !older(err.path));
+    const olderNumber = olderNumbers(parsedContent.content, stored, () => validateSectionContent(stored, continueMode).errors);
+    const refused = verdict.errors.filter((err) => !older(err.path) && !olderNumber(err));
     if (refused.length > 0) {
       // Surface each content error under its field path so the editor can pin
       // it to the offending component.
@@ -441,7 +444,7 @@ export function validateSection(raw: unknown, stored?: unknown): LeadgenSectionV
         problems.push(contentWarningToProblem(warning));
       }
       for (const err of verdict.errors) {
-        problems.push(contentWarningToProblem({ ...err, message: "Analytics ID is missing." }));
+        problems.push(contentWarningToProblem(older(err.path) ? { ...err, message: "Analytics ID is missing." } : err));
       }
     }
   }

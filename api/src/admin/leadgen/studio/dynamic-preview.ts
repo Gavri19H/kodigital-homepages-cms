@@ -14,6 +14,7 @@ import { studioOffer } from "../../../public/leadgen/dynamic/l8/resolve";
 import {
   addonComparison, formatMoney, perUnit, productPrice, type OfferAnswer,
 } from "../../../public/leadgen/dynamic/l9/client/price";
+import { buildSummaryLines } from "../../../public/leadgen/dynamic/l9/client/summary";
 import { pickedProduct, shownPlans } from "../../../public/leadgen/dynamic/l9/product-picks";
 import { projectCheckout, renderPricedCheckout } from "../../../public/leadgen/dynamic/l9/model";
 import { needsPagePick, pagePlanPicks } from "../../../public/leadgen/dynamic/l9/page-picks";
@@ -43,6 +44,8 @@ function pricedCheckout(props: Checkout, answer: OfferAnswer, version: string, d
   const money = (cents: number) => formatMoney(cents, answer.currency, props.mode === "one_tap" && props.plan_cards_look?.hide_zero_decimals);
   return renderPricedCheckout(props, {
     picked: picked.key,
+    summary: props.mode === "buy" && props.show.summary
+      ? buildSummaryLines(answer, picked, productPrice(answer, picked), props) : undefined,
     renewal: picked.interval.unit === "once" || every === "once" ? undefined
       : { price: money(renews.regular_cents), period: `${count} ${every}${count === 1 ? "" : "s"}` },
     version, theme, deferMedia, desktopMin, cents: answer.currency.decimals > 0,

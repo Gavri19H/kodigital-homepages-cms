@@ -40,7 +40,8 @@ import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
 import { MAP_ROWS, type MapRow } from "../../../public/leadgen/look/map/index";
 import { clearedByNull } from "../../../public/leadgen/look/write-through";
-import { exclusivePartners, rowFor, rowRoles } from "../../../public/leadgen/look/project";
+import { exclusivePartners, sizeAbove, rowFor, rowRoles, STORY_TEXT_SIZE } from "../../../public/leadgen/look/project";
+import { sizePairsFor } from "../../../public/leadgen/look/size-pairs";
 import { rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
@@ -92,6 +93,7 @@ function mergedBindings(): Record<ControlId, DesignBinding> {
  *  Only pairs of which one row has no look value: where both have one, the read-back names the step (unmatched_presets). */
 export function overruledSteps(rows: readonly MapRow[] = MAP_ROWS): Record<ControlId, string[]> {
   const out: Record<ControlId, string[]> = {};
+  const sizes = sizePairsFor(rows);
   const scalars = rows.filter(row => row.role !== "" && row.binding?.kind === "scalar" && row.binding.owner === "part");
   const drawn = (row: MapRow) => row.draws ?? rowRoles(row).flatMap(role => rowKeys(row, role));
   // A Text is drawn in another role per kind, so one shared role is enough.
@@ -100,7 +102,7 @@ export function overruledSteps(rows: readonly MapRow[] = MAP_ROWS): Record<Contr
     if (field.binding.valueMap?.length || field.entry !== steps.entry || !(steps.draws || field.draws)) continue;
     const keys = drawn(field);
     if (roles(steps).some(role => roles(field).includes(role))
-      && drawn(steps).some(key => [key, ...exclusivePartners(key)].some(k => keys.includes(k)))) (out[steps.control] ??= []).push(field.binding.path);
+      && (sizes.byName.get(steps)?.includes(field) || drawn(steps).some(key => [key, ...exclusivePartners(key)].some(k => keys.includes(k))))) (out[steps.control] ??= []).push(field.binding.path);
   }
   return out;
 }
@@ -828,6 +830,54 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     record.unmatched_presets = record.unmatched_presets.filter(function (other) { return other !== id; });
     if (!record.unmatched_presets.length) delete record.unmatched_presets;
   }
+  // T320.2: the control sets this named size, itself or as a widget that owns its place (Height).
+  function setsSize(size, id) {
+    if (id === size.name) return true;
+    var binding = data.bindings[id];
+    return id.split('/')[0] === size.entry && !!binding && (binding.owns || []).some(function (path) { return (size.path + '.').indexOf(path + '.') === 0; });
+  }
+  // A number typed for the size, in the look or in its older field, is what is drawn; then no name is the value.
+  function sizeTyped(record, id) {
+    return (data.namedSizes || []).some(function (size) {
+      if (!record || !setsSize(size, id)) return false;
+      if (size.above && readPath(record, size.path) != null) return false; // The words' own size is drawn over their card's.
+      var look = record.look && record.look[size.role];
+      return size.fields.some(function (field) { return !!readPath(record, field); }) ||
+        !size.marked && !!look && size.keys.some(function (key) { return look[key] != null; });
+    });
+  }
+  // A number that came into the part after the name was pressed is the later choice: the press no longer counts.
+  function sizeTaken(record) {
+    [state, primary && primary.state, lastCollected].forEach(function (held) {
+      if (held && held.touched) Array.from(held.touched).forEach(function (id) { if (sizeTyped(record, id)) held.touched.delete(id); });
+    });
+    if (primary) primary.draft = null;
+  }
+  // The person chose a name (or Auto): the numbers beside it go.
+  function dropTypedSize(record, touched) {
+    var dropped = [];
+    (data.namedSizes || []).forEach(function (size) {
+      var typed = (size.typed || []).filter(function (id, at) { return touched.has(id) && readPath(record, size.fields[at]) != null; })[0];
+      if (typed) { // The number was typed in this panel: the name goes.
+        if (readPath(record, size.path) != null) { writePath(record, size.path, undefined); dropped.push({ path: size.path, control: typed }); }
+        // After reload the name also lives in the look. Leaving it there turns its removal into a Reset on Save.
+        if (!size.nameKey) return;
+      } else {
+        if (!Array.from(touched).some(function (id) { return setsSize(size, id); })) return;
+        size.fields.forEach(function (field) {
+          if (readPath(record, field) != null) { writePath(record, field, undefined); dropped.push({ path: field, control: size.name }); }
+        });
+      }
+      var look = record.look && record.look[size.role];
+      if (!look) return;
+      (typed ? [size.nameKey] : size.keys).forEach(function (key) {
+        if (own(look, key)) { delete look[key]; dropped.push({ path: 'look', control: typed || size.name }); }
+      });
+      if (!Object.keys(look).length) delete record.look[size.role];
+      if (!Object.keys(record.look).length) delete record.look;
+    });
+    return dropped;
+  }
   function scalarSource(id, binding, reading, input) {
     var owner = binding.owner || 'part';
     if (owner === 'offer' || owner === 'site') return null;
@@ -868,12 +918,24 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     } else clearSource(id);
   }
   ${ownColoursScript}
+  // An older number outside today's limits: the readers of these settings leave it out, so the page is drawn as with nothing
+  // stored and the box says that. The record keeps the number until a new one is typed. (Title has its own Size row for it.)
+  // Not so in a field's or a button's own look, where one such number switches off the whole group, nor for the answers'
+  // circle size, which still changes the page: those boxes name the stored number.
+  var leavesOut = /^props[.](dyn(?![.](title_appearance|field_appearance|button_look|choice_look[.]circle_size)([.]|$))|choice_text|addon_look|bars[.]height_px|bars[.]segments[.]count|scale[.]blocks[.]count|line[.]points|fill[.]seconds|fill_seconds|show_at_most|stars)([.]|$)/;
+  function leftOut(id, binding, path, value) {
+    // Text's merged controls read the stored number here. Trust shares the paths, but not those controls.
+    if (id === 'part-text/style/exact-size' || id === 'part-text/style/line-height') return false;
+    var limits = binding.number;
+    return !!limits && typeof value === 'number' && leavesOut.test(path) && (value < limits.min || value > limits.max);
+  }
   function populateScalar(id, field, binding, record, path, session) {
     restorePlainField(field);
     var reading = scalarValue(binding, record, path);
+    if (leftOut(id, binding, path, reading.value)) reading = { stored: undefined, value: binding.absentOption, custom: false };
     var stored = reading.stored, value = reading.value, custom = reading.custom;
     if (binding.key === 'K5b-44' && stored === undefined) value = 'Dimmed';
-    if ((stored === undefined && unmatchedPreset(record, id)) || (binding.overruledBy || []).some(function (field) { return readPath(record, field) != null; })) {
+    if ((stored === undefined && unmatchedPreset(record, id)) || sizeTyped(record, id) || (binding.overruledBy || []).some(function (field) { return readPath(record, field) != null; })) {
       value = undefined;
       reading.unmatched = true;
     }
@@ -1837,8 +1899,30 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     syncPair(id, session);
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
     if (slot && slot.inspectorRememberEdit && session === primary) slot.inspectorRememberEdit();
+    // T320.2: the look rows are read again when this press takes their number out; a press alone tells the Studio nothing.
+    if (session === primary && typeof emitStudioEvent === 'function' && sizeTyped(session.draft ? session.draft.record : session.owner.record, id)) {
+      setTimeout(function () { if (sessions[session.owner.name] === session) emitStudioEvent('change'); }, 0);
+    }
     session.draft = null;
     session.previewError = null;
+    // T320.2: a press on a named size takes the number out, so its box is filled anew.
+    (data.namedSizes || []).forEach(function (size) {
+      if ((size.typed || []).indexOf(id) !== -1) {
+        session.state.touched.delete(size.name);
+        refreshLocks.push(size.name);
+        // For a mapped step with unmapped numbers, refresh the visible Height widget too.
+        if (size.nameKey) Object.keys(session.bindings).forEach(function (control) {
+          if ((session.bindings[control].owns || []).length !== 1 || !setsSize(size, control)) return;
+          session.state.touched.delete(control);
+          refreshLocks.push(control);
+        });
+      }
+      if (setsSize(size, id)) Object.keys(session.bindings).forEach(function (control) {
+        if (session.bindings[control].kind !== 'scalar' || size.fields.indexOf(session.bindings[control].path) === -1) return;
+        session.state.touched.delete(control);
+        refreshLocks.push(control);
+      });
+    });
     refreshLocks.forEach(function (control) {
       if (inputSessions[control] === session) showField(control, session, draftRecord(session));
     });
@@ -2029,6 +2113,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (JSON.stringify(readPath(owner.snapshot, initial)) === JSON.stringify(after)) writes.delete(initial);
       else writes.set(initial, { control: control, path: path, bound: bound });
     }, owner.snapshot);
+    dropTypedSize(result.record, session.state.touched).forEach(function (one) {
+      if (one.path !== 'look' && result.paths.indexOf(one.path) === -1) result.paths.push(one.path);
+      result.changed = true;
+      writes.set(one.path, one);
+    });
     removeEmptyAnswerLook(result.record, result.paths);
     session.state.touched.forEach(function (id) {
       var binding = bindings[id];
@@ -2063,6 +2152,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         writePath(record, destination, undefined);
       }
     });
+    dropTypedSize(record, session.state.touched);
     removeEmptyAnswerLook(record, result.paths);
     (result.dropped || []).forEach(function (id) { dropUnmatchedLook(record, id); });
   }
@@ -2738,6 +2828,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         (phones ? 'Phones too' : 'Desktop only') : 'Not moved.';
     },
     inNestedView: function () { return views.length > 0; },
+    sizeTaken: sizeTaken,
     draftInPlace: draftInPlace, select: select, reread: reread, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
     collectOwners: collectOwners, saveOwners: saveOwners, notePress: notePress, unread: unread, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
@@ -2869,6 +2960,21 @@ function presetLooks(): Record<string, Record<string, string[]>> {
   return out;
 }
 
+/** T320.2: each older named size with the looks and older fields of the exact numbers beside it, which a press on the name takes out. */
+function namedSizes(): { name: string; entry: string; path: string; role: string; keys: string[]; fields: string[]; marked?: true; above?: true; typed?: string[]; nameKey?: string }[] {
+  const { mark, ...story } = STORY_TEXT_SIZE;
+  return [{ ...story, fields: [mark], marked: true as const }, ...[...sizePairsFor(MAP_ROWS).byName].flatMap(([name, exact]) => {
+    // Where both are one look value, pairs() has them.
+    if (name.kind === "look" && name.look.length === 1 && exact.every(row => row.kind === "look" && row.look[0] === name.look[0])) return [];
+    const above = exact.flatMap(row => sizeAbove(row) ?? []).map(({ role, key }) => ({ name: name.control, entry: name.entry, path: name.binding.path, role, keys: [key], fields: [], above: true as const }));
+    return [...above, { name: name.control, entry: name.entry, path: name.binding.path, role: name.role,
+      ...(name.look.length === 1 && exact.every(row => row.kind !== "look") && { nameKey: name.look[0] }),
+      keys: [...new Set(exact.flatMap(row => [...(row.draws ?? row.look)]))].filter(key => !name.look.includes(key)), fields: exact.map(row => row.binding.path),
+      // A number typed in this panel (one without a look, or any on the older engine) takes the name out.
+      typed: exact.map(row => row.control) }];
+  })];
+}
+
 /** The named choices of a part whose options are one number or one colour each, with the exact field beside them: one stored value. */
 function pairs(): { name: string; exact: string; role: string; key: string; px: Record<string, number | string> }[] {
   const part = MAP_ROWS.filter(row => row.kind === "look" && row.binding?.owner === "part" && row.binding.kind === "scalar" && row.look.length === 1);
@@ -2904,7 +3010,7 @@ function bootstrapJsonFor(design: EffectiveDesign): string {
   }));
   return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets,
     lazyWidgetIds: registeredWidgets().filter(isLazyWidget).map(def => def.id),
-    presetLooks: presetLooks(), pairs: pairs(), frameLooks: MAP_ROWS.flatMap(row => clearedByNull(row) ?? []) });
+    presetLooks: presetLooks(), pairs: pairs(), namedSizes: namedSizes(), frameLooks: MAP_ROWS.flatMap(row => clearedByNull(row) ?? []) });
 }
 
 export function entryForNode(

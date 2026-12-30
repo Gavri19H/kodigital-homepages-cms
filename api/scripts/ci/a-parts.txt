@@ -1,0 +1,8 @@
+picks last press 390 | test/dyn-t320-1-picks.test.ts -t "After-3.* 390$"
+picks last press 1280 | test/dyn-t320-1-picks.test.ts -t "After-3.* 1280$"
+picks each choice 390 | test/dyn-t320-1-picks.test.ts -t "T320.1-4.* 390$"
+picks each choice 1280 | test/dyn-t320-1-picks.test.ts -t "T320.1-4.* 1280$"
+picks rest, older | test/dyn-t320-1-picks.test.ts test/dyn-t320-1-older.test.ts -t "^(?!.*(After-3|T320.1-4))"
+one size, save, story | test/dyn-t320-2-one-size.test.ts test/dyn-t320-2-save.test.ts test/dyn-t320-2-story.test.ts
+longest, list, design | test/dyn-t320-3-longest.test.ts test/dyn-t320-4-list.test.ts test/dyn-t320-5-design.test.ts
+limits and without a browser | test/dyn-t320-1-limits.test.ts test/dyn-t320-1-storage.test.ts test/dyn-t320-2-storage.test.ts test/dyn-t320-4-moves.test.ts test/dyn-t320-6-causes.test.ts test/dyn-t320-6-panel.test.ts test/dyn-t320-7-same-plan.test.ts test/dyn-look-p01-old-beside-new.test.ts

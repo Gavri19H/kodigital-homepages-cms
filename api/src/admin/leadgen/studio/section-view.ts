@@ -269,6 +269,10 @@ ${studioPanel}>.builder-group>b{font-weight:700;display:block;flex:1 1 0;white-s
 ${studioPanel}>.builder-group>b:has([data-outline-words]){display:flex;gap:3px;align-items:baseline}
 ${studioPanel}>.builder-group>b [data-outline-words]{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap!important}
 ${studioPanel} select:not([multiple]){text-overflow:ellipsis;white-space:nowrap}
+${studioPanel} [data-picked-answer]{display:grid;grid-template-columns:minmax(0,1fr)}
+${studioPanel} [data-picked-answer]>select:not([multiple]){grid-area:1/1;width:100%;align-self:stretch;color:transparent}
+${studioPanel} [data-picked-answer]>select option{color:#1A1F36}
+${studioPanel} [data-picked-answer]::after{content:attr(data-picked-answer);grid-area:1/1;z-index:1;pointer-events:none;white-space:normal;overflow-wrap:anywhere;padding:7px 25px 7px 9px;font:400 11.5px/1.45 var(--insp-font);color:#1A1F36}
 ${studioPanel} [data-insp-control$="/per-a-b-version/versions"] :is(table,thead,tbody){display:block;width:100%}
 ${studioPanel} [data-insp-control$="/per-a-b-version/versions"] tr{display:grid;grid-template-columns:36% minmax(0,1fr);gap:4px 8px}
 ${studioPanel} [data-insp-control$="/per-a-b-version/versions"] table tr>:is(th,td){padding-inline:0!important;overflow-wrap:anywhere}
@@ -518,6 +522,9 @@ ${studioPanel} [data-look-control=chips]+[data-look-input],
 ${studioPanel} [data-look-key]:has([data-part-shortcut=choices]:not([hidden]))>[data-look-input]{margin-top:calc(var(--control-gap) - var(--label-gap))}
 ${studioPanel} [data-look-control=switch]>span:has(>[data-look-control=number]),
 ${studioPanel} [data-look-input] :is([data-insp-form],select)+[data-look-control=number]{display:block;margin-top:var(--control-gap)}
+${studioPanel} [data-look-key="size.height"] [data-look-input] [data-look-control=switch]{display:flex;align-items:center}
+${studioPanel} [data-look-key="size.height"] [data-look-input] [data-look-control=switch]>select{flex:1 1 0;min-width:0;width:0}
+${studioPanel} [data-look-key="size.height"] [data-look-input] [data-look-control=switch]>span:has(>[data-look-control=number]){flex:none;margin:0 0 0 var(--label-gap)}
 ${studioPanel} [data-one-control]>:is(select,[data-choice-bar]){flex:1 0 100%;min-width:0;max-width:100%;margin:0}
 ${studioPanel} [data-one-control]>[data-look-input]{margin-top:calc(var(--control-gap) - var(--label-gap))}
 ${studioPanel} [data-one-control]>[data-look-input]:not(:has(>:not([hidden]))){display:none}

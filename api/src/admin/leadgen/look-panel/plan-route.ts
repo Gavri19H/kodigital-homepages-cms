@@ -25,7 +25,8 @@ import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsFor, type MapRow } from "../../../public/leadgen/look/map/index";
 import { cardsBehind, funnelReadRows } from "../../../public/leadgen/look/precedence";
 import { rowDestinations } from "../../../public/leadgen/look/binding-fields";
-import { rowFor } from "../../../public/leadgen/look/project";
+import { sizePairsFor } from "../../../public/leadgen/look/size-pairs";
+import { rowFor, sizeAbove, STORY_TEXT_SIZE } from "../../../public/leadgen/look/project";
 import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
 import { keptPresets, partReadBack } from "../../../public/leadgen/look/write-through";
@@ -39,6 +40,12 @@ import { draftAsStored, funnelRunsDynEngine, resolveSectionRow, sectionOnNewerEn
 import { SHADOW_STEPS, lookPanelRole, shadowChanges, type ShadowLevels } from "./model";
 
 type Obj = Record<string, unknown>;
+// dynamic/l2/answer-cards.ts leaves an answer's height outside these limits out: its box is empty, the number stays stored.
+const ANSWER_HEIGHT_LIMITS: Record<string, readonly [number, number]> = {
+  "props.dyn.choice_look.card_height": [8, 640], "props.dyn.choice_look.min_height": [24, 320],
+};
+// An older number outside its limits here switches off the whole group on the page, so its box names the stored number.
+const FIELD_NUMBER = /^props\.dyn\.field_appearance\./;
 type Engine = "dyn" | "classic";
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 const words = (s: string) => s.replace(/[._]/g, " ");
@@ -252,6 +259,39 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),
       ...(Object.keys(behind).length && { notes: Object.fromEntries(Object.keys(behind).map(key => [key, CARDS_NOTE])) }),
     });
+  }
+  const sizes = sizePairsFor(partRows);
+  // T320.2: an older exact size without a look value is still the number drawn: its box shows it.
+  if (scope === "part" && typeof role === "string" && isObj(reply["values"])) for (const r of partRows) {
+    const group = r.kind === "look" && FIELD_NUMBER.test(r.binding?.path ?? "");
+    const key = r.draws?.[0] ?? (group ? r.look[0] : undefined), old = (r.binding?.path ?? "").split(".").reduce<unknown>((v, k) => isObj(v) ? v[k] : undefined, isObj(current) ? current["node"] : undefined);
+    if (!key || r.role !== role || r.binding.valueMap?.length || typeof old !== "number" || reply["values"][key] != null || !(group || sizes.byExact.has(r))) continue;
+    const [min, max] = ANSWER_HEIGHT_LIMITS[r.binding.path ?? ""] ?? [-Infinity, Infinity];
+    if (old < min || old > max) continue;
+    reply["values"][key] = key === "size.height" ? old + "px" : old;
+  }
+  // T320.2: the number typed on an answer's card is stored as its words' own: the card's box shows it.
+  if (scope === "part" && typeof role === "string" && isObj(reply["values"]) && isObj(reply["sources"])) for (const exact of partRows) {
+    const above = sizeAbove(exact);
+    if (above?.role !== role || !sizes.byExact.has(exact)) continue;
+    const words = effectiveLook(exact.role, own ?? src), from = lookSources(exact.role, src);
+    for (const key of [above.key, above.key + "@desktop"]) {
+      const source = from[key];
+      if (words[key] == null || !source || (source.level ?? source.from) !== "part") continue;
+      reply["values"][key] = words[key];
+      reply["sources"][key] = source;
+    }
+  }
+  // T320.2: an older Story's number without its mark isn't drawn (look/project.ts STORY_TEXT_SIZE): the box is empty, the number stays stored.
+  if (scope === "part" && partType === "Story" && role === STORY_TEXT_SIZE.role && isObj(current) && isObj(current["node"])) {
+    const node = current["node"], props = isObj(node["props"]) ? node["props"] : {};
+    const dyn = props["dyn"], settings = isObj(dyn) ? dyn["story_settings"] : undefined;
+    if (isObj(reply["model"])) reply["model"]["namedSize"] = {
+      key: STORY_TEXT_SIZE.keys[0], label: isObj(settings) && settings["text_size"] === "extra_large" ? "Extra large" : "Large",
+    };
+    if (props["text_size_drawn"] !== true) for (const key of STORY_TEXT_SIZE.keys) for (const shown of [reply["values"], reply["sources"]]) {
+      if (isObj(shown)) delete shown[key];
+    }
   }
   if (changes !== undefined) {
     if (engine === "classic") return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);

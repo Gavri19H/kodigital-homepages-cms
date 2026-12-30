@@ -5,7 +5,8 @@ import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { paymentTextDefaults, type PaymentTextKey } from "../l10/shared/texts";
 import type { DynIssue } from "../registry";
 import { parseVarRef } from "../shared/variables";
-import { addonActionStyles, addonRadioCss, checkoutLayoutCss, oneTapCss, type AddonActionLook } from "./plan-css";
+import { addonActionStyles, addonRadioCss, checkoutLayoutCss, oneTapCss, role, type AddonActionLook } from "./plan-css";
+import type { buildSummaryLines } from "./client/summary";
 import { CHECKOUT_THEME_FIELDS, checkoutThemeValue } from "./theme";
 import { badgeColours } from "./badge";
 import { canvasPlans, canvasPlansAttrs, canvasPlansCss } from "./canvas-plans";
@@ -675,6 +676,7 @@ const PREVIEW_CSS = `
 `;
 
 export interface PreviewPricing {
+  summary?: ReturnType<typeof buildSummaryLines>;
   products: { key: string; name: string; price: string; total: string; crossed?: string; crossedUnit?: string; badge?: string;
     comparison?: { crossed: string; badge: string }; once?: boolean }[];
   picked: string;
@@ -778,9 +780,19 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
       `<div data-l9-preview-part="plans" class="l9-plans l9-${plansLook}" role="radiogroup" aria-label="${escapeHtml(label)}">${rows}</div>${finePrint}` +
       previewActions() + "</div>";
   }
+  function summary() {
+    if (!prices?.summary) return pair(items.get(picked)?.summary_name ?? planName(picked)) + pair(texts.total ?? "Total today:");
+    const colour = props.summary_look?.discount_save_colour;
+    const style = colour ? ` style="--lg-dyn-ink-checkout-discount:${escapeHtml(role(colour))}"` : "";
+    return `<div data-l9-summary${style}>` + prices.summary.map(([line, label]) => {
+      if (line === "save") return `<div data-l9-save>${escapeHtml(label)}</div>`;
+      const kind = line.kind === "discount" ? "data-l9-line data-l9-discount" : "data-l9-" + line.kind;
+      return `<div ${kind}><span data-l9-label>${escapeHtml(label)}</span><span data-l9-amount>${escapeHtml(line.amount)}</span></div>`;
+    }).join("") + "</div>";
+  }
   const parts = {
     plans: `${canvas ? "" : `<b>${escapeHtml(label)}</b>`}${rows}${finePrint}`,
-    summary: `<b>Order summary</b>${pair(items.get(picked)?.summary_name ?? planName(picked))}${pair(texts.total ?? "Total today:")}`,
+    summary: `<b>Order summary</b>${summary()}`,
     payment: !oneTap ? "Payment" : customActions ? previewActions() : `<b>${escapeHtml(texts.button ?? "Add to my plan")}</b><span>${escapeHtml(texts.skip ?? "No thanks")}</span>`,
     guarantee: escapeHtml(texts.guarantee ?? "Guarantee line"),
   };

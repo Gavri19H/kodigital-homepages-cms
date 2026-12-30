@@ -145,13 +145,15 @@ const modeScript = String.raw`
   function layoutSelected() {
     return panel && ['part-grid', 'part-columns', 'part-card', 'part-group', 'part-slides', 'part-foldout', 'part-sticky'].indexOf(panel.getAttribute('data-insp-entry')) !== -1;
   }
+  // The canvas painter also draws the Slider's track (T320), so its unsaved edit is read too.
+  function drawnSelected() { return layoutSelected() || !!panel && panel.getAttribute('data-insp-entry') === 'part-slider'; }
   function layoutEdited(event) {
     if (event.target.closest('[data-insp-control^="screen-settings/look/keep-on-top-while-scrolling"]')) {
       if (canvasUpdate) canvasUpdate();
       return;
     }
-    if (!layoutSelected() || event.target.closest('[data-insp-entry]') !== panel || !event.target.closest('[data-insp-control]')) return;
-    relevantRows();
+    if (!drawnSelected() || event.target.closest('[data-insp-entry]') !== panel || !event.target.closest('[data-insp-control]')) return;
+    if (layoutSelected()) relevantRows();
     if (canvasUpdate) canvasUpdate();
   }
   // The root's ordinary handlers collect the edit first. A global changes
@@ -471,7 +473,7 @@ const canvasScript = `
       queued = false;
       var studio = inspector.studio;
       if (!studio || !studio.state) return;
-      var section = layoutSelected() && studio.draftSection ? studio.draftSection() : studio.state();
+      var section = drawnSelected() && studio.draftSection ? studio.draftSection() : studio.state();
       if (!section || !section.content) return;
       var samples = {}, values = document.getElementById('lg-dependency-answers');
       if (values && values.value) {

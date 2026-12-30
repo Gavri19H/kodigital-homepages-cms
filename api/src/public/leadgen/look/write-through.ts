@@ -23,6 +23,7 @@ import { isFunnelColour } from "../designs/colour";
 import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
+import { exactSizes } from "./size-pairs";
 import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { parseLookKey, validateLook, type LookValues } from "./shape";
 
@@ -396,7 +397,12 @@ function withoutEchoes(stored: Obj, now: Obj, rows: readonly MapRow[], looks: un
     if (restoresSpacing(row, now, looks)) continue;
     const mixed = overridden(row, stored);
     if (mixed) {
-      const field = oldFieldOf(row, now), untouched = Array.isArray(now.unmatched_presets) && now.unmatched_presets.includes(row.control);
+      // T320.2: an exact size this save changed takes the older name's place, so the name is not put back.
+      const numbered = exactSizes(row).some(exact => (exact.draws ?? exact.look).some(key => {
+        const value = roleLooks(now.look, exact.role)?.[key];
+        return value != null && !same(value, roleLooks(looks, exact.role)?.[key]);
+      }));
+      const field = oldFieldOf(row, now), untouched = !numbered && Array.isArray(now.unmatched_presets) && now.unmatched_presets.includes(row.control);
       // A planner's save keeps the old field too; one value of it typed equal to the old one is an edit, no echo of the view.
       const view = Object.entries(mixed.carry).every(([key, value]) => same(roleLooks(now.look, row.role)?.[key], value));
       const echo = untouched || (field && (view || !same(field.stored, mixed.stored)));

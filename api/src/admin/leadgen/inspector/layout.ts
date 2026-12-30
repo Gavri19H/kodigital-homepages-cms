@@ -732,6 +732,11 @@ export const inspectorLayoutScript = `(function () {
       });
       entry.querySelectorAll('[data-p10-rating-variable],[data-insp-control$="/pre-picked-answer"]:not([data-insp-control^=part-yes-no]) select').forEach(function (select) {
         if (!select.hasAttribute('data-entry-list')) select.setAttribute('data-entry-list','');
+        // Native closed lists cannot wrap an answer. Keep the picker and show its full label on its face.
+        var slot = select.parentElement;
+        if (slot.matches('[data-insp-widget-slot="r6-p01"]')) {
+          slot.setAttribute('data-picked-answer', select.selectedOptions[0]?.label || '');
+        }
       });
       var small = entry.querySelector('[data-insp-control="part-highlight/content/small-line"] input');
       if (small && small.placeholder !== 'e.g. Published in a journal') small.placeholder = 'e.g. Published in a journal';

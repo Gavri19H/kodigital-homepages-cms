@@ -50,6 +50,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
   var levels: any = o.model.levels || { own: Object.assign({}, o.values), below: {}, steps: {} };
   var DESKTOP = "@desktop";
   function inherited(key: string): unknown {
+    var named = o.model.namedSize;
+    if (named && key === named.key + DESKTOP) return values[named.key] ?? named.label;
     if (!studioPart || !key.endsWith(DESKTOP)) return grey[key];
     var base = key.slice(0, -DESKTOP.length);
     return grey[key] ?? values[base] ?? grey[base];
@@ -330,9 +332,14 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     return { nodes: nodes, refresh: refresh };
   }
 
+  // An explicit phone size owns the non-desktop box and its Reset until it is given back.
+  function editingKey(key: string, onDesktop: boolean): string {
+    if (onDesktop) return key + DESKTOP;
+    return o.model.namedSize?.key === key && values[key + "@phone"] != null ? key + "@phone" : key;
+  }
   // What a kind gets for one value (kinds/index.ts KindCtx). "raw" is the model's control, "twin" the row's desktop switch.
   function context(key: string, raw: any, holder: any, onDesktop: boolean, twin: any): any {
-    var full = onDesktop ? key + DESKTOP : key;
+    var full = editingKey(key, onDesktop);
     var all: any[] = raw.kind === "switch" ? raw.alts : [raw];
     var numbers = all.filter(function (alt: any) { return alt.kind === "number"; });
     // The number form a value is written in: "50%" is the % form, a plain number the form stored without its unit.
@@ -493,6 +500,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
             values["text.scale"] === undefined && values["text.size"] === undefined) {
           return preset.options[i]!.values["text.scale"] === 1;
         }
+        // T320.1: an exact number that replaces the chips' value is what is drawn, also where an older part stores both.
+        if (studioPart && preset.pair && values[preset.pair[1] + line.end] != null) return false;
         // Outline and transparent share the fill. Prefer the full match.
         return matches(i) && (!studioPart || !picks.some(function (keys, j) {
           return (keys.length > picks[i]!.length || keys.length === picks[i]!.length && j < i) && matches(j);
@@ -537,7 +546,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       if (studioPart) desktop.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2" width="13" height="9" rx="1.5"/><path d="M8 11v3m-4 0h8"/></svg>';
       var reset = el("button", { type: "button", "data-look-reset": "" }, "Reset");
       var onDesktop = false;
-      function key(): string { return onDesktop ? k.key + DESKTOP : k.key; }
+      function key(): string { return editingKey(k.key, onDesktop); }
       /** The stored values this row shows. */
       function held(): string[] {
         return [key()].concat(line ? line.own() : []).filter(function (name, i, all) { return values[name] !== undefined && all.indexOf(name) === i; });

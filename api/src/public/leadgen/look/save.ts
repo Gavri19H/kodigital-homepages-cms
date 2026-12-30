@@ -33,7 +33,8 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, indexedField, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource, type StoredLooks } from "./project";
+import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, sizeAbove, STORY_TEXT_SIZE, type OldFieldSource, type StoredLooks } from "./project";
+import { sizePairsFor, type SizePairs } from "./size-pairs";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, SHADOW_NUMBERS, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
 
@@ -444,13 +445,25 @@ function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope:
 }
 
 /** Clears each source field a change replaces. All roles it supplied may lose values. */
-function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole,
+function clearsFor(rows: readonly MapRow[], sizes: SizePairs, scope: LookScope, records: Records, changed: ChangesByRole,
   itemPaths: Map<string, string[]>, edited?: MapRow, selected?: Source, reset: (role: RoleId, key: LookKey) => boolean = () => false, stays: (row: MapRow) => boolean = () => false) {
   const clear: LookClear[] = [];
   const touched = ({ role, key }: { role: RoleId; key: LookKey }) => Object.hasOwn(changed[role] ?? {}, key);
   const affected = new Set<RoleId>();
   const seen = new Set<string>();
+  // T320.2: an older size without a look value goes when its number is typed, or when the other half of its pair is chosen.
+  const typed = (row: MapRow) => (row.draws ?? row.look).some(key => touched({ role: row.role, key }));
+  const sizeReplaced = (row: MapRow) => sizes.byName.get(row)?.some(typed)
+    || sizes.byExact.get(row)?.some(other => other === edited || typed(row));
+  // A number for every screen replaces the whole older name, also where a value of the part's own lies over one of the name's.
+  const numbered = (row: MapRow) => sizes.byName.get(row)?.some(other =>
+    (other.draws ?? other.look).some(key => changed[other.role]?.[key] != null));
   for (const row of rows) {
+    if (row.kind !== "look" && scope === "part" && row.draws && sizeReplaced(row)) {
+      const path = row.binding.path;
+      if (path && holds(records.node, path)) clear.push({ owner: "part", path, control: row.control });
+      continue;
+    }
     if (row.kind !== "look" || !held(row, scope)) continue;
     const destinations = rowDestinations(row);
     // Other controls can read the same leaf. Compare all their roles before and after the clear.
@@ -466,7 +479,7 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
     const others = alsoDraws(row, record).some(({ role, keys }) => keys.flatMap(coveredBy).some(key => touched({ role, key })));
     if (!oneWidth && !others && !destinations.some(touched)) continue;
     if (row !== edited && !row.look.some(key => reset(row.role, key)) && stays(row)) continue;
-    if (row !== edited && stillSupplies(row, rows, scope, records, changed, key => reset(row.role, key))) continue;
+    if (row !== edited && !numbered(row) && stillSupplies(row, rows, scope, records, changed, key => reset(row.role, key))) continue;
     let leaves: string[] | undefined;
     if (row.binding.fields && !isRowMembership(row.binding)) {
       const constant = fieldConstants(row, scope).some(touched);
@@ -591,7 +604,8 @@ export function lookSavePlanner(deps: {
     const original = { old: { [scope]: oldSource(records) }, rows };
     const itemPaths = new Map<string, string[]>();
     // A reset of a value no look holds takes the old choice itself. A key that only makes way for its partner is no reset.
-    const reset = (dest: RoleId, key: LookKey) => "changes" in input && dest === role && input.changes[key] === null
+    const lent = new Set<string>(); // T320.2: a reset given to the card that is its words' own.
+    const reset = (dest: RoleId, key: LookKey) => lent.has(dest + " " + key) || "changes" in input && dest === role && input.changes[key] === null
       && ![key, ...exclusivePartners(key)].some(k => input.changes[k] != null || parseObj(stored[dest])[k] != null);
     for (const [dest, changes] of Object.entries(looks)) {
       // Standalone planners keep their detailed validation errors. Batch inputs have already passed this check.
@@ -642,6 +656,50 @@ export function lookSavePlanner(deps: {
       }
     }
 
+    // T320.2: a typed height takes the place of the whole named one, with the inner space that came with the name; a name takes the number's.
+    const sizes = sizePairsFor(scope === "part" ? rows : []);
+    for (const [name, fields] of sizes.byName) for (const exact of name.kind === "look" && name.look_kind === "preset" ? fields : []) {
+      const key = (exact.draws ?? exact.look)[0], changes = looks[name.role], held = parseObj(stored[name.role]);
+      if (!key || name.look.length < 2 || !changes) continue;
+      if (name === row) {
+        if (Object.hasOwn(held, key) && !Object.hasOwn(changes, key)) changes[key] = null;
+      } else if (Object.hasOwn(changes, key)) {
+        // Only the name's own values go: a value of the part's own beside an older name stays, one the name alone draws is not carried over.
+        const old = oldFieldOf(name, records.node)?.look;
+        const names = [old, Object.values(name.options).find(values => name.look.every(k => held[k] === values[k]))].filter(v => v !== undefined);
+        for (const k of name.look) if (!Object.hasOwn(changes, k) && (Object.hasOwn(held, k) ? names.some(v => v[k] === held[k]) : old)) changes[k] = null;
+      }
+    }
+
+    // T320.2: the words of an answer do not take their card's text size on every part, so a number given to the card is stored
+    // as the words' own, alone. One the card already holds stays as it was drawn until a size is chosen. A number for every screen
+    // takes the card's numbers for one screen along, unless the words had their own there: the card's are not drawn under it.
+    // Only a Choice draws its card's numbers: on the others one that was never seen goes.
+    for (const [name, fields] of sizes.byName) for (const exact of fields) {
+      const above = sizeAbove(exact);
+      if (!above) continue;
+      const own = [...new Set([name, exact].flatMap(r => [...(r.draws ?? r.look)]))], card = looks[above.role];
+      const held = parseObj(stored[name.role]), older = [name, exact].some(r => holds(records.node, r.binding.path));
+      for (const key of [above.key, above.key + "@desktop"]) {
+        if (!card || !Object.hasOwn(card, key)) continue;
+        const value = card[key] ?? null, wide = key !== above.key;
+        card[key] = null;
+        if (value === null && !Object.hasOwn(held, key) && (wide || !holds(records.node, exact.binding.path))) continue;
+        const words = looks[name.role] ??= {};
+        if (value === null && words[key] === undefined && !Object.hasOwn(held, key)) lent.add(name.role + " " + key);
+        words[key] ??= value;
+        if (value !== null && !wide) for (const k of own) if (k !== key && (older || Object.hasOwn(held, k)) && words[k] == null) words[k] = null;
+      }
+      const words = looks[name.role], cards = parseObj(stored[above.role]);
+      if (words?.[above.key] != null) for (const key of [above.key + "@phone", above.key + "@desktop"] as LookKey[]) {
+        const value = card && Object.hasOwn(card, key) ? card[key] : cards[key] as LookValue | undefined;
+        if (value == null) continue;
+        (looks[above.role] ??= {})[key] = null;
+        if (exact.entry === "part-choice" && !Object.hasOwn(words, key) && ![key, ...own].some(k => Object.hasOwn(held, k))) words[key] = value;
+      }
+      if (own.some(k => looks[name.role]?.[k] != null) && Object.hasOwn(cards, above.key)) (looks[above.role] ??= {})[above.key] = null;
+    }
+
     const shadows = (from: Records, resets: boolean) => {
       if (row) return;
       for (const [dest, changes] of Object.entries(looks)) {
@@ -658,7 +716,7 @@ export function lookSavePlanner(deps: {
     // written (its new value replaces the selected source). A carried key is a changed key too: repeat until stable.
     let clear: LookClear[];
     for (;;) {
-      const result = clearsFor(rows, scope, records, looks, itemPaths, row, selected, reset, old => !!input.below && "changes" in input
+      const result = clearsFor(rows, sizes, scope, records, looks, itemPaths, row, selected, reset, old => !!input.below && "changes" in input
         && old.look.every(key => key.startsWith(SHADOW)) && !old.binding.fields && !old.companions
         && shadowStays(old, records[OWNERS[scope][old.binding.owner]!], looks[old.role] ?? {}, parseObj(stored[old.role]), old.role === role ? input.changes : {}));
       clear = result.clear;
@@ -822,6 +880,26 @@ export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
   const look = mergedLooks(node.look, plan.looks);
   if (look) node.look = look;
   else delete node.look;
+  if (node.type === "Story" && isObj(node.props)) {
+    const { role, keys, path } = STORY_TEXT_SIZE;
+    const edits = (plan.looks as ChangesByRole)[role];
+    if (edits && keys.some(key => Object.hasOwn(edits, key))) {
+      const sizes = look?.[role];
+      if (sizes && keys.some(key => edits[key] != null)) {
+        // The mark enables every stored width. On the first size edit, don't wake older, undrawn numbers.
+        if (node.props.text_size_drawn !== true) for (const key of keys) {
+          if (edits[key] == null) delete sizes[key];
+        }
+        node.props.text_size_drawn = true;
+        // The fluid name still supplies the other widths unless the base size itself changed.
+        if (edits[keys[0]!] != null && holds(node, path)) {
+          removeLeaf(node, path);
+          dropEmptiedGroups(node, path, "part");
+          if (isObj(node.props.dyn) && !Object.keys(node.props.dyn).length) delete node.props.dyn;
+        }
+      } else if (!keys.some(key => sizes?.[key] != null)) delete node.props.text_size_drawn;
+    }
+  }
   const body: Obj = { content_json: content };
   for (const c of plan.clear) {
     if (c.owner !== "section") continue;

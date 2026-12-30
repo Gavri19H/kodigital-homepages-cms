@@ -60,6 +60,33 @@ export function exclusivePartners(key: LookKey): readonly LookKey[] {
   return partners.get(key) ?? [];
 }
 
+const HEIGHTS: readonly LookKey[] = ["size.height", "size.min_height"];
+const named = (row: MapRow) => !!row.binding?.valueMap?.length;
+const drawnKeys = (row: MapRow): readonly LookKey[] => row.draws ?? row.look;
+
+/** T320.2: a named size and the exact number beside it are one thing, wherever each is stored. A name for a height stands for the exact
+ *  height, and for the least height beside it: a typed one takes the name's height off the page too. */
+export function sameSize(name: MapRow, exact: MapRow): boolean {
+  if (![name, exact].every(row => row.binding?.owner === "part" && row.binding.kind === "scalar") || name.entry !== exact.entry
+    || name.entry === "part-text" // The Size of a Text keeps its own rule (T304).
+    || name.role !== exact.role || !named(name) || named(exact)) return false;
+  // The titles of a Fold-out list have no look of their own: the two fields stand side by side.
+  if (name.entry === "part-foldout") return name.binding.path + "_px" === exact.binding.path;
+  const keys = drawnKeys(name), number = drawnKeys(exact);
+  return number.length === 1 && (keys.some(key => HEIGHTS.includes(key)) ? HEIGHTS.includes(number[0]!)
+    : number[0] === "text.size" && keys.some(key => key === "text.size" || key === "text.scale"));
+}
+
+/** The same rule for a Story, whose names are a widget's and whose number has no row of its own: the number counts only with the mark
+ *  its save stores (dynamic/story/model.ts), so an older number leaves the name picked. */
+export const STORY_TEXT_SIZE = { name: "part-story/style/text-size", entry: "part-story", path: "props.dyn.story_settings.text_size",
+  role: "picture", keys: ["", shape.phone.suffix, shape.desktop.suffix].map(suffix => "text.size" + suffix), mark: "props.text_size_drawn" };
+
+/** T320.2: where else the exact number of a size can stand. The words of an answer take the text size of their card unless they have their own. */
+export function sizeAbove(exact: MapRow): { role: RoleId; key: LookKey } | undefined {
+  return exact.role === "answer_text" && drawnKeys(exact)[0] === "text.size" ? { role: "answer_card", key: "text.size" } : undefined;
+}
+
 /** The looks that take the place of a width a level below draws (the page template's number): the choice drawn in the
  *  markup, and a width for the same screens, the key itself included. Empty for every other key. */
 export function replacedBy(key: LookKey): readonly LookKey[] {

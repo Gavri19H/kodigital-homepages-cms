@@ -50,7 +50,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     box.className = "lg-insp-group";
     box.setAttribute("data-part-fold", name);
     const title = doc.createElement("summary");
-    title.textContent = name;
+    // Button already has a Position setting for sticking to the screen.
+    title.textContent = name === "Position" && tab.closest('[data-insp-entry="part-button"]') ? "Placement" : name;
     box.appendChild(title);
     const next = Array.from<any>(tab.children).find(child => order.indexOf(child.dataset.partFold) > order.indexOf(name));
     tab.insertBefore(box, next || null);
@@ -754,6 +755,35 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (preset) {
         const bar = preset.querySelector('[data-look-control="chips"]');
         if (!bar) continue;
+        // T320.1-12: a Choice that stores no look is drawn as the funnel's own answer layout says. The canvas marks its list
+        // of answers with that layout, so the row names the list with circles it shows. Nothing is stored by it.
+        const circles = map.id === "part-choice/style/look" &&
+          Array.from<any>(bar.children).find(b => b.dataset.lookChip === "List with circles");
+        if (circles) {
+          const plain = field.querySelector('button[data-insp-option="Buttons"]');
+          const frame = doc.getElementById("lg-studio-canvas-frame");
+          circles.partSync = () => {
+            if (plain?.getAttribute("aria-pressed") !== "true" || preset.dataset.lookEditing?.includes("@desktop") ||
+                preset.querySelector("[data-here-dot]") ||
+                Array.from<any>(bar.children).some(b => b !== circles && b.dataset.lookChip && b.getAttribute("aria-pressed") === "true") ||
+                map.keys.some((k: string) => data.values[k] !== undefined)) return;
+            const parts = Array.from<any>(frame?.contentDocument?.querySelectorAll("[data-question-id]") || []);
+            circles.setAttribute("aria-pressed", String(parts.some(part => part.dataset.questionId === data.qid &&
+                part.matches('.lg-answer-group[data-btn-layout="list"][data-card-select="mark"]'))));
+          };
+          // The panel can be there before the canvas is, and the canvas draws the part anew under it.
+          const View = doc.defaultView?.MutationObserver, watch = View && new View(sync);
+          const bind = () => {
+            const region = frame?.contentDocument?.getElementById("lg-studio-canvas-render");
+            watch?.disconnect();
+            if (region) watch?.observe(region, { childList: true, subtree: true });
+            circles.partSync();
+            sync();
+          };
+          frame?.addEventListener("load", bind);
+          bind();
+          restore.push(() => { watch?.disconnect(); frame?.removeEventListener("load", bind); });
+        }
         for (const option of field.querySelectorAll("button[data-insp-option]")) {
           const label = option.dataset.inspOption;
           if (Array.from<any>(bar.children).some(b => b.dataset.lookChip === label)) continue;

@@ -1,10 +1,11 @@
 // P01 (orders 188, 201, 192; contract X66 to X70): a value typed beside an old named choice. The typed value wins on the page, the old
-// choice stays stored only while it still supplies another value, Reset brings back what was drawn before, and nothing nobody pressed is
+// choice stays stored only while it still supplies another value, Reset exposes the inherited value, and nothing nobody pressed is
 // stored. Drawn from the visitor page's own markup and sheets at 390 and 1280; saved through the real planner, panel and routes.
 import { createHash } from "node:crypto";
 import { runInNewContext } from "node:vm";
 import { expect, it, onTestFinished } from "vitest";
 import { lookPanelScript } from "../src/admin/leadgen/look-panel/panel";
+import { buildSectionStudioScript } from "../src/admin/leadgen/ui-section-studio";
 import { differentHereModule } from "../src/admin/leadgen/looks-copy/studio";
 import admin from "../src/admin/router";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
@@ -17,6 +18,7 @@ import { oldFieldOf } from "../src/public/leadgen/look/project";
 import { ROLES, THEME_ONLY_PARTS } from "../src/public/leadgen/look/roles";
 import { lookKeyOffered, validateLook, type LookValues } from "../src/public/leadgen/look/shape";
 import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../src/public/leadgen/look/write-through";
+import { pairOf, storedSize } from "./helpers/dyn-t320-2-size";
 import { makePart, parts as prepare } from "./helpers/dyn-look-check7-inputs";
 import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
 import { fakeDocument, one, walk } from "./helpers/dyn-look-s6-dom";
@@ -46,6 +48,165 @@ for (const suffix of suffixes) {
     expect(back.theme).toEqual({ ...s.theme, looks: undefined });
     same(back, s, "lg-input");
   });
+  if (!suffix) it("M2 a part's own Large gives way to 40 at all widths", async () => {
+    const original = state("part-email", { "design_overrides.size.height": "large" });
+    original.parts.push(part("part-email", {}, 2));
+    const inherited = structuredClone(original);
+    delete inherited.parts[0].design_overrides;
+    const key = "size.height";
+    const openEmail = (parts: Obj[]) => panel("part", {}, {}, { parts: structuredClone(parts) });
+    const boxes = (parts: Obj[]) => both({ ...original, parts }).map(page => {
+      const fields = page.visible.filter(el => el.classes.includes("lg-input"));
+      expect(fields).toHaveLength(2);
+      return fields.map(el => Object.fromEntries([...el.style].map(([k, v]) => [k, v.value])));
+    });
+    // A declared height cannot shrink a border box below its padding and borders.
+    const height = (box: Record<string, string>) => {
+      expect(box["box-sizing"]).toBe("border-box");
+      const floor = ["top", "bottom"].reduce((sum, edge) =>
+        sum + parseFloat(box["padding-" + edge]!) + parseFloat(box["border-" + edge + "-width"]!), 0);
+      return Math.max(floor, parseFloat(box.height ?? "0"), parseFloat(box["min-height"]!));
+    };
+    const baseline = boxes(inherited.parts);
+    expect(baseline.map(([box]) => height(box!))).toEqual([52, 52]);
+    const large = boxes(original.parts);
+    for (const [i, [first, sibling]] of large.entries()) {
+      expect(height(first!)).toBe(60);
+      expect(sibling).toEqual(baseline[i]![1]);
+    }
+    const exact = (parts: Obj[]) => {
+      expect(parts[1]).toEqual(original.parts[1]);
+      expect(get(parts[0], "design_overrides.size.height")).toBeUndefined();
+      expect(get(parts[0], "props.dyn.field_appearance.box_height")).toBeUndefined();
+      expect(storedSize(parts[0]!, pairOf("Email box height"), 40)).toBe("");
+      expect(parts[0]!.look).toEqual({ input: { "size.height": "40px", "size.min_height": 0 } });
+      boxes(parts).forEach(([first, sibling], i) => {
+        expect(sibling).toEqual(baseline[i]![1]);
+        expect(first).toMatchObject({ height: "40px", "min-height": "0px", "box-sizing": "border-box" });
+        for (const pad of ["padding-top", "padding-bottom"]) expect(first![pad]).toBe(baseline[i]![0]![pad]);
+        expect(height(first!), String(widths[i])).toBe(40);
+      });
+    };
+    const p = await openEmail(original.parts);
+    const picked = (editor: typeof p) => walk(one(editor.box, "data-look-preset", "part-email/style/box-height"))
+      .filter(n => n.hasAttribute("data-look-chip") && n.getAttribute("aria-pressed") === "true").map(n => n.textContent);
+    expect(picked(p)).toEqual(["Large"]);
+    const type40 = (editor: typeof p) => {
+      const row = one(editor.box, "data-look-key", key);
+      const unit = one(row, "aria-label", "Unit");
+      unit.value = walk(unit).find(n => n.textContent === "px")!.value;
+      unit.fire("change");
+      editor.edit(key, 40);
+    };
+    type40(p);
+    await p.settle();
+    expect(picked(p)).toEqual([]);
+    expect(p.field(key).value).toBe("40");
+    exact(p.content.components);
+    const typed = structuredClone(p.content.components);
+    p.undo();
+    await p.settle();
+    expect(picked(p)).toEqual(["Large"]);
+    expect(p.content.components).toEqual(original.parts);
+    expect(boxes(p.content.components)).toEqual(large);
+    p.redo();
+    await p.settle();
+    expect(p.content.components).toEqual(typed);
+    expect(picked(p)).toEqual([]);
+    expect(p.field(key).value).toBe("40");
+    exact(p.content.components);
+
+    const heightRow = (editor: typeof p) => one(editor.box, "data-look-key", key);
+    const numbers = (editor: typeof p) => walk(heightRow(editor))
+      .filter(n => n.getAttribute("type") === "number").map(n => n.value);
+    const inheritedRow = (editor: typeof p) => {
+      const row = heightRow(editor);
+      expect(picked(editor), "Reset left a pick").toEqual([]);
+      expect(numbers(editor), "Reset left a number").toEqual([]);
+      const unit = one(row, "aria-label", "Unit");
+      expect(unit.value).toBe("");
+      expect(unit.children.find(option => option.value === unit.value)?.textContent).toBe("Not set");
+      expect(walk(row).filter(n => n.hasAttribute("data-here-dot") || n.hasAttribute("data-look-note"))).toEqual([]);
+      expect(one(row, "data-look-reset").hidden).toBe(true);
+    };
+    const resetHeight = async (editor: typeof p) => {
+      editor.edit(key, null);
+      try { inheritedRow(editor); } finally { await editor.settle(); }
+      inheritedRow(editor);
+    };
+    inheritedRow(await openEmail(inherited.parts));
+    const withOtherEdit = async () => {
+      const draft = await openEmail(original.parts);
+      draft.edit("text.size", 18);
+      await draft.settle();
+      expect(draft.content.components[0]!.look.input["text.size"]).toBe(18);
+      type40(draft);
+      await draft.settle();
+      expect(draft.content.components[0]!.look.input[key]).toBe("40px");
+      expect(numbers(draft)).toEqual(["40"]);
+      one(heightRow(draft), "data-here-dot");
+      expect(one(heightRow(draft), "data-look-reset").hidden).toBe(false);
+      return draft;
+    };
+    const draft = await withOtherEdit(), last = structuredClone(draft.content.components);
+    const expected = structuredClone(inherited.parts);
+    expected[0].design_overrides = { size: {} };
+    expected[0].look = { input: { "text.size": 18 } };
+    const resetOnlyHeight = (parts: Obj[]) => {
+      expect(parts, "Reset must keep the other edit").toEqual(expected);
+      expect(boxes(parts)).toEqual(boxes(expected));
+    };
+    await resetHeight(draft);
+    resetOnlyHeight(draft.content.components);
+    draft.undo();
+    await draft.settle();
+    expect(draft.content.components).toEqual(last);
+    expect(numbers(draft)).toEqual(["40"]);
+    expect(picked(draft)).toEqual([]);
+    one(heightRow(draft), "data-here-dot");
+    draft.redo();
+    await draft.settle();
+    inheritedRow(draft);
+    resetOnlyHeight(draft.content.components);
+    await draft.commit();
+    resetOnlyHeight(draft.storedParts());
+
+    // Empty has no prescribed fallback. Check the number and every unrelated value.
+    const empty = await withOtherEdit();
+    empty.edit(key, "");
+    await empty.settle();
+    expect(numbers(empty).filter(Boolean)).toEqual([]);
+    const emptied = (parts: Obj[], when: string) => {
+      const rest = structuredClone(parts);
+      expect(rest[0]!.look.input[key]).toBeUndefined();
+      expect(get(rest[0], "props.dyn.field_appearance.box_height")).toBeUndefined();
+      delete rest[0]!.design_overrides.size.height;
+      delete rest[0]!.look.input["size.min_height"];
+      expect(rest).toEqual(expected);
+      console.log("M2 Empty", when, boxes(parts).map(([box], i) =>
+        `${widths[i]}: ${height(box!)}px, minimum ${box!["min-height"]}`));
+    };
+    emptied(empty.content.components, "draft");
+    await empty.commit();
+    emptied(empty.storedParts(), "stored");
+
+    await p.commit();
+    const saved = p.storedParts();
+    exact(saved);
+    const reload = await openEmail(saved);
+    expect(picked(reload)).toEqual([]);
+    expect(reload.field(key).value).toBe("40");
+    exact(reload.content.components);
+    await resetHeight(reload);
+    const noHeight = [{ ...inherited.parts[0], design_overrides: { size: {} } }, inherited.parts[1]];
+    expect(reload.content.components).toEqual(noHeight);
+    expect(boxes(reload.content.components)).toEqual(baseline);
+    await reload.commit();
+    const cleared = reload.storedParts();
+    expect(cleared).toEqual(noHeight);
+    expect(boxes(cleared)).toEqual(baseline);
+  });
+  else
   it("M2 a part's own Large gives way to 40 at " + at, () => {
     const s = state("part-email", { "design_overrides.size.height": "large" });
     s.parts.push(part("part-email", {}, 2)); // the same look over no old choice keeps the box's own rules
@@ -418,7 +579,7 @@ for (const scope of ["theme", "funnel", "part"] as const) it(scope + " stored bo
 
 
 // ---- the panel itself: theme, funnel and part, on the real routes
-function fixture(node: Obj, saved: Obj = {}, funnel: Obj = {}) {
+function fixture(node: Obj, saved: Obj = {}, funnel: Obj = {}, parts = [node]) {
   const db = seed(), { kv, store } = makeKvStub();
   onTestFinished(() => db.close());
   Object.assign(kv, { list: async () => ({ keys: [], list_complete: true }) });
@@ -432,7 +593,7 @@ function fixture(node: Obj, saved: Obj = {}, funnel: Obj = {}) {
   store.set(LEADGEN_THEMES_KV_KEY, JSON.stringify({ sample: theme }));
   db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?")
     .run(JSON.stringify({ engine: "dyn", theme_id: theme.id, ...funnel }), FUNNEL);
-  const content = { components: [node] };
+  const content = { components: parts };
   db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), SEC.a);
   const bindings = { ...env(db), CACHE: kv };
   async function request(url: string, init: RequestInit = {}) {
@@ -443,19 +604,20 @@ function fixture(node: Obj, saved: Obj = {}, funnel: Obj = {}) {
     if (!response.ok) throw new Error(url + " " + response.status + " " + await response.text());
     return response;
   }
-  const part = () => JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?")
-    .get(SEC.a) as Obj).content_json).components[0];
+  const storedParts = () => JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?")
+    .get(SEC.a) as Obj).content_json).components;
+  const part = () => storedParts()[0];
   const own = (scope: string) => scope === "part" ? part().look : scope === "theme"
     ? JSON.parse(store.get(LEADGEN_THEMES_KV_KEY)!).sample.looks
     : JSON.parse((db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj).theme_json).looks;
-  return { theme, content, request, part, own };
+  return { theme, content, request, part, own, storedParts };
 }
 
 let answer: ((url: string, init: RequestInit) => Response | undefined) | undefined;
 async function panel(scope: string, values: LookValues = {}, lower: LookValues = {}, old: Obj = {}) {
   const node = { ...makePart("part-button", 1), ...old.node, ...(scope === "part" && { look: { button: values } }) };
   const f = fixture(node, { looks: { button: scope === "theme" ? values : lower }, ...old.saved },
-    scope === "funnel" ? { looks: { button: values } } : {});
+    scope === "funnel" ? { looks: { button: values } } : {}, old.parts);
   const document = fakeDocument(), host = document.createElement("section");
   Object.assign(document, { querySelector: () => host });
   const pending: Promise<Response>[] = [];
@@ -489,6 +651,30 @@ async function panel(scope: string, values: LookValues = {}, lower: LookValues =
     settle(list: A[], _qid: string, part: Obj) { waiting = list; f.content.components[0] = part; last = now(); events.change!(); },
     on: (name: string, fn: Function) => { events[name] = fn; },
   };
+  // M2 exercises the Studio's own history, including the draft and pending edits in a single step.
+  let undo = () => restore(back, forth), redo = () => restore(forth, back);
+  if (old.parts) {
+    const source = buildSectionStudioScript(true, undefined, false, true, false, { live: false, sectionPublicId: null, quoteId: null });
+    const snapshot = { content: f.content };
+    const history = new Function("state", "refreshAfterHistory", `
+      var hereWaiting = [], undoStack = [], redoStack = [], UNDO_LIMIT = 50, selectedQuestionId = null;
+      function updateHistoryButtons() {}
+      ${source.slice(source.indexOf("function historyState("), source.indexOf("function refreshAfterHistory("))}
+      var lastSnapshot = historyState();
+      return { undo: historyUndo, redo: historyRedo, waiting: () => hereWaiting,
+        hold(list, join) { hereWaiting = list; if (join) historyAbsorb(); else historyPush(); },
+        settle(list, qid, part) { state.content.components[0] = part; hereWaiting = list; historyAbsorb(); } };
+    `)(snapshot, () => {
+      f.content.components = snapshot.content.components;
+      events.change!();
+      events.select!();
+    });
+    studio.waiting = history.waiting;
+    studio.hold = history.hold;
+    studio.settle = (list, qid, part) => { history.settle(list, qid, part); events.change!(); };
+    undo = () => { expect(history.undo()).toBe(true); };
+    redo = () => { expect(history.redo()).toBe(true); };
+  }
   const inspector = {
     populate(_entry: string, _record: object) {}, funnelContext: async () => ({ public_id: FUNNEL }),
     module(_name: string, mod: Obj) { mod.mount(host, studio); },
@@ -528,7 +714,7 @@ async function panel(scope: string, values: LookValues = {}, lower: LookValues =
     const answered = answer?.(url, { method: "PATCH", body }) ?? await f.request(url, { method: "PATCH", headers: { "content-type": "application/json" }, body });
     return answered.ok ? "Saved." : (await answered.json() as Obj).error;
   }
-  return { edit, stored, settle, box, save, press, field, content: f.content, undo: () => restore(back, forth), redo: () => restore(forth, back), async commit() {
+  return { edit, stored, settle, box, save, press, field, storedParts: f.storedParts, content: f.content, undo, redo, async commit() {
     expect(await press()).toContain("Saved.");
     return stored();
   }, desktop() { for (const key of [width, borderStyle, colour]) one(row(key), "data-look-desktop").fire("click"); } };

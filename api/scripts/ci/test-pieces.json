@@ -1,6 +1,8 @@
 {
   "whole": {
-    "test/dyn-look-i2-engine.test.ts": "its cases depend on order: the first case of \"behaviour\" picks the two funnels that all later ones read"
+    "test/dyn-look-i2-engine.test.ts": "its cases depend on order: the first case of \"behaviour\" picks the two funnels that all later ones read",
+    "test/dyn-t320-3-longest.test.ts": "cases share one open page",
+    "test/dyn-t320-5-design.test.ts": "cases share one open page"
   },
   "split": {
     "test/dyn-look-p05-own-beats-look.test.ts": {"cuts":[0.5,0.666667,0.833333],"shares":[0.216,0.287,0.279,0.22]},

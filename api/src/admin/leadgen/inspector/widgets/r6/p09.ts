@@ -11,9 +11,10 @@
 //  - r6-p09-3 (owner section): height (with the dragged edge), fine-tune position, saved looks, look for the whole funnel.
 // Untouched controls never collect, so an untouched Save writes nothing (engine binder: only touched ids collect).
 import { COMPONENT_CATALOG } from "../../../../../public/leadgen/components/registry";
+import { funnelColourCss } from "../../../../../public/leadgen/designs/colour";
 import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../../../public/leadgen/designs/theme";
 import { FUNNEL_LOOK_HINT, RESET_CAPTION, USE_CAPTION } from "../../../../../public/leadgen/dynamic/r6-m02/words";
-import { popupPanels } from "../../../../../public/leadgen/dynamic/l7/popups-model";
+import { POPUP_PANEL_TEXT, popupPanels } from "../../../../../public/leadgen/dynamic/l7/popups-model";
 import {
   HEIGHT_PX, NUDGE, POPUP_APPEAR, POPUP_BUTTON_LOOKS, POPUP_BUTTONS, POPUP_CLOSE, POPUP_HEIGHTS, POPUP_LOOK_FIELDS,
   POPUP_SPACES, POPUP_WIDTHS, popupLookCss, popupRowCss,
@@ -35,6 +36,10 @@ const CONDITIONS = unmarked(CONDITION_EDITOR_SCRIPT);
 const QUESTION_TYPES = Object.entries(COMPONENT_CATALOG)
   .filter(([, item]) => item.category === "question").map(([type]) => type);
 const PANELS = [["", "Theme: Cards and pop-ups"], ...popupPanels.map(role => [role, FUNNEL_TOKEN_ROLE_LABELS[role]])];
+
+// Panel colour as the visitor's pop-up draws it (l7/client/popup.ts): the colour and the text colour on it.
+const PANEL_CSS = Object.fromEntries(popupPanels.map(role => [role,
+  `background-color:${funnelColourCss(role, "var(--lg-card)")}!important;color:${funnelColourCss(POPUP_PANEL_TEXT[role])}!important`]));
 
 // Canvas CSS fragments per stored value, built by the same function the visitor pack uses ("§" = the canvas scope).
 const fragments: Record<string, Record<string, string>> = {};
@@ -65,7 +70,7 @@ const script = String.raw`
   var P09 = { section: ${jsonForScriptTag(P09_SECTION_WIDGET)}, rule: ${jsonForScriptTag(P09_RULE_WIDGET)},
     look: ${jsonForScriptTag(P09_LOOK_WIDGET)}, owner: ${jsonForScriptTag(POPUP_RULE_OWNER)} };
   var questionTypes = ${jsonForScriptTag(QUESTION_TYPES)};
-  var panels = ${jsonForScriptTag(PANELS)};
+  var panels = ${jsonForScriptTag(PANELS)}, panelCss = ${jsonForScriptTag(PANEL_CSS)};
   var lookFields = ${jsonForScriptTag(POPUP_LOOK_FIELDS)};
   var fragments = ${jsonForScriptTag(fragments)};
   var heightPx = ${jsonForScriptTag(HEIGHT_PX)}, nudgeStep = ${NUDGE.step}, nudgeMax = ${NUDGE.max};
@@ -1030,6 +1035,31 @@ const script = String.raw`
     if (box.length) css.push('§{' + box.join(';') + '}');
     return css.join('\n').split('§').join(scope);
   }
+  // An Exit offer's Panel colour is in the funnel's rules, not in the section. Nothing picked: the theme's panel colour.
+  function p09RulePanel(rule, doc) {
+    var own = /^own_([0-9a-f]{6})$/i.exec(rule.panel || '');
+    if (own) {
+      // The text on an own colour: black or white, as designs/colour.ts ownColourInk picks it.
+      var light = [0.2126, 0.7152, 0.0722].reduce(function (sum, share, i) {
+        var c = parseInt(own[1].slice(i * 2, i * 2 + 2), 16) / 255;
+        return sum + share * (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+      }, 0);
+      return 'background-color:#' + own[1] + '!important;color:' + (light > 0.179 ? '#000' : '#fff') + '!important';
+    }
+    if (p09Own(panelCss, rule.panel)) return panelCss[rule.panel];
+    // The theme writes its colour for an open pop-up only (l7/theme-popups.ts), and the canvas has none open.
+    var theme = 'var(--lg-card)';
+    Array.prototype.forEach.call(doc.styleSheets, function (sheet) {
+      var rules = [];
+      try { rules = sheet.cssRules; } catch (_) {}
+      Array.prototype.forEach.call(rules, function (item) {
+        if (/^\.lg-dyn-popup-host\[data-lg-dyn-popup-open\]\s*>\s*\[data-lg-section\]$/.test(item.selectorText || '')) {
+          theme = item.style.backgroundColor || theme;
+        }
+      });
+    });
+    return 'background-color:' + theme;
+  }
   // Only while the pop-up view or the Exit offer view (same section store, ruling C-17b) is open (and once more to
   // clear it); every other panel is left alone.
   function p09PopupPanel() {
@@ -1040,13 +1070,15 @@ const script = String.raw`
   function p09PaintCanvas() {
     var open = p09PopupPanel();
     if (!open && !p09Painted) return;
-    var part, pickedWidth = false;
+    var part, rule, pickedWidth = false;
     try {
       var session = open && sessions.section;
       var draft = session && draftRecord(session);
       part = draft && p09Part(draft);
       // Exit offers share the window look but keep their own movement on the section.
       var exit = draft && draft.dyn && draft.dyn.exit_offer;
+      var rules = open && panel.getAttribute('data-insp-entry') === 'part-exit-offer' && sessions['quote-area:popups'];
+      rule = rules && rules.owner.record && (draftRecord(rules).rules || [])[activeRow];
       // Auto has no stored key. Only an explicit pick previews the default dialog.
       if (session) session.state.touched.forEach(function (id) {
         if (data.bindings[id] && data.bindings[id].path === 'dyn.popup_part.width') pickedWidth = true;
@@ -1069,7 +1101,7 @@ const script = String.raw`
       Object.keys(part || {}).forEach(function (field) { merged[field] = part[field]; });
       part = merged;
     }
-    if (pickedWidth && !part) part = {};
+    if ((pickedWidth || rule) && !part) part = {};
     if (exit && exit.nudge && panel.getAttribute('data-insp-entry') === 'part-exit-offer') {
       part = Object.assign({}, part, { nudge: exit.nudge });
     }
@@ -1099,7 +1131,10 @@ const script = String.raw`
       if (scope === '#lg-studio-canvas-render' && (sizeDialog || part.height)) {
         scope += ' :is([data-lg-section],.lg-preview > .lg-content)';
       }
-      var panelCss = sizeDialog || part.height
+      var panelCss = rule ? scope + ',' + scope + ' [data-lg-section]{' + p09RulePanel(rule, doc) + '}' : '';
+      // A picked panel colour gives its text colour to the headlines too (l7/client/popup.ts).
+      if (rule && rule.panel) panelCss += scope + ' :is(.lg-headline,.lg-subheadline){color:inherit}';
+      panelCss += sizeDialog || part.height
         ? scope + '{box-sizing:border-box;margin-inline:auto;overflow:auto;}' : '';
       if (sizeDialog) {
         var rootStyle = doc.defaultView.getComputedStyle(doc.documentElement);

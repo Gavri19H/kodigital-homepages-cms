@@ -14,6 +14,8 @@ export interface StoryProps {
   story_bars?: boolean;
   logo_photo_slides?: "shown" | "hidden";
   text_comes?: "slide" | "fades_up_after";
+  /** Set by the save of an own number for the text size (look/save.ts). A number saved before has no mark and stays undrawn. */
+  text_size_drawn?: true;
   photo_motion?: "still" | "slow_zoom";
   visitor_can?: ("tap_skip" | "swipe")[];
 }
@@ -52,6 +54,9 @@ export function readStoryProps(props: unknown, issues?: DynIssue[]): StoryProps 
       const timing = props.text_comes;
       if (timing === "slide" || timing === "fades_up_after") result.text_comes = timing;
       else issue("props.text_comes", "Choose With the slide or Fades up after it for the Story text.");
+    } else if (key === "text_size_drawn") {
+      if (props.text_size_drawn === true) result.text_size_drawn = true;
+      else issue("props.text_size_drawn", "Type the size of the Story text again.");
     } else if (key === "photo_motion") {
       const motion = props.photo_motion;
       if (motion === "still" || motion === "slow_zoom") result.photo_motion = motion;

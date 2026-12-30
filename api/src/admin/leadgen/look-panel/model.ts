@@ -38,6 +38,8 @@ export interface LookPanelRole {
   role: RoleId; label: string; states: StateName[]; tabs: LookPanelTab[];
   /** Key → the keys that are the same choice in another form (shape.v2.json exclusive_pairs), without "@desktop". */
   rivals: Record<string, readonly string[]>;
+  /** A fluid size shown by its name when a width has no numeric override. */
+  namedSize?: { key: string; label: string };
   /** @deprecated Older callers may still supply step values. The panel ignores them. */
   drawn?: Record<string, Record<string, LookValues>>;
   /** Funnel scope, whose values hold every level: what the funnel itself stores, and what the levels below draw. */
