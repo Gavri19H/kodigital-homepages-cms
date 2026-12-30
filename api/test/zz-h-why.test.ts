@@ -1,5 +1,5 @@
 // Frozen :has() matches on SMALL. Only C2 touches the emitted script.
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { list, parse } from "postcss";
 import { Script } from "node:vm";
 import admin from "../src/admin/router";
@@ -20,12 +20,19 @@ afterAll(() => { vi.unstubAllGlobals(); });
 const whole = 45 * 60_000;
 const families = ["G1","G2","G3","G4","G5","G6"] as const;
 const defaults = ["BASE","H","H115","HREST","H115+C2","H+C2",...families,"BASE"] as const;
-type Mode = typeof defaults[number];
+const wakeModes = ["H-W1","H-W2","H-W3","H-W4","H-W5","H-only-W1W2","H-only-W1W2W3","H-only-W1toW4"] as const;
+type WakeMode = typeof wakeModes[number];
+type Mode = typeof defaults[number] | WakeMode | "HALVE";
+const allowed: readonly Mode[] = [...defaults,...wakeModes,"HALVE"];
 const selected = process.env.SWITCHES?.split(",").map(s => s.trim()).filter(Boolean).map(name => {
-  if (!defaults.includes(name as Mode) || name === "BASE") throw new Error("Invalid SWITCHES entry " + name);
+  if (!allowed.includes(name as Mode) || name === "BASE") throw new Error("Invalid SWITCHES entry " + name);
   return name as Mode;
 });
-const modes: readonly Mode[] = selected?.length ? ["BASE", ...selected, "BASE"] : defaults;
+const halve = selected?.includes("HALVE") ?? false;
+if (halve && selected?.length !== 1) throw new Error("Run SWITCHES=HALVE on its own");
+const isWake = (mode: Mode): mode is WakeMode => wakeModes.some(m => m === mode);
+const modes: readonly Mode[] = !selected?.length ? defaults : halve || selected.some(isWake)
+  ? ["BASE","H",...selected.filter(m=>m!=="H"),"H","BASE"] : ["BASE",...selected,"BASE"];
 const prefix = process.env.SEEN_AS ?? "local";
 function log(kind: string, ...fields: unknown[]) {
   process.stdout.write([prefix + " " + kind, ...fields].map(x => String(x).replace(/[\r\n]+/g, " ")).join(" | ") + "\n");
@@ -341,7 +348,39 @@ function marker(attr: string, [ids,classes,types]: Weight) {
 const key = (s: string) => s.replace(/\[([-\w]+)([~|^$*]?=)(["'])([-\w]+)\3\]/g,"[$1$2$4]")
   .replace(/\s*([>+~,])\s*/g,"$1").replace(/\s+/g," ").trim();
 const historical = new Set(added115.map(key));
-function plan(selectors: string[], mode: Mode) {
+// The report is the manifest. Use the entire arm (including the anchor and
+// target), never just the relative test. Identical copies have separate IDs.
+const catalog = readFileSync(new URL("./zz-has-back.md",import.meta.url),"utf8")
+  .split(/^## W(?=\d)/m).slice(1).flatMap(section => {
+    const group = Number(section[0]);
+    return section.split("\n").filter(line=>/^\| \d{3} \|/.test(line)).map(line=>{
+      const [,id,source,,selector] = line.split("|").map(s=>s.trim().replace(/^`|`$/g,""));
+      return {id:Number(id),source:source!,selector:selector!,group};
+    });
+  }).sort((a,b)=>a.id-b.id);
+type Arm = typeof catalog[number];
+const wakeSets: Record<WakeMode,number[]> = {
+  "H-W1":[2,3,4,5], "H-W2":[1,3,4,5], "H-W3":[1,2,4,5], "H-W4":[1,2,3,5], "H-W5":[1,2,3,4],
+  "H-only-W1W2":[1,2], "H-only-W1W2W3":[1,2,3], "H-only-W1toW4":[1,2,3,4],
+};
+const replacement = (mode: WakeMode) => catalog.filter(a=>wakeSets[mode].includes(a.group));
+function matchSource() {
+  const copies = new Map<string,Arm[]>();
+  for (const arm of catalog) {
+    const k = key(arm.selector);
+    if (!copies.has(k)) copies.set(k,[]);
+    copies.get(k)!.push(arm);
+  }
+  return (selector:string) => {
+    const match = copies.get(key(selector))?.shift();
+    if (!match) throw new Error("Unmapped CSS arm "+selector);
+    return match;
+  };
+}
+
+function plan(selectors: string[], mode: Mode, frozen?: readonly Arm[]) {
+  const ids = frozen && new Set(frozen.map(a=>a.id));
+  const source = ids && matchSource();
   const args = new Map<string,string>(), kept = new Set<string>();
   const counts = { G1:0,G2:0,G3:0,G4:0,G5:0,G6:0 };
   let arms = 0, occurrences = 0, t115 = 0, changed = 0;
@@ -356,7 +395,9 @@ function plan(selectors: string[], mode: Mode) {
       const old = historical.has(key(arm));
       if (old) { t115++; kept.add(key(arm)); }
       const which = mode.split("+")[0];
-      if (!(which === "H" || which === group || (which === "H115" && old) || (which === "HREST" && !old))) return arm;
+      const replace = source ? ids!.has(source(arm).id)
+        : which === "H" || which === group || (which === "H115" && old) || (which === "HREST" && !old);
+      if (!replace) return arm;
       let result = arm;
       for (const part of found.reverse()) {
         if (!args.has(part.arg)) args.set(part.arg,"data-h-"+args.size);
@@ -368,6 +409,7 @@ function plan(selectors: string[], mode: Mode) {
       return result;
     } catch (e) { errors.push(arm+" => "+String(e)); return arm; }
   }).join(", "));
+  if (ids && arms !== catalog.length) errors.push("Expected "+catalog.length+" main arms, got "+arms);
   return { output, marks:[...args], errors, counts, arms, occurrences, changed, t115, distinct:kept.size };
 }
 function inventory(label: string, p: ReturnType<typeof plan>) {
@@ -449,6 +491,31 @@ it("checks all emitted section styles and C2 without Chromium", async () => {
     expect(out.length).toBe(p.arms);
     log("REWRITE","selector arms in="+p.arms,"out="+out.length,"occurrences="+total,"replaced="+p.changed);
     expect(p.arms).toBe(440); // cross-check against E's original CSSOM census
+    expect(catalog.map(a=>a.id)).toEqual(Array.from({length:p.arms},(_,i)=>i+1));
+    const input = selectors.flatMap(s=>list.comma(s)).filter(s=>s.includes(":has("));
+    expect(catalog.map(a=>key(a.selector))).toEqual(input.map(key));
+    expect([1,2,3,4,5].map(g=>catalog.filter(a=>a.group===g).length)).toEqual([52,91,58,45,194]);
+    const files = new Map<string,string[]>();
+    for (const {source,selector} of catalog) {
+      const [file,line] = source.split(":") as [string,string];
+      if (!files.has(file)) files.set(file,readFileSync(new URL("../src/admin/leadgen/"+file,import.meta.url),"utf8").split("\n"));
+      expect(files.get(file)![Number(line)-1],source).toContain(":has("+inspect(selector).found[0]!.arg+")");
+    }
+    // The two injected pairStyle copies need independent switches. The
+    // preview style may precede them, and CSSOM quotes attribute values.
+    const cssom = [...input.slice(0,-5),input.at(-1)!,...input.slice(-5,-1)]
+      .map(a=>a.replace(/\[([-\w]+)=([-\w]+)\]/g,'[$1="$2"]'));
+    const one = plan(cssom,"HALVE",[catalog[437]!]);
+    expect(one.errors).toEqual([]);
+    expect(one.output.flatMap((s,i)=>s.includes("[data-h-") ? [i] : [])).toEqual([438]);
+    for (const mode of wakeModes) {
+      const frozen = replacement(mode);
+      const variant = plan(selectors,mode,frozen);
+      inventory(mode+" source",variant);
+      const out = variant.output.flatMap(s=>list.comma(s)).filter(s=>/:has\(|\[data-h-\d+\]/.test(s));
+      expect(out.map(s=>s.includes("[data-h-"))).toEqual(catalog.map(a=>frozen.includes(a)));
+      expect(variant.changed).toBe(frozen.reduce((n,a)=>n+inspect(a.selector).found.length,0));
+    }
     expect(p.output.flatMap(s=>list.comma(s))).toHaveLength(selectors.flatMap(s=>list.comma(s)).length);
     expect(p.output.join("\n")).not.toMatch(/:has\(/i);
     expect(plan(selectors,"H115").changed+plan(selectors,"HREST").changed).toBe(total);
@@ -1074,14 +1141,15 @@ it("keeps nested rules in place and queries complete arguments before marking",(
   expect(sheet.read()).toEqual(["a[data-h-0], a.other","div:not(:where([data-h-1]):is(*,h-weight))"]);
 });
 
-async function freeze({page,mode}: Screen) {
+async function freeze({page,mode}: Screen, frozen?: readonly Arm[]) {
   if (!await ready(page)) throw new Error("Page did not settle before freeze");
   for (const [index,frame] of page.frames().entries()) {
     const handle = await frame.evaluateHandle(sheets);
     try {
       const selectors = await handle.evaluate(x=>x.selectors);
       if (!selectors.length && index) continue;
-      const p = plan(selectors,mode);
+      // H also freezes the preview frames. Hold these constant across add-backs.
+      const p = plan(selectors,index !== 0 && frozen ? "H" : mode,index ? undefined : frozen);
       inventory(mode+" frame="+index,p);
       if (!index && !p.arms) throw new Error("No main document :has selectors");
       if (!p.changed) continue;
@@ -1168,18 +1236,113 @@ const folder = process.env.PLAYWRIGHT_BROWSERS_PATH;
 const offline = !!folder && folder !== "0" && existsSync(folder) && !readdirSync(folder).length;
 type Trial = Awaited<ReturnType<typeof measure>> & { panelSame:boolean; pageSame:boolean };
 const presses = [1,2,3] as const;
+const pair = [1,2] as const;
+type Visit = { mode:string; rows:Record<Press,Trial[]>; valid:boolean };
+function medians(v: Visit) {
+  return pair.flatMap(p => {
+    const rows = v.rows[p];
+    if (!v.valid || rows.length !== 3 || !rows.every(t=>t.panelSame)) return [NaN,NaN];
+    return [median(rows.map(t=>t.result.gap1)),median(rows.map(t=>t.result.sum))];
+  });
+}
+function withinH(values:number[], h:number[]) {
+  return values.length === 4 && values.every((v,i)=>Number.isFinite(v) && Number.isFinite(h[i])
+    && Math.abs(v-h[i]!) <= h[i]!*0.15);
+}
+
+// Test the smallest distinct replacement sets first. H-W5 and H-only-W1toW4
+// are the same experiment. H itself is the fallback if no smaller seed passes.
+const seeds = wakeModes.filter(m=>m!=="H-W5").sort((a,b)=>replacement(a).length-replacement(b).length);
+type ProbeResult = "pass" | "fail" | "stop";
+async function narrow(
+  probe:(mode:WakeMode|"HALVE", frozen:Arm[])=>Promise<ProbeResult>,
+  report:(step:number, decision:string, frozen:Arm[])=>void,
+) {
+  let kept = catalog, step = 0;
+  report(0,"H",kept);
+  async function test(mode:WakeMode|"HALVE", candidate:Arm[]) {
+    const result = await probe(mode,candidate);
+    if (result === "pass") kept = candidate;
+    report(++step,mode+" "+result,kept);
+    return result;
+  }
+  for (const seed of seeds) {
+    const result = await test(seed,replacement(seed));
+    if (result === "stop") return kept;
+    if (result === "pass") break;
+  }
+  // If both halves matter, split each failed half again. Always subtract
+  // from the most recently accepted set, never resurrect a discarded arm.
+  const halves = (block:Arm[]) => {
+    const mid = Math.ceil(block.length/2);
+    return [block.slice(0,mid),block.slice(mid)].filter(part=>part.length);
+  };
+  const queue = halves(kept);
+  while (queue.length) {
+    const giveBack = new Set(queue.shift()!);
+    const result = await test("HALVE",kept.filter(a=>!giveBack.has(a)));
+    if (result === "stop") break;
+    if (result === "fail" && giveBack.size>1) queue.push(...halves([...giveBack]));
+  }
+  return kept;
+}
+
+function printRemaining(step:number, decision:string, frozen:Arm[]) {
+  log("HALVE",step,decision,"remaining="+frozen.length);
+  for (let i=0; i<frozen.length; i+=16)
+    log("REMAINING",step,i+1+"-"+Math.min(i+16,frozen.length)+"/"+frozen.length,
+      ...frozen.slice(i,i+16).map(a=>"#"+a.id+" "+a.source));
+}
+
+it("gates on all four medians and identical panel starts", () => {
+  const rows = [100,1000,110].map(gap1=>({panelSame:true,result:{gap1,sum:gap1*2}} as Trial));
+  const v = {mode:"H",valid:true,rows:{1:rows,2:rows.slice(),3:[]}};
+  const h = medians(v);
+  expect(h).toEqual([110,220,110,220]);
+  expect(withinH([115,85,85,115],[100,100,100,100])).toBe(true);
+  for (let i=0;i<4;i++) expect(withinH(h.map((x,j)=>i===j ? x*1.16 : x),h)).toBe(false);
+  v.rows[2][1] = {...rows[1]!,panelSame:false};
+  expect(withinH(medians(v),h)).toBe(false);
+  v.rows[2].pop();
+  expect(withinH(medians(v),h)).toBe(false);
+});
+
+it("keeps independent blockers in different halves and reports the last good set on stop", async () => {
+  const chosen = replacement("H-only-W1W2W3");
+  const required = [chosen[0]!,chosen.at(-1)!,chosen.find(a=>a.group===3)!];
+  const reports:Arm[][] = [];
+  const result = await narrow(async (_,arms)=>required.every(a=>arms.includes(a)) ? "pass" : "fail",
+    (_,__,arms)=>reports.push(arms));
+  expect(result).toEqual(chosen.filter(a=>required.includes(a)));
+  expect(reports[1]).toBe(catalog);
+  expect(reports[2]).toEqual(chosen);
+  expect(reports.at(-1)).toBe(result);
+  let calls = 0;
+  const stopped = await narrow(async ()=>++calls===3 ? "stop" : "pass",()=>{});
+  expect(stopped).toEqual(replacement(seeds[0]!).slice(Math.ceil(replacement(seeds[0]!).length/2)));
+});
+
 it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async () => {
   const deadline = Date.now()+whole-15_000;
-  const remaining = () => Math.max(1,deadline-Date.now());
   const failures = new Set<string>(), references = new Map<string,Shot>();
-  const visits = modes.map(mode=>({mode,rows:{1:[] as Trial[],2:[] as Trial[],3:[] as Trial[]}}));
+  const visits:Visit[] = [];
   log("UNITS","5s from trusted input","medians of 3","% of mean of first and last BASE medians");
-  for (const [index,{mode,rows}] of visits.entries()) {
-    log("VISIT",index+1,mode);
+  async function visit(mode:Mode, frozen?:Arm[], label:string=mode, until=deadline) {
+    const remaining = () => Math.max(0,until-Date.now());
+    const index = visits.length;
+    const v:Visit = {mode:label,rows:{1:[],2:[],3:[]},valid:true};
+    visits.push(v);
+    const reject = (message:string) => {
+      v.valid = false;
+      if (until===deadline) failures.add(message);
+      log("EXCLUDED",label,message);
+    };
+    log("VISIT",index+1,label);
     // Fresh SMALL and one freeze per try. Reset inherits the colour press's
     // original marks. Never refresh marks on mutation, even on a redraw.
-    for (let i=0; i<3; i++) for (const group of [[1,2],[3]] as const) {
-      if (remaining()<10_000) { failures.add("time limit"); break; }
+    const groups = halve ? [pair] : [pair,[3] as const];
+    trials: for (let i=0; i<3; i++) for (const group of groups) {
+      if (remaining()<10_000) { reject("time limit"); break trials; }
       const opening = open(mode);
       let opened: Awaited<typeof opening>;
       try {
@@ -1189,7 +1352,7 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
         await limit((async () => {
           let start!: {panelSame:boolean; pageSame:boolean};
           for (const press of group) {
-            const where = [mode,size,press,i+1];
+            const where = [label,size,press,i+1];
             const check = async (phase:string) => {
               const key = [phase,press,i].join("/");
               const shot = await snapshot(s.page);
@@ -1202,33 +1365,71 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
             };
             const action = await prepare(s,press,i);
             if (press === group[0]) {
-              await freeze(s);
+              await freeze(s,frozen);
               start = await check("START");
-              if (!start.panelSame || !start.pageSame) failures.add("start "+where.join("/"));
+              if (!start.panelSame || !start.pageSame) reject("start "+where.join("/"));
             }
             const trial = await measure(s,press,action,i+1);
             log("SPEED",...where,...fields(trial.result),action.label,trial.result.status);
-            rows[press].push({...trial,...start});
-            if (!trial.result.status.startsWith("draft=") || !trial.rounds) failures.add("input "+where.join("/"));
+            v.rows[press].push({...trial,...start});
+            if (!trial.result.status.startsWith("draft=") || !trial.rounds) reject("input "+where.join("/"));
             await check("AFTER");
           }
         })(),Math.min(remaining(),150_000));
         if (editor.errors.length) throw new Error(editor.errors[0]);
       } catch (e) {
         if (!opened) void opening.then(late=>late?.editor.stop()).catch(()=>{});
-        failures.add([index+1,mode,group,i+1].join("/"));
+        reject([index+1,label,group,i+1].join("/"));
         log("INCOMPLETE",mode,group.join(","),i+1,reason(e));
         if (/browserType.launch|Executable doesn't exist/.test(String(e))) throw e;
       } finally {
         if (opened) await limit(opened.editor.stop(),5000).catch(e=>log("STOP",mode,reason(e)));
       }
     }
+    const values = medians(v);
+    log("MEDIANS",label,v.valid ? "valid" : "EXCLUDED","press 1 gap/sum, press 2 gap/sum",...values.map(round));
+    if (frozen && v.valid) {
+      const h = medians(visits[1]!);
+      log("VS H",label,withinH(values,h) ? "within 15%" : "outside 15%",
+        ...values.map((value,i)=>h[i] ? round(100*value/h[i]!)+"%" : "NA"));
+    }
+    return v;
   }
-  for (const press of presses) {
+
+  for (const mode of modes) {
+    if (mode !== "HALVE") {
+      await visit(mode,isWake(mode) ? replacement(mode) : undefined);
+      continue;
+    }
+    const h = medians(visits[1]!);
+    if (!visits[0]!.valid || !withinH(h,h)) {
+      failures.add("Invalid opening BASE or H");
+      continue;
+    }
+    const end = Math.min(Date.now()+30*60_000,deadline-6*60_000);
+    let step = 0;
+    const started = Date.now();
+    const kept = await narrow(async (name,frozen)=>{
+      if (end-Date.now()<45_000) return "stop";
+      const label = name+"#"+(++step);
+      log("TRY",label,"replaced="+frozen.length,"budget ms="+(end-Date.now()));
+      const v = await visit(name,frozen,label,end);
+      if (Date.now()>=end) return "stop";
+      return withinH(medians(v),h) ? "pass" : "fail";
+    },printRemaining);
+    log("HALVE END","steps="+step,"elapsed ms="+(Date.now()-started),"remaining="+kept.length);
+    if (!visits.slice(2).some(v=>v.valid)) failures.add("No valid HALVE measurements");
+  }
+  if (halve || selected?.some(isWake)) {
+    const first = medians(visits[1]!), last = medians(visits.at(-2)!);
+    log("H CHECK","press 1 gap/sum, press 2 gap/sum",...first.map(round),"closing",...last.map(round),
+      withinH(last,first) ? "within 15%" : "DRIFT or invalid");
+  }
+  for (const press of halve ? pair : presses) {
     log("TABLE","SMALL press "+press);
     log("TABLE","switch","gap ms","SUM long tasks ms","rounds","ms per round","panel at start","page at start");
     const columns = [(t:Trial)=>t.result.gap1,(t:Trial)=>t.result.sum,(t:Trial)=>t.rounds,(t:Trial)=>t.per];
-    const values = visits.map(({rows})=>columns.map(f=>rows[press].length === 3 ? median(rows[press].map(f)) : NaN));
+    const values = visits.map(({rows,valid})=>columns.map(f=>valid && rows[press].length === 3 ? median(rows[press].map(f)) : NaN));
     const means = values[0]!.map((v,j)=>(v+values.at(-1)![j]!)/2);
     for (const [index,{mode,rows}] of visits.entries()) {
       const trials = rows[press];
