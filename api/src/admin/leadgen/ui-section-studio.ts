@@ -19361,12 +19361,17 @@ ${inspector ? `  function pruneRemovedChoices(node, previous) {
   }
   function armRawEdit() {
     if (rawEditArmed) { return false; }
-    return window.__studio.messages.editRaw().then(function (yes) {
+${inspector ? `    return window.__studio.messages.confirmStep({
+      title: 'Edit raw data?', body: 'It bypasses the guided controls. Apply checks it.', confirm: 'Edit', cancel: 'Cancel'
+    }).then(function (yes) {
       if (!yes) { return; }
       rawEditArmed = true;
       syncRawJsonMode();
       return true;
-    });
+    });` : `    if (!window.confirm('Edit the raw component JSON? Invalid structures are rejected on Apply, but raw edits bypass the guided controls.')) { return false; }
+    rawEditArmed = true;
+    syncRawJsonMode();
+    return true;`}
   }
 
   // --- §9.4 role-override DOM decorations ----------------------------------------

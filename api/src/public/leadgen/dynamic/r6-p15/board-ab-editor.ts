@@ -319,7 +319,11 @@ function addVersion(slot, say) {
   // Kept from press to press: what an earlier one made, and whether one was never answered.
   var mine = null, unanswered = false;
   var add = button(slot, 'Add a version', function() {
-    if (!window.confirm('Start or use this funnel’s A/B test and split traffic equally with a new version B?')) return;
+    return window.__studio.messages.confirmStep({
+      title: 'Start or use this funnel’s A/B test and split traffic equally with a new version B?', body: '', confirm: 'Add version B', cancel: 'Cancel'
+    }).then(function(yes) { if (yes) make(); });
+  });
+  function make() {
     add.disabled = true;
     // One request makes the version, the shares and the running test, or none of them. Whatever it answers, also nothing, the
     // funnel is read again: what is there now decides.
@@ -346,7 +350,7 @@ function addVersion(slot, say) {
     }).catch(function(error) {
       status.textContent = error.name === 'Error' ? error.message : 'The server did not answer. Try again.'; add.disabled = false;
     });
-  });
+  }
 }
 // A field of Name that can't be stored empty: one line beside it, refused before anything is sent.
 function refusalLine(slot) {

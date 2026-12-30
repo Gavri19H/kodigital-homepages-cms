@@ -438,7 +438,8 @@ registerInspectorWidget({
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).some(function (key) {
         return key !== 'after_answer' && key !== 'answer_toast';
       })) { tSay(view, 'Raw data holds only after_answer and answer_toast.'); return; }
-      return window.__studio.messages.editRaw().then(function (yes) {
+      return window.__studio.messages.confirmStep({ title: 'Replace this toast’s settings with the raw data?',
+        body: 'Save checks it before writing.', confirm: 'Replace', cancel: 'Cancel' }).then(function (yes) {
         if (!yes) { return; }
         view.afterAnswer = parsed.after_answer;
         view.rawAfterAnswer = true;

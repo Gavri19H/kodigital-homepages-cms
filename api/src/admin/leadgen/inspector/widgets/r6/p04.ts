@@ -272,8 +272,8 @@ registerInspectorWidget({
         unlock.disabled = true;
         nameReferences(node, names).then(function (feeds) {
           if (row.inspectorLock !== permission) return;
-          var message = feeds.length ? feeds.join('\\n') : 'No offer fields or routing rules use these answer keys.';
-          return window.__studio.messages.confirmStep({ title: 'Unlock both name keys?', body: 'Changing keys can break saved connections.', confirm: 'Unlock', cancel: 'Cancel' }).then(function (yes) {
+          return window.__studio.messages.confirmStep({ title: 'Unlock both name keys?', items: feeds,
+            body: feeds.length ? 'Changing keys can break these connections:' : 'No offer fields or routing rules use these answer keys.', confirm: 'Unlock', cancel: 'Cancel' }).then(function (yes) {
             if (!yes) { return; }
             permission.unlocked = true;
             inputs.forEach(function (input) { input.removeAttribute('disabled'); });

@@ -452,7 +452,7 @@ ${savedDestinationScript}
               if (!count) return waiting ? wait(waiting) : p13Note(slot, 'No other pop-up opens when someone leaves.');
               view.what = [rule.shape !== undefined && 'shape', rule.panel !== undefined && 'panel colour'].filter(Boolean).join(' and ');
               view.others = (count === 1 ? 'the other pop-up that opens' : 'the ' + count + ' other pop-ups that open') + ' when someone leaves';
-              return window.__studio.messages.confirmStep({ title: 'Use this look on exit?', body: 'Other exit pop-ups lose their own look.', confirm: 'Use look', cancel: 'Cancel' }).then(function (yes) {
+              return window.__studio.messages.confirmStep({ title: 'Use this look on exit?', body: count + (count === 1 ? ' other exit pop-up loses its ' : ' other exit pop-ups lose their ') + view.what + '.', confirm: 'Use look', cancel: 'Cancel' }).then(function (yes) {
                 if (yes) wait(pair[1]);
                 else if (waiting) wait(waiting);
               });
@@ -496,7 +496,8 @@ ${savedDestinationScript}
           preview.hidden = !preview.hidden;
         });
         edit.addEventListener('click', function () {
-          return window.__studio.messages.editRaw().then(function (yes) {
+          return window.__studio.messages.confirmStep({ title: 'Edit raw data?',
+            body: 'It can break this pop-up. Save checks it.', confirm: 'Edit', cancel: 'Cancel' }).then(function (yes) {
             if (!yes) { return; }
             editor.value = JSON.stringify(view.edited || view.rule, null, 2);
             editor.hidden = apply.hidden = false;
