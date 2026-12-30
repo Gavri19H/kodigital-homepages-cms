@@ -96,6 +96,7 @@ import { selectionTools, workspaceHeader, workspaceScript } from "./studio/works
 import { builderContent, builderStyles, editorFontFaces } from "./builder-design";
 import { inspectorClientScript, inspectorClientScriptServed, renderInspectorV2, type InspectorDesignOptions } from "./inspector/engine";
 import { lazyWidgetChunkUrl } from "./inspector/adapter";
+import { sameTag } from "./inspector/same-tag";
 import { checkPanelScript, renderCheckPanel } from "./dynamic/check/panel";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
@@ -5308,7 +5309,7 @@ ${ENGINE_WAY_SCRIPT}
       }
       window.sessionStorage.removeItem('lg-section-return');
     } catch (storageError) { /* storage is optional */ }
-    if (resume && resume.id === state.public_id && resume.revision === state.revision) {
+    if (resume && resume.id === state.public_id && sameTag(resume.revision, state.revision)) {
       requestAnimationFrame(function () {
         if (resume.undo && !undoStack.length && !dirty) {
           undoStack.push(resume.undo);
@@ -6278,6 +6279,8 @@ ${ENGINE_WAY_SCRIPT}
   }
   var saveInFlight = false, saveEnds;
   ${SAVE_FETCH}
+  // A declaration: the start of the page uses it too.
+  function sameTag(a, b) { return ${embedFn(sameTag)}(a, b); }
   function submitInspectorSection(url, options, sendRequest, copyRevision) {
     saveInFlight = true;
     function settled() { saveInFlight = false; }
@@ -6576,7 +6579,7 @@ ${ENGINE_WAY_SCRIPT}
       function confirms(saved, stored, tag) {
         var base = attempt.options.headers && attempt.options.headers['If-Match'];
         if (!base || !base.trim() ||
-            bare(tag) === bare(base) || saved.error || !saved.status || !saved.section_name ||
+            sameTag(tag, base) || saved.error || !saved.status || !saved.section_name ||
             !Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) return false;
         var sent = JSON.parse(attempt.options.body), actual = Object.assign(storedColumns(saved), { content_json: stored });
         if ('content_json' in sent) sent.content_json = JSON.parse(sent.content_json);
@@ -6586,7 +6589,6 @@ ${ENGINE_WAY_SCRIPT}
           return replayColumn(key, sent[key]) === replayColumn(key, actual[key]);
         });
       }
-      function bare(value) { return String(value).trim().replace(/^W[/]/, ''); }
       function read(reply) {
         if (reading && reply.status !== 200) return reply.status >= 500 || !reply.status ? unconfirmed() : null;
         if (reply.status >= 400 && reply.status < 500) {
@@ -6625,7 +6627,7 @@ ${ENGINE_WAY_SCRIPT}
           if (draft || same.content_json !== false) return take(stored);
           // Another window stored other parts. This answer brings them raw; the editor needs them as it shows them.
           return sendRequest(attempt.url + '?look_view=1', viewOptions).then(function (view) {
-            if (view.status !== 200 || bare(view.headers.get('ETag')) !== bare(tag)) return unconfirmed();
+            if (view.status !== 200 || !sameTag(view.headers.get('ETag'), tag)) return unconfirmed();
             return view.json().then(function (shown) {
               var parts = typeof shown.content_json === 'string' ? JSON.parse(shown.content_json) : shown.content_json;
               if (shown.public_id !== saved.public_id || !parts || !Array.isArray(parts.components)) return unconfirmed();

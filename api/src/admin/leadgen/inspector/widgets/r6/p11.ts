@@ -10,6 +10,7 @@ import { funnelOwnBody } from "../../../../../public/leadgen/dynamic/r6-m02/funn
 import { embedFn } from "../../../embed-fn";
 import { SAVE_FETCH, CHANGED_ELSEWHERE } from "../../../save-fetch";
 import { LOOK_VERSION } from "../../../record-etag";
+import { sameTag } from "../../same-tag";
 import { FUNNEL_LOOK_HEADING, RESET_CAPTION, USE_CAPTION } from "../../../../../public/leadgen/dynamic/r6-m02/words";
 import { registerInspectorWidget } from "../../adapter";
 import { groups as afterAnswerEditors } from "../../../dynamic/l2/after-answer";
@@ -657,6 +658,7 @@ registerInspectorWidget({
     var theme = reply.theme || {}, own = theme.theme_id ? reply.own : theme;
     return own && own.dyn && own.dyn.toast;
   }
+  var sameTag = ${embedFn(sameTag)};
   function toastRevision(reply) {
     return JSON.stringify([reply.theme && reply.theme.theme_id, ownToast(reply)]);
   }
@@ -716,7 +718,7 @@ registerInspectorWidget({
     function promote(current) {
       var reply = current.body, id = reply.theme && reply.theme.theme_id;
       if (view.pendingLook) {
-        if (!matches(reply, view.pendingLook.values) && view.pendingLook.tag !== current.tag) throw 412;
+        if (!matches(reply, view.pendingLook.values) && !sameTag(view.pendingLook.tag, current.tag)) throw 412;
         view.pendingLook = null;
         if (matches(reply, values)) return reply;
       } else if (view.openedToast && view.openedToast !== toastRevision(reply)) {
