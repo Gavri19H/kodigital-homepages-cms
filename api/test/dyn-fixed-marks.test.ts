@@ -292,8 +292,13 @@ const marks = ["data-lg-editor", "data-here-open", "data-live-notice", "data-fun
 it("preserves c7135e57a layout bytes without an editor kind and serves only each page’s initial marks", async () => {
   // Replay the actual page inputs through both layouts. Developer reuses Studio,
   // so omit its editor kind for the byte comparison and check it separately below.
-  const source = execFileSync("git", ["show", "c7135e57a:api/src/admin/templates/layout.ts"], { encoding: "utf8" });
-  const old: typeof layout = runInNewContext(transformSync(source, { loader: "ts", format: "cjs" }).code + "\nmodule.exports", { module: {} });
+  const layoutAt = (commit: string): typeof layout => {
+    const source = execFileSync("git", ["show", commit + ":api/src/admin/templates/layout.ts"], { encoding: "utf8" });
+    return runInNewContext(transformSync(source, { loader: "ts", format: "cjs" }).code + "\nmodule.exports", { module: {} });
+  };
+  // Old pages stay letter for letter as release 1 (02e566ae6). Without an editor kind its layout differs from
+  // c7135e57a only in the message box (showToast) and the row menu's position.
+  const newer = layoutAt("c7135e57a"), release1 = layoutAt("02e566ae6");
   const standalone = vi.spyOn(layout, "adminStandalonePage"), admin = vi.spyOn(layout, "adminLayout");
   const developer = "developer?section=" + saved.split("/")[1];
   for (const path of [saved, "sections/new", developer, quote,
@@ -305,15 +310,19 @@ it("preserves c7135e57a layout bytes without an editor kind and serves only each
     standalone.mockClear();
     admin.mockClear();
     const page = await html(path);
+    const old = path.includes("inspector=1") ? release1 : newer;
+    // A page hands its row menu to the layout as text, so the expected page gets that commit's own menu.
+    const withMenu = <T extends { scripts?: string }>(given: T): T =>
+      ({ ...given, scripts: given.scripts?.replace(layout.kebabMenuScript, () => old.kebabMenuScript) });
     expect(standalone.mock.calls.length + admin.mock.calls.length, path).toBe(1);
     const options = standalone.mock.calls[0]?.[0];
     if (options) {
       const { leadgenEditor, ...plain } = options;
       expect(leadgenEditor, path).toBe(editor || undefined);
       const actual = leadgenEditor ? layout.adminStandalonePage(plain) : standalone.mock.results[0]!.value;
-      expect(actual === old.adminStandalonePage(plain), path).toBe(true);
+      expect(actual === old.adminStandalonePage(withMenu(plain)), path).toBe(true);
     } else {
-      expect(page === old.adminLayout(admin.mock.calls[0]![0]), path).toBe(true);
+      expect(page === old.adminLayout(withMenu(admin.mock.calls[0]![0])), path).toBe(true);
     }
     const doc = page.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
     const body = doc.match(/<body [^>]*>/)![0];
