@@ -830,8 +830,20 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         const dragged = (display[key] as any)?.custom_px;
         if (typeof dragged === "number") display[key] = dragged;
       }
+      const inspectorRoot = home?.closest?.("[data-insp-root]");
+      const meta = root.ownerDocument.getElementById?.("lg-studio-meta");
       draw(tabs, {
         role, model, kinds,
+        rowState: home && ((key: string, colour: boolean) => {
+          const pending = all().find(h => h.qid === qid && h.role === role && Object.hasOwn(h.edits, key));
+          const old = oldColours.has(key);
+          return {
+            source: data.sources?.[key], old, theme: colour && (inspectorRoot?.inspectorPalette ?? meta?.textContent),
+            palette: old ? studio.state().design_overrides?.palette : undefined,
+            edit: pending?.edits[key], refusal: pending && reasons[id(pending)],
+            error: pending && fieldReasons.get(id(pending))?.get(key),
+          };
+        }),
         view: { values: display, grey, dots: Object.keys(values) },
         onRedraw: panel.sync,
         onTyping(active) { typing = active; unsettled(); },

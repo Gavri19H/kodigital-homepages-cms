@@ -13,7 +13,7 @@
 // The tabs are one row (plan v2 §6 F1) and one is always open; the tooltip of a closed tab lists
 // its set values in plain words. A preset chip writes its option's keys and stands in one row with the exact
 // field of the same value (model.ts); the monitor button on a value edits its "@desktop" twin. The shell stores nothing: the caller saves.
-import type { LookPanelRole, shadowEdit } from "./model";
+import type { LookControl, LookPanelRole, shadowEdit } from "./model";
 
 export interface LookTabsOptions {
   role: string;
@@ -32,6 +32,7 @@ export interface LookTabsOptions {
   shadowEdit?: typeof shadowEdit;
   /** The object kindsSource() writes into the page script. */
   kinds?: any;
+  rowState?(key: string, colour: boolean): unknown;
   /** Which level is edited; a kind reads it as ctx.scope. Default "part". */
   scope?: "theme" | "part" | "section";
 }
@@ -78,6 +79,10 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     return names[s] || text.charAt(0).toUpperCase() + text.slice(1);
   }
   function same(a: unknown, b: unknown): boolean { return JSON.stringify(a) === JSON.stringify(b); }
+  function hasColour(control: LookControl): boolean {
+    return control.kind === "colour" || control.kind === "switch" && control.alts.some(hasColour)
+      || control.kind === "object" && Object.values(control.fields).some(hasColour);
+  }
   function option(select: any, value: string, text: string): void {
     var node = el("option", { value: value }, text);
     node.value = value;
@@ -178,6 +183,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     var at = row ? fieldsOf(row).indexOf(field) : -1;
     redraw();
     var next = at >= 0 && doc.activeElement !== field ? fieldsOf(row)[at] : null;
+    if (o.rowState && at >= 0 && doc.activeElement === field && tracked.has(field)) field.select?.();
     if (!next) return;
     next.focus();
     if (next.select) next.select(); // a number filled in meanwhile is replaced by what is typed, not joined to it
@@ -341,7 +347,12 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       chip.addEventListener("click", function () { pick(i); });
       return chip;
     });
-    function refresh(): void { nodes.forEach(function (chip, i) { chip.setAttribute("aria-pressed", String(isOn(i))); }); }
+    function refresh(): void {
+      nodes.forEach(function (chip, i) {
+        var pressed = String(isOn(i));
+        if (chip.getAttribute("aria-pressed") !== pressed) chip.setAttribute("aria-pressed", pressed);
+      });
+    }
     refresh();
     return { nodes: nodes, refresh: refresh };
   }
@@ -563,13 +574,36 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       function held(): string[] {
         return [key()].concat(line ? line.own() : []).filter(function (name, i, all) { return values[name] !== undefined && all.indexOf(name) === i; });
       }
+      var previous: string | undefined;
+      function invalidate(): void { previous = undefined; }
+      if (o.rowState) {
+        // A partial colour, unit or group can change the field without reaching set().
+        holder.addEventListener("input", invalidate, true);
+        holder.addEventListener("change", invalidate, true);
+      }
       function draw(): void {
+        var names = held();
+        var least: any = hiddenKey ? values[hiddenKey + line!.end] : undefined;
+        var minimum = least && values[key()] === undefined && !line!.on() ? least : undefined;
+        var note = names.find(function (name) { return o.notes && o.notes[name] && same(values[name], o.values[name]); });
+        var message = note && o.notes![note];
+        var editingKeys = [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []);
+        var signature = o.rowState && !hooks.length && !row.partSync && guarded(function () {
+          if (row.querySelector("[disabled],[aria-disabled=true],[data-look-status],[role=alert]")) return;
+          return JSON.stringify({ role: o.role, scope: o.scope, field: k, preset: line?.preset, names, minimum, message,
+            inputs: editingKeys.map(function (name) {
+              return { name, value: values[name], inherited: inherited(name), state: o.rowState!(name, hasColour(k.control)) };
+            }) });
+        });
+        if (signature && signature === previous) return;
+        invalidate();
         // A kind that placed the desktop switch in its field gives it back before each drawing.
         function empty(): void {
           if (desktop.parentNode !== row) row.insertBefore(desktop, reset);
           clear(holder);
         }
         function builtIn(): void {
+          if (o.kinds) signature = undefined;
           empty();
           holder.appendChild(input(k.control, values[key()], inherited(key()), function (v) { set(key(), v); }));
         }
@@ -586,15 +620,14 @@ export function lookTabs(host: any, o: LookTabsOptions) {
           if (kind) guarded(function () { kind.render(context(k.key, k.control, holder, onDesktop, desktop)); }, builtIn);
         } else builtIn();
         // A minimum that no chip means and no exact value replaces would else be stored and not seen.
-        var least: any = hiddenKey ? values[hiddenKey + line!.end] : undefined;
-        if (least && values[key()] === undefined && !line!.on()) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(least, { kind: "number", unit: "px" })));
-        var note = held().filter(function (name) { return o.notes && o.notes[name] && same(values[name], o.values[name]); })[0];
-        if (note) holder.appendChild(el("span", { "data-look-note": "" }, o.notes![note]));
+        if (minimum) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(minimum, { kind: "number", unit: "px" })));
+        if (message) holder.appendChild(el("span", { "data-look-note": "" }, message));
         if (studioPart) holder.querySelectorAll("input,select").forEach(function (field: any) {
           if (!field.hasAttribute("aria-label")) field.setAttribute("aria-label", k.label);
         });
-        reset.hidden = !held().length;
-        row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
+        reset.hidden = !names.length;
+        row.setAttribute("data-look-editing", editingKeys.join(" "));
+        previous = signature;
       }
       desktop.addEventListener("click", function () {
         onDesktop = !onDesktop;
