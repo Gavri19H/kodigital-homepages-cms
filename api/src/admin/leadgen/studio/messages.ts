@@ -143,6 +143,18 @@ export const messagesCss = `
 export const confirmCss = messagesCss.split("\n").filter(line => line.includes(".studio-confirm")).join("\n");
 export const confirmEs5 = embedFn(confirmStep).replace(/\bconst /g, "var ");
 
+/** The older editor (?inspector=1) never loads messagesScript: there each question of the script is the browser's own again, `words` in their order. */
+export function browserAsks(script: string, words: string[]): string {
+  let asked = 0;
+  const older = script.replace(/^( *)return (?:\((.+) \? )?window\.__studio\.messages\.confirmStep\(.*\)\.then\(function \(yes\) \{\n +if \(!yes\) \{ (.*)return; \}\n([\s\S]*?)^\1\}\);\n/gm,
+    (_, indent: string, only: string | undefined, no: string, then: string) => {
+      const undo = no.split(/(?<=;) /).filter(Boolean).map((step) => `\n${indent}  ${step}`).join("");
+      return `${indent}if (${only ? only + " && " : ""}!window.confirm(${words[asked++]})) {${undo ? `${undo}\n${indent}  return;\n${indent}` : " return; "}}\n` + then.replace(/^  /gm, "");
+    });
+  if (asked !== words.length || older.includes("__studio.messages")) throw new Error("browserAsks: a question of the older editor moved");
+  return older;
+}
+
 // Every newer page loads this first, the section editor a second time with its outline: the listeners stand once.
 // While a question is open no key reaches the page behind it (Escape, Undo); the browser's own work goes on. After an
 // answer the second press of a double click does nothing on the page that comes back under the pointer; the canvas

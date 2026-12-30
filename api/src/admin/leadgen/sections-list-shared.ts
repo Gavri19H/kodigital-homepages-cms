@@ -106,6 +106,14 @@ export function renderSectionPlacementDialog(funnels: PlacementFunnelChoice[] | 
 </dialog>`;
 }
 
+// The questions of the older editor, in the order of the script: first the row actions, then the placement.
+export const OLDER_SECTION_ASKS = [
+  `'Delete \\u201c' + deleteName + '\\u201d for good? Its answers and its look are gone and nobody can bring them back. A section that a funnel uses is not deleted.'`,
+  `'Archive this Section? It can be reactivated later from this list.'`,
+  `'Reactivate this Section?'`,
+  `'This funnel is live on ' + sites.join(', ') + '. Add anyway?'`,
+];
+
 // The list-page analytics hydrator + row actions (strict ES5).
 export function sectionListScript(options: SectionListScriptOptions = {}): string {
   const o = { ...LIST_PAGE, ...options };

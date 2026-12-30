@@ -1,3 +1,4 @@
+import { browserAsks } from "../../studio/messages";
 import { CREATE_FETCH, SAVE_FETCH } from "../../save-fetch";
 import { CLOSED_BOX, offerSave, planPriceScript } from "./offer-save";
 import { varPickerScript } from "../var-picker";
@@ -1030,6 +1031,9 @@ const ID_ROWS = String.raw`  // The name gives way first: the word that says the
   });
 `;
 
-export const OFFER_EDITOR_SCRIPT = offerEditorScript(false);
+// The older editor asks with the browser's own window (browserAsks).
+export const OFFER_EDITOR_SCRIPT = browserAsks(offerEditorScript(false), [
+  String.raw`'Remove the key \u201c' + row.querySelector('label').textContent.trim() + '\u201d for good? What uses it stops working until you enter it again.'`,
+]);
 export const OFFER_EDITOR_SCRIPT_NEW = offerEditorScript(false, true);
 export const OFFER_EDITOR_SCRIPT_V2 = offerEditorScript(true);

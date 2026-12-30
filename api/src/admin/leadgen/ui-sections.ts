@@ -54,7 +54,9 @@ import {
   renderSectionPlacementDialog,
   sectionListScript,
   sectionPlacementScript,
+  OLDER_SECTION_ASKS,
 } from "./sections-list-shared";
+import { browserAsks } from "./studio/messages";
 // Phase 4 (fix-contract v2.4 08, Slices D1+D2): the editor page assembles the
 // Section STUDIO — ui-question-builder.ts is DELETED (the D2 §8.7 mapping
 // panel removed its last consumer; the §12.11 grid assertions are ported to
@@ -373,6 +375,7 @@ function renderSectionsToolbar(
 
 const SECTION_LIST_SCRIPT = sectionListScript();
 const SECTION_PLACEMENT_SCRIPT = sectionPlacementScript();
+const OLDER_SECTION_SCRIPTS = browserAsks(SECTION_LIST_SCRIPT + SECTION_PLACEMENT_SCRIPT, OLDER_SECTION_ASKS);
 
 export async function leadgenSectionsListPage(c: UiContext): Promise<Response> {
   const page = pageParam(c);
@@ -441,7 +444,7 @@ ${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
       content,
       styles: LG_SECTIONS_STYLES + SECTION_LIST_STYLES + LG_DATE_WINDOW_STYLES,
-      scripts: kebabMenuScript + SECTION_LIST_SCRIPT + SECTION_PLACEMENT_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
+      scripts: kebabMenuScript + (classic ? OLDER_SECTION_SCRIPTS : SECTION_LIST_SCRIPT + SECTION_PLACEMENT_SCRIPT) + listFilterScript + LG_DATE_WINDOW_SCRIPT,
     }),
   );
 }

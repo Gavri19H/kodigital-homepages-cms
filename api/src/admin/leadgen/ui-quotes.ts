@@ -17,6 +17,7 @@ import { builderContent } from "./builder-design";
 import { SAVE_FETCH } from "./save-fetch";
 import { listChoices, listFilter, listFilterBar, listHeader, reportButton, reportCells } from "./builder-list";
 import { SCREENS_RULES_SCRIPT } from "./rules-rail";
+import { browserAsks } from "./studio/messages";
 import {
   adminDestinations,
   escapeHtml,
@@ -643,6 +644,12 @@ const QUOTE_LIST_ACTIONS = `
     }
 `;
 
+// The questions of the older editor, in the order of the script (browserAsks).
+const OLDER_LIST_ASKS = [
+  `'Archive \\u201c' + (el.getAttribute('data-entity-name') || 'this funnel') + '\\u201d? It stays in this list and can be reactivated.'`,
+  `'Reactivate this funnel?'`,
+];
+
 // The list's analytics hydrator and row actions. The old editor keeps its original script.
 const quoteListScript = (builder: boolean) => `
 (function () {
@@ -890,7 +897,7 @@ ${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
       content,
       styles: LG_QUOTES_STYLES + LG_DATE_WINDOW_STYLES + (builder ? QUOTE_LIST_STYLES : ""),
-      scripts: kebabMenuScript + quoteListScript(builder) + listFilterScript + LG_DATE_WINDOW_SCRIPT,
+      scripts: kebabMenuScript + (builder ? quoteListScript(true) : browserAsks(quoteListScript(false), OLDER_LIST_ASKS)) + listFilterScript + LG_DATE_WINDOW_SCRIPT,
     }),
   );
 }

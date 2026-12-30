@@ -82,7 +82,7 @@ import {
   renderRelocatedRulesScript,
   type RelocatedRuleQuote,
 } from "./ui-rules-builder";
-import { confirmCss } from "./studio/messages";
+import { browserAsks, confirmCss } from "./studio/messages";
 import type { RuleBuilderField } from "./rule-fields";
 
 // ---------------------------------------------------------------------------
@@ -399,7 +399,7 @@ ${parts.modal}`;
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
       content,
       styles: LG_AUCTIONS_STYLES + LG_DATE_WINDOW_STYLES,
-      scripts: kebabMenuScript + AUCTION_LIST_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
+      scripts: kebabMenuScript + (useInspectorV2(c) ? AUCTION_LIST_SCRIPT : browserAsks(AUCTION_LIST_SCRIPT, OLDER_LIST_ASKS)) + listFilterScript + LG_DATE_WINDOW_SCRIPT,
     }),
   );
 }
@@ -476,6 +476,12 @@ async function auctionsListParts(c: UiContext, builder = false) {
     modal: renderAuctionDeleteModal(builder),
   };
 }
+
+// The questions of the older editor, in the order of the script (browserAsks).
+const OLDER_LIST_ASKS = [
+  `'Archive this Auction?'`,
+  `'Reactivate this Auction?'`,
+];
 
 const AUCTION_LIST_SCRIPT = `
 (function () {
@@ -2358,7 +2364,17 @@ async function nativeSplitHost(c: UiContext, a: LeadgenAuctionApi) {
 // analytics load, unsaved-changes guard.
 // ---------------------------------------------------------------------------
 
-const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
+const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) =>
+  builder ? auctionScript(canPickCappedOffer, true) : browserAsks(auctionScript(canPickCappedOffer, false), OLDER_EDITOR_ASKS);
+
+// The questions of the older editor, in the order of the script (browserAsks).
+const OLDER_EDITOR_ASKS = [
+  `'Offer ' + editingMissing.join(', ') + ' no longer runs in this auction. Save without it?'`,
+  `'Delete this rule?'`,
+  `'Delete the Bucket "' + (del.getAttribute('data-bucket-name') || '') + '"? Its shares and their rules stop running. The rules stay saved, but no visitor gets them.'`,
+];
+
+const auctionScript = (canPickCappedOffer: boolean, builder: boolean) => `
 (function () {
   var root = document.getElementById('lg-auction-editor');
   if (!root) { return; }
