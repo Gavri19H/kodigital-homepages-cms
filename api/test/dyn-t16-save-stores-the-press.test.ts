@@ -155,6 +155,20 @@ async function pressAndWaitForSaved(t: Tab) {
   const [, asked] = await Promise.all([waitForSectionSaved(t.page, 15_000, true), press(t)]);
   return asked;
 }
+/** The route records a status even while the browser is still waiting for the answer. */
+async function finishSectionSave(t: Tab, held?: Held) {
+  const answered = t.page.waitForEvent("requestfinished", r =>
+    r.method() === "PATCH" && new URL(r.url()).pathname === `${API}/sections/${t.at.section}`);
+  held?.release();
+  await answered;
+  // Save stays busy through the other writes. If the editor reopens, the old body
+  // is inert before that flag clears, so only the fully loaded new page qualifies.
+  await t.page.waitForFunction(() => {
+    const doc = (globalThis as any).document;
+    const button = doc.querySelector("body:not([inert]) #lg-section-save");
+    return doc.readyState === "complete" && !!button && !button.lgSaveRunning;
+  });
+}
 async function came(h: Held) {
   let clock!: ReturnType<typeof setTimeout>;
   await Promise.race([h.came, new Promise<never>((_, no) => { clock = setTimeout(() => no(new Error("set-up: the section's request never came")), 15_000); })]);
@@ -212,7 +226,7 @@ const typedMeanwhile = (rowName: string, s: Setting, first: string | null, half:
   await s.show(p);
   await typeOver(p, s.box(p), half);
   c.is("set-up: what the person typed", await standing(t, s), half);
-  h.release();
+  await finishSectionSave(t, h);
   await quiet(t);
   const got = list(t, 0), dot = last(t).dot, saved = savedShown(t, seen), stands = await stood(t, s, c), there = await afterReload(t.at, TEXT, s);
   c.note(`first press sent [${got.join(", ")}], then the field shows ${JSON.stringify(stands)}, dot ${dot}, 'Saved' ${saved}, page loaded again ${t.loads > loads}, a fresh page shows ${JSON.stringify(there)}`);
@@ -263,7 +277,7 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     const seen = t.seen.length;
     await COUNTER.show(p);
     await typeOver(p, COUNTER.box(p), "10");
-    h.release();
+    await finishSectionSave(t, h);
     await quiet(t);
     const got = list(t, from), dot = last(t).dot, saved = savedShown(t, seen), stands = await stood(t, COUNTER, c), there = await afterReload(t.at, TEXT, COUNTER);
     c.note(`first press sent [${got.join(", ")}], field ${JSON.stringify(stands)}, dot ${dot}, 'Saved' ${saved}, a fresh page shows ${JSON.stringify(there)}`);
@@ -294,7 +308,7 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     await back.click();
     await p.waitForTimeout(300);
     c.is("set-up: 'Back to a chosen screen' is on", await back.getAttribute("aria-pressed"), "true");
-    h.release();
+    await finishSectionSave(t, h);
     await quiet(t);
     const on = await back.getAttribute("aria-pressed", { timeout: 1000 }).catch(() => "(gone)");
     c.note(`sent [${list(t, 0).join(", ")}], page loaded again ${t.loads > loads}, 'Saved' ${savedShown(t, seen)}, dot ${last(t).dot}, the choice stands ${on}, to read: ${JSON.stringify(last(t).notes)}`);
@@ -352,7 +366,8 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     await change(t, COUNTER, "12");
     t.refuse = { path: COUNTER.path };
     const seen = t.seen.length;
-    c.ok("the live question did not come at the first press", await press(t));
+    const [, asked] = await Promise.all([finishSectionSave(t), press(t)]);
+    c.ok("the live question did not come at the first press", asked);
     await quiet(t);
     const said = [...new Set(t.seen.slice(seen).flatMap(s => s.notes))];
     const counter = await standing(t, COUNTER);
