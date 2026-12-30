@@ -1,6 +1,6 @@
 import { describe } from "vitest";
 import type { Locator } from "playwright";
-import { visit, widths } from "./helpers/dyn-t441-cases";
+import { visit, widths, type Check } from "./helpers/dyn-t441-cases";
 import { design, field, rect } from "./helpers/dyn-t441-screen";
 import { more, openWorld, plans, saveButton, settle, showPlans, showPrices } from "./helpers/dyn-t244-offer";
 import { LONG_PLAN } from "./helpers/dyn-t342-b";
@@ -12,6 +12,16 @@ import { openWire, REFUSED, save, setPriceA } from "./helpers/dyn-t344-offer";
 
 const line = (card: Locator) => card.locator(":scope > .form-help:visible").allInnerTexts().then(a => a.join(" ").trim());
 const trial = "Trial 7 days, USD 9.99 · then 24.99 / 4 weeks";
+
+// S0-1129, S0-1144: at 390 exactly these three have 6 px at the sides, so that they share one row; every other button keeps 5 x 12.
+const THREE = ["Add product label", "Remove product", "Browse IDs"];
+/** The look of the open plan: takes back the 5 x 12 finding for the three at 390, and for nothing else. */
+export const planLook = (width: number, check: Check): Check => (pressed, saw, expected, ok) => check(pressed, saw, expected,
+  ok || width === 390 && expected === "Look" && THREE.some(name => saw === `button inside 5px x 6px instead of 5 x 12: ${name}`));
+/** [words, left, right] of the three. */
+export function planSides(width: number, sides: string[][], check: Check) {
+  if (width === 390) check("sides of the three", sides, "6px left and right", JSON.stringify(sides) === JSON.stringify(THREE.map(name => [name, "6px", "6px"])));
+}
 
 describe("piece 2", () => {
   for (const width of widths) visit(width, [4,10,11,12,13], async row => {
@@ -49,7 +59,11 @@ describe("piece 2", () => {
             [(globalThis as any).getComputedStyle(e).fontFamily,(globalThis as any).getComputedStyle(e).backgroundColor]);
           check("picked menu",menu,"Inter on light blue",/Inter/.test(menu[0]) && menu[1] === "rgb(234, 240, 246)");
         }
-        await design(plan,"plans",check);
+        await design(plan,"plans",planLook(width,check));
+        planSides(width, await plan.locator("button:visible").evaluateAll((es:any[],three) => es.filter(e => three.includes(e.innerText.trim())).map(e => {
+          const s = (globalThis as any).getComputedStyle(e);
+          return [e.innerText.trim(),s.paddingLeft,s.paddingRight];
+        }),THREE), check);
       });
       await row(11,"Edit regular price",async check => {
         await field(plan,"regular").fill("34.56"); await settle(p);
