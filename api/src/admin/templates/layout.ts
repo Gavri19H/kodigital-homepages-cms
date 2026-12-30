@@ -241,7 +241,7 @@ export const KEBAB_CLOSE = `</div></div>`;
 // .table-wrapper's own scroll does not bubble to document) so a fixed,
 // reparented menu never floats away, stale, from a toggle its wrapper has
 // since scrolled out from under it.
-export const kebabMenuScript = `
+const kebabScript = (builder: boolean) => `
 (function () {
   function resetMenuPosition(menu) {
     menu.style.position = '';
@@ -274,12 +274,12 @@ export const kebabMenuScript = `
     menu.style.top = r.bottom + 'px';
     menu.style.right = (window.innerWidth - r.right) + 'px';
     menu.style.left = 'auto';
-    menu.hidden = false;
+    menu.hidden = false;${builder ? `
     var box = menu.getBoundingClientRect();
     if (!location.search.includes('inspector=1') && box.bottom > window.innerHeight) {
       menu.style.top = Math.max(0, r.top - box.height) + 'px';
     }
-    if (!location.search.includes('inspector=1') && box.left < 0) { menu.style.left = '0'; menu.style.right = 'auto'; }
+    if (!location.search.includes('inspector=1') && box.left < 0) { menu.style.left = '0'; menu.style.right = 'auto'; }` : ""}
     toggle.setAttribute('aria-expanded', 'true');
   }
   document.addEventListener('click', function (e) {
@@ -305,6 +305,7 @@ export const kebabMenuScript = `
   document.addEventListener('scroll', function () { closeAllKebabMenus(); }, true);
 }());
 `;
+export const kebabMenuScript = kebabScript(false);
 
 function isActive(activePath: string | undefined, href: string): boolean {
   if (!activePath) { return false; }
@@ -364,6 +365,13 @@ export function mobileMenuButton(conversionsUiEnabled = false): string {
   return conversionsUiEnabled ? CONVERSIONS_MOBILE_MENU_BTN : MOBILE_MENU_BTN;
 }
 
+// The newer editor's pages carry the data-builder mark, which showToast looks for too. Every other page, the older
+// editor (?inspector=1) among them, prints release 1's message box and menu.
+function pageScripts(content: string, scripts: string): string {
+  if (!/<div [^>]*\bdata-builder[ >]/.test(content)) return ADMIN_SCRIPTS + scripts;
+  return adminScripts(true) + scripts.replace(kebabMenuScript, () => kebabScript(true));
+}
+
 export function adminLayout(options: AdminLayoutOptions): string {
   const {
     title,
@@ -410,7 +418,7 @@ export function adminLayout(options: AdminLayoutOptions): string {
       <div class="admin-content">${content}</div>
     </main>
   </div>
-  <script>${ADMIN_SCRIPTS}${conversionsUiEnabled ? CONVERSIONS_NAV_SCRIPTS : ""}${scripts}</script>${moduleScriptTags}
+  <script>${pageScripts(content, (conversionsUiEnabled ? CONVERSIONS_NAV_SCRIPTS : "") + scripts)}</script>${moduleScriptTags}
   <script src="/agent/widget.js" defer></script>
 </body>
 </html>`;
@@ -449,7 +457,7 @@ export function adminStandalonePage(options: AdminStandalonePageOptions): string
 <body data-area="admin-standalone"${options.leadgenEditor ? ` data-lg-editor="${escapeHtml(options.leadgenEditor)}"` : ""}>
   <p data-marker="kodigital-admin-standalone" hidden>standalone</p>
   ${content}
-  <script>${ADMIN_SCRIPTS}${scripts}</script>
+  <script>${pageScripts(content, scripts)}</script>
 </body>
 </html>`;
 }
@@ -776,7 +784,7 @@ const CONVERSIONS_NAV_SCRIPTS = `
 // caller-supplied message goes through textContent only. Exported (R5 grant
 // 1) so adminStandalonePage can inline the SAME toast/confirmDelete/
 // generateSlug/api() helpers a chromeless page may still want.
-export const ADMIN_SCRIPTS = `
+const adminScripts = (builder: boolean) => `
 function toggleSidebar() {
   var s = document.getElementById('sidebar');
   if (s) { s.classList.toggle('open'); }
@@ -836,12 +844,13 @@ function showToast(message, type, duration) {
   var toast = document.createElement('div');
   toast.className = 'toast toast-' + type;
   toast.style.cssText = 'padding:12px 20px;border-radius:8px;font-size:14px;font-weight:500;box-shadow:0 4px 12px rgba(0,0,0,0.15);animation:toastSlideIn 0.3s ease;display:flex;align-items:center;gap:8px;max-width:320px;';
-  if (type === 'success') {
+  if (type === 'success') {${builder ? `
     toast.style.background = '#166534';
     toast.setAttribute('role', 'status');
     toast.style.boxShadow = 'none';
     toast.style.animation = 'none';
-    toast.style.overflowWrap = 'anywhere';
+    toast.style.overflowWrap = 'anywhere';` : `
+    toast.style.background = '#10b981';`}
   } else if (type === 'error') {
     toast.style.background = '#ef4444';
   } else if (type === 'warning') {
@@ -860,10 +869,11 @@ function showToast(message, type, duration) {
   toast.appendChild(document.importNode(iconDoc.documentElement, true));
   var label = document.createElement('span');
   label.textContent = message;
-  toast.appendChild(label);
+  toast.appendChild(label);${builder ? `
   var builder = document.querySelector('[data-builder]');
   if (type === 'success' && builder) builder.prepend(toast);
-  else container.appendChild(toast);
+  else container.appendChild(toast);` : `
+  container.appendChild(toast);`}
   setTimeout(function () {
     toast.style.animation = 'toastSlideOut 0.3s ease';
     setTimeout(function () {
@@ -880,3 +890,4 @@ if (!document.getElementById('toast-animations')) {
   document.head.appendChild(toastStyle);
 }
 `;
+export const ADMIN_SCRIPTS = adminScripts(false);
