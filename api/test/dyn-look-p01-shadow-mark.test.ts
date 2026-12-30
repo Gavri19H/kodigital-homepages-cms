@@ -112,7 +112,7 @@ async function setup(role: string, below: LookValues, { funnel, cards, popups }:
       press: (control: string, label: string) => chips(control).find(n => n.textContent === label)!.fire("click"),
       lit: (control: string) => chips(control).filter(n => n.getAttribute("aria-pressed") === "true").map(n => n.textContent),
       type: (key: string, value: unknown) => on(key, line => { const input = field(line, tagOf(key)); input.value = String(value); input.fire("change"); }),
-      box: (key: string) => on(key, line => key.startsWith(colour) ? walk(line).filter(n => ["SELECT", "INPUT"].includes(n.tagName)).map(n => n.value).find(Boolean) ?? "" : field(line, tagOf(key)).value),
+      box: (key: string) => on(key, line => key.startsWith(colour) ? walk(line).filter(n => ["SELECT", "INPUT"].includes(n.tagName)).map(n => n.value).find(value => value && value !== "off-theme") ?? "" : field(line, tagOf(key)).value),
       reset: (key: string) => on(key, line => { const button = one(line, "data-look-reset"); if (!button.hidden) button.fire("click"); }),
       resetAll(this: { reset(key: string): void }) { for (const end of ["", desk]) for (const key of [step, ...keys]) this.reset(key + end); },
       async save() {
