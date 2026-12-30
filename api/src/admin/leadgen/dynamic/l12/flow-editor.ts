@@ -16,8 +16,10 @@ export const FLOW_MESSAGE = String.raw`function flowMessage(group, status, detai
       if (status === 400 && detail) return 'Choose another offer.';
       return 'No test link. Try again.';
     case 'valid':
+      // The server names the checkout and its repair. Show only these two known forms of a successful reply.
+      if (/^(No checkout in this funnel can show the selected offer, so on|On) \u201c/.test(detail || '')) return detail;
       if (typeof detail === 'string' && detail.startsWith('No checkout in this funnel can show the selected offer')) {
-        return 'No checkout supports this offer. Choose another offer.';
+        return 'No checkout supports this offer. Add a checkout for it or choose another offer.';
       }
       return detail ? 'This offer may not show. Check the checkout or choose another.' : 'Valid for 7 days.';
     case 'copy': return 'Could not copy; select the link and copy it.';
