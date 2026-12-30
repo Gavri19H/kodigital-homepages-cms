@@ -1901,6 +1901,7 @@ export function funnelChromeCss(
       background: `var(--lg-btn-bg, ${primaryButton.background})`,
     }),
     // Loading state: hide the label, show the spinner (§14.6).
+    rule(`${scope} .lg-btn[data-loading="true"]`, { width: "96px", "margin-left": "0" }),
     rule(`${scope} .lg-btn[data-loading="true"] .lg-btn-label`, { visibility: "hidden" }),
     rule(`${scope} .lg-btn-spinner`, { display: "none" }),
     rule(`${scope} .lg-btn[data-loading="true"] .lg-btn-spinner`, {
