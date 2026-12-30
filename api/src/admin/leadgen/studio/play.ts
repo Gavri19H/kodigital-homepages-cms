@@ -1195,6 +1195,10 @@ export const module: StudioModule = {
             }
             if (Object.keys(vars).length) quote.variables = vars;
             var previewed = !fromStart && draft.display_mode === 'popup' ? editedId : null;
+            // It stands here as the first screen. For visitors it never is one: a row it has or had as a screen changes no header, logo or Back.
+            if (previewed && quote.flow && quote.flow.screens) quote.flow.screens = quote.flow.screens.map(function (row) {
+              return row.section === previewed ? Object.assign({}, row, { header: undefined, logo: undefined, logo_align: undefined, back_button: undefined }) : row;
+            });
             var rules = settings[0].rules.filter(function (rule) {
               if (previewed && rule.popup === previewed) return false;
               if (options.alone) return rule.trigger.kind === 'manual' && opened.has(rule.popup);
