@@ -64,11 +64,31 @@ function isPick(el: HTMLInputElement): boolean {
   return el.localName === "select" || el.type === "range" || !!el.closest(".lg-range");
 }
 
+// Without the live list Make, Year and Model are plain boxes. What hangs on a
+// skipped Make or Year goes, and comes back, with it, as with the list. One
+// the visitor emptied is stored as "" and counts as skipped too, but what was
+// given after that stays: an earlier Skip leaves the same "".
+function hangingOn(page: ReturnType<typeof pageSections>): HTMLInputElement[] {
+  if (engine.config.vehicle) return [];
+  const answers = engine.answers();
+  const skipped = page.flatMap(({ el }) => Array.from(el.querySelectorAll("[data-lg-vehicle]")))
+    .map(question => question.getAttribute("data-lg-field")).filter(field => field && field in answers);
+  return Array.from(document.querySelectorAll<HTMLInputElement>("[data-lg-vehicle] [data-lg-input]")).filter(input => {
+    const question = input.closest("[data-lg-vehicle]")!;
+    const field = question.getAttribute("data-lg-field");
+    const given = engine.entry?.(field ?? "")?.answered_at ?? 0;
+    return ["data-lg-vmake", "data-lg-vyear"].some(name => {
+      const on = question.getAttribute(name);
+      return on && on !== field && skipped.includes(on) && (!!answers[on] || given <= (engine.entry?.(on)?.answered_at ?? given));
+    });
+  });
+}
+
 // Skipped values go before the tap is reported: no call may carry them.
 function clearPage(): Cleared {
   const page = pageSections();
   const picks = page.flatMap(({ el }) =>
-    Array.from(el.querySelectorAll<HTMLInputElement>("[data-lg-choice],[data-lg-input]")).filter(isPick));
+    Array.from(el.querySelectorAll<HTMLInputElement>("[data-lg-choice],[data-lg-input]")).filter(isPick)).concat(hangingOn(page));
   // Picks go first: clearing a typed value is reported to the packs.
   // They leave the store silently, as writing a value into them would send one.
   const cleared: Cleared = { typed: new Map(), picks, taken: engine.takeBack?.(picks) };
