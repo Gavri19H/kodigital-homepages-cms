@@ -72,7 +72,7 @@ function seed(original: Obj, r: Setting, older: Value = null) {
     if (key === "disabled" || key === "turns") {
       // Use the real answer gate. A required field keeps the button off
       // until the probe supplies an answer, independently of page speed.
-      body.continue_timing = { mode: "valid_answers", until: "dimmed" };
+      body.continue_timing = { mode: "valid_answers" };
       body.content_json.components.push({
         type: "EmailInputQuestion", question_id: "q_t386_gate", internal_field: "t386_email",
         required: true, answer_type: "string", props: { label: "Email" },

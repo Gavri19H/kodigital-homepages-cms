@@ -50,7 +50,7 @@ const rows = [
   row(8, "5-32 P04:B169", "part-date/animation/when-the-live-line-appears", "props.dyn.live_line.live_line_appears", "live", { None: "none", "Fade up": "fade_up", "Slide down": "slide_down" }),
   row(9, "6-33 P04:B122", "part-contact/animation/when-the-answer-is-wrong", "props.dyn.answer_motion.wrong", "wrong", wrong),
   row(9, "6-34 P05:CAT-14", "part-contact/style/look", "props.dyn.group_look.look", "group", { "Labels above": "label_above", "Labels inside": "labels_inside", Underline: "underline" }),
-  row(9, "6-35 P03:B112", "part-contact/style/direction", "props.direction", "direction", { "Top to bottom": "vertical", "Side by side (stacks on phones)": "horizontal" }),
+  row(9, "6-35 P03:B112", "part-contact/style/direction", "props.direction", "direction", { "Top to bottom": "vertical", "Side by side when space allows": "horizontal" }),
   row(9, "6-36 P04:B121", "part-contact/animation/boxes-come-in", "props.dyn.limit.reveal", "boxes", reveal),
 ];
 
