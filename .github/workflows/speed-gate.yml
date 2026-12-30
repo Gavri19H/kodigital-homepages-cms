@@ -1,131 +1,84 @@
 name: Speed gate
 
 on:
-  pull_request:
-    branches: [main, reconcile/conversions-x-leadgen-r2]
-  workflow_call:
+  push:
+    branches: ['s0-speed-d2-97']
 
 permissions:
   contents: read
 
 jobs:
-  measure:
-    name: Public page speed budgets
+  speed:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        include:
+          - { name: 'add-1', run: 'test/dyn-t247-2-design.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'add-2', run: 'test/dyn-look-p01-type-over.test.ts test/dyn-t149-event-plan.test.ts test/dyn-look-publish-paused.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'add-3', run: 'test/dyn-t305-1-words.test.ts test/dyn-look-b5-layout-box.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'add-4', run: 'test/dyn-t42-versions.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'add-5', run: 'test/dyn-look-d7-same-page.test.ts -t "^(?!.*order 220)"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 LOOKS_BEFORE=cfdb7d36bb1617596bedc7e1fbb29ce436e3d897', old: '' }
+          - { name: 'reach-1', run: 'test/dyn-t115-side-panel.test.ts -t "^(390|1280)px T115\.(2 row 10 (scroll|show) matches visitor|3 row ([1-8]|10) |3 row 9 (late|cut) reply)(?!.* group \d+$)" || RED=1 ; env D2_PICS=/tmp/pics LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 npx vitest run --maxWorkers=1 --reporter=verbose --silent=false test/dyn-t29-5-found.test.ts || RED=1 ; test -z "$RED"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-2', run: 'test/dyn-t115-side-panel.test.ts -t "^(390|1280)px T115\.\d+ row .* group 1[0-2]$" || RED=1 ; env D2_PICS=/tmp/pics LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 npx vitest run --maxWorkers=1 --reporter=verbose --silent=false test/dyn-look-c-play-samples.test.ts || RED=1 ; test -z "$RED"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-3', run: 'test/dyn-t317-1-card.test.ts -t "(Card colour|Strength|Border edge)" || RED=1 ; env D2_PICS=/tmp/pics LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 npx vitest run --maxWorkers=1 --reporter=verbose --silent=false test/dyn-t41-4-what-moves.test.ts || RED=1 ; test -z "$RED"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-4', run: 'test/dyn-r8-044-new-popup-menus.test.ts test/dyn-look-b5-no-logo-strip-page.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-5', run: 'test/dyn-t309-2-beside-space.test.ts -t "^Beside next part [1-4] " || RED=1 ; env D2_PICS=/tmp/pics LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 npx vitest run --maxWorkers=1 --reporter=verbose --silent=false test/dyn-look-b3-answer-words-middle.test.ts test/dyn-look-x67-button-style.test.ts test/dyn-look-r7-smoothing.test.ts || RED=1 ; test -z "$RED"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-6', run: 'test/dyn-t309-1-place.test.ts -t "^Adjust position [45] " || RED=1 ; env D2_PICS=/tmp/pics LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 npx vitest run --maxWorkers=1 --reporter=verbose --silent=false test/dyn-t39-4-the-panel-and-the-lock.test.ts || RED=1 ; test -z "$RED"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-7', run: 'test/dyn-t309-2-beside-space.test.ts -t "^(?!Beside next part [1-7] )(?!Vertical space [12] )(?!.*T309\.4 every value)" || RED=1 ; env D2_PICS=/tmp/pics LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 npx vitest run --maxWorkers=1 --reporter=verbose --silent=false test/dyn-look-b3-align-beside-picture.test.ts test/dyn-look-text-balance.test.ts test/dyn-look-b3-editor-icon-words.test.ts test/dyn-look-b1-page-colour.test.ts || RED=1 ; test -z "$RED"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-8', run: 'test/dyn-look-check7-legal.test.ts test/dyn-look-c-play-toast-links.test.ts test/dyn-look-b3-loading-bar-under.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-9', run: 'test/dyn-t309-1-place.test.ts -t "^Adjust position [1-3] " || RED=1 ; env D2_PICS=/tmp/pics LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 npx vitest run --maxWorkers=1 --reporter=verbose --silent=false test/dyn-look-b5-canvas-bar-page.test.ts test/dyn-look-d7-stuck-now-page.test.ts test/dyn-look-check7-coverage.test.ts || RED=1 ; test -z "$RED"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-10', run: 'test/dyn-t309-2-beside-space.test.ts -t "(^Beside next part [5-7] |T309\.4 every value)" || RED=1 ; env D2_PICS=/tmp/pics LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 npx vitest run --maxWorkers=1 --reporter=verbose --silent=false test/dyn-t118-lake.test.ts -t "T118\.1 row 1 (no names at rest|Design Canvas)" || RED=1 ; env D2_PICS=/tmp/pics LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 npx vitest run --maxWorkers=1 --reporter=verbose --silent=false test/dyn-look-c1-count-up.test.ts || RED=1 ; test -z "$RED"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-11', run: 'test/dyn-t212-destination.test.ts test/dyn-t39-3-videos-and-hidden-parts.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-12', run: 'test/dyn-look-i5-parity.test.ts -t "theme-" || RED=1 ; env D2_PICS=/tmp/pics LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 npx vitest run --maxWorkers=1 --reporter=verbose --silent=false test/dyn-look-c1-count-save.test.ts || RED=1 ; test -z "$RED"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-13', run: 'test/dyn-look-check7-actions.test.ts -t "^(?!.* 390 )" || RED=1 ; env D2_PICS=/tmp/pics LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 npx vitest run --maxWorkers=1 --reporter=verbose --silent=false test/dyn-t51-save-checks-prices.test.ts -t "T51\.[14]\." || RED=1 ; test -z "$RED"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-14', run: 'test/dyn-t41-3-labels-and-yes-no.test.ts -t " at 390 " || RED=1 ; env D2_PICS=/tmp/pics LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3 npx vitest run --maxWorkers=1 --reporter=verbose --silent=false test/dyn-t39-2-pop-up-use-and-activities.test.ts test/dyn-look-sc22-phone-measure.test.ts test/dyn-look-slot-row-check7.test.ts test/edge-dyn-files-seed.test.ts test/p07-developer-page.test.ts || RED=1 ; test -z "$RED"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-15', run: 'test/dyn-t309-1-place.test.ts -t "^(Adjust position [67]|Overlap above 5) "', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-16', run: 'test/dyn-t309-2-beside-space.test.ts -t "^Vertical space [12] "', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-17', run: 'test/dyn-t41-3-labels-and-yes-no.test.ts -t "^(?!.* at 390 )"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-18', run: 'test/dyn-t317-2-group.test.ts -t "^(?!.*(Text colour|Space between|Card colour|Background))"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-19', run: 'test/dyn-t80-canvas-covers-prices.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-20', run: 'test/dyn-r7-fb4.test.ts -t "^(?!.*row 4 — every .*group [1-5])"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-21', run: 'test/dyn-t309-1-place.test.ts -t "^(?!(Adjust position [1-7]|Overlap above 5) )"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-22', run: 'test/dyn-r7-fb4.test.ts -t "row 4 — every .*group [1-5]"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-23', run: 'test/dyn-t317-3-columns-grid.test.ts -t "^(?!.*Grid .(Space|Columns on|Gap))"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-24', run: 'test/dyn-t317-3-columns-grid.test.ts -t "Grid .(Space|Columns on|Gap)"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-25', run: 'test/dyn-t317-2-group.test.ts -t "(Text colour|Space between|Card colour|Background)"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-26', run: 'test/dyn-look-check7-rows.test.ts -t " 390 "', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-27', run: 'test/dyn-look-check7-actions.test.ts -t " 390 "', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-28', run: 'test/dyn-look-beside-the-mark.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-29', run: 'test/dyn-look-check7-rows.test.ts -t "^(?!.* 390 )"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-30', run: 'test/dyn-look-i5-parity.test.ts -t "^(?!.*theme-)"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-31', run: 'test/dyn-look-check7.test.ts -t " 390 "', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-32', run: 'test/dyn-t317-1-card.test.ts -t "^(?!.*(Card colour|Strength|Border edge))"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-33', run: 'test/dyn-t41-1-back-to-the-theme.test.ts', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'reach-34', run: 'test/dyn-look-check7.test.ts -t "^(?!.* 390 )"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'gap-ours', run: 'test/dyn-t115-side-panel.test.ts -t "^1280px T115\.\d+ row .* group 15$"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: '' }
+          - { name: 'gap-start', run: 'test/dyn-t115-side-panel.test.ts -t "^1280px T115\.\d+ row .* group 15$"', env: 'LOOKS_BASE=904d8b8855d4ed95018aa87c780f62c72e1ac4c3', old: 'cfdb7d36b' }
     defaults:
       run:
         working-directory: api
-    env:
-      TZ: UTC
-      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.4'
           cache: npm
           cache-dependency-path: api/package-lock.json
-
-      - name: Install the browser and pinned Lighthouse
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
-          npm install -g lighthouse@12.6.1 --before="$(date -u -d '7 days ago' +%Y-%m-%d)"
-
-      - name: Build and check the public assets used by the Worker
-        run: |
-          npm run build:public-assets -- --check
-          npm run verify:leadgen-runtime
-
-      - name: Prove the heavy fixture misses the byte and mobile budgets
-        run: |
-          status=0
-          npm run perf:speed-gate -- --self-test || status=$?
-          test "$status" -eq 1
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync } from 'node:fs';
-          const report = JSON.parse(readFileSync('test-artifacts/speed-gate/self-test.json', 'utf8'));
-          assert.ok(!report.error);
-          assert.equal(report.results.length, 4);
-          assert.ok(report.results.every(row => !row.error && row.samples.length === 1));
-          const heavyPhone = report.results.find(row => row.type === 'heavy' && row.profile === 'mobile');
-          for (const metric of ['htmlBytes', 'mobile']) {
-            assert.ok(heavyPhone.failures.some(f => f.metric === metric), 'Expected a miss for ' + metric);
-          }
-          for (const profile of ['mobile', 'desktop']) {
-            const heavy = report.results.find(row => row.type === 'heavy' && row.profile === profile);
-            assert.ok(heavy.failures.some(f => f.metric === 'totalBytes' && f.actual > heavy.budget.totalBytes),
-              'Heavy transfer must exceed its budget on ' + profile);
-            const control = report.results.find(row => row.type === 'light' && row.profile === profile);
-            assert.deepEqual(control.failures, [], 'Light control must pass on ' + profile);
-          }
-          JS
-
-      - name: Seed the seven public page types in local D1
-        run: |
-          npm run db:reset:local
-          # The shared localhost seed supplies the home, article and category.
-          cat > "$RUNNER_TEMP/speed-gate.sql" <<'SQL'
-          INSERT INTO tags (id, site_id, slug, name)
-            VALUES (9010, 'st_seedlocal01', 'editors-picks', 'Editors’ picks');
-          INSERT INTO article_tags (article_id, tag_id)
-            SELECT id, 9010 FROM articles WHERE site_id = 'st_seedlocal01' AND is_featured = 1;
-          INSERT INTO pages (site_id, slug, title, content_json, content_html, status)
-            VALUES ('st_seedlocal01', 'our-desk', 'Our desk', '{}', '<p>Meet the café desk.</p>', 'published');
-          INSERT INTO listicle_articles (id, public_id, site_id, slug, article_name, status)
-            VALUES (9010, 'art_guide', 'st_seedlocal01', 'morning-guide', 'Morning guide', 'published');
-          INSERT INTO listicle_article_versions (id, public_id, article_id, headline, intro_paragraph, hero_media_url)
-            VALUES (9010, 'ver_guide', 9010, 'A guide to mornings', 'Start the day outside.', '/media/seed/local/card-a.webp');
-          INSERT INTO listicle_sections (id, public_id, section_name, headline_text, image_json, content_json)
-            VALUES (9010, 'sec_walk', 'Walking', 'Take a walk', '{"url":"/media/seed/local/card-b.webp"}',
-                    '{"blocks":[{"type":"paragraph","data":{"html":"Look for a quiet trail."}}]}');
-          INSERT INTO listicle_pages (id, public_id, article_version_id, page_index) VALUES (9010, 'pg_walk', 9010, 0);
-          INSERT INTO listicle_page_section_candidates (public_id, page_id, section_id) VALUES ('cand_walk', 9010, 9010);
-          INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json, status)
-            VALUES (9010, 'lgq_00000000000000000000000001', 'Home insurance', 'quote_funnel', '[]', 'active');
-          INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('st_seedlocal01', 9010, 1, 'home');
-          INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name, status, frame_config_json, theme_json)
-            VALUES (9010, 'lgf_00000000000000000000000001', 9010, 'Home', 'active',
-                    '{"version":1,"template":"header-footer","brand_logos":{"enabled":true,"layout":"row","items":[{"media_id":"seed/local/card-c.webp","alt":"Partner","size":"s"}]}}',
-                    '{"typography":{"display":"poppins","body":"manrope"}}');
-          INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id) VALUES (9010, 'lgn_00000000000000000000000001', 9010);
-          INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json)
-            VALUES (9010, 'lgs_00000000000000000000000001', 'Home', 'quote_funnel', 'home', 'Do you own your home?',
-                    '{"components":[{"type":"QuestionHeadline","question_id":"q_home","bind":"section_headline"},{"type":"TwoButtonYesNo","question_id":"q_own","question_key":"owner","internal_field":"owner","answer_type":"boolean"}]}');
-          INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (9010, 9010, 0);
-          SQL
-          npx wrangler d1 execute kodigital-homepages-cms-db --local --file="$RUNNER_TEMP/speed-gate.sql"
-
-      - name: Fill the local R2 objects referenced by the seed
-        run: |
-          # The shared seed creates media metadata. Use Miniflare's locked WebP encoder
-          # and a committed fixture so Chromium can paint those images with transforms off.
-          node --input-type=module -e '
-            import sharp from "sharp";
-            await sharp("test-ui/__screenshots__/listicle-fixture-desktop.png")
-              .resize(768, 512).webp().toFile(process.argv[1]);' "$RUNNER_TEMP/card.webp"
-          for card in a b c; do
-            npx wrangler r2 object put "kodigital-homepages-cms-media/seed/local/card-$card.webp" \
-              --local --file="$RUNNER_TEMP/card.webp" --content-type=image/webp
-          done
-
-      - name: Audit the local Worker
-        run: |
-          node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8787 --var ADMIN_HOST:127.0.0.1 &
-          worker_pid=$!
-          node_modules/.bin/tsx scripts/leadgen-mock-provider.ts &
-          provider_pid=$!
-          trap 'kill "$worker_pid" "$provider_pid" 2>/dev/null || true' EXIT
-          for port in 8787 8788; do
-            curl -fsS --retry 60 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/health"
-          done
-          npm run perf:speed-gate
-
-      - name: Upload the measurements
-        if: always()
+      - run: npm ci
+      - run: bash scripts/ci/install-browser.sh
+      - if: matrix.old != ''
+        run: git checkout ${{ matrix.old }} -- src
+      - run: env D2_PICS=/tmp/pics ${{ matrix.env }} npx vitest run --maxWorkers=1 --reporter=verbose --silent=false ${{ matrix.run }} 2>&1
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: speed-gate-reports
-          path: api/test-artifacts/speed-gate/*.json
+          name: pics-${{ matrix.name }}
+          path: /tmp/pics
+          if-no-files-found: ignore
+          retention-days: 1

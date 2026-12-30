@@ -16,6 +16,7 @@ import { corpusItems, corpusRefusal, draw, maskCode, openCorpus, PLACES, sha256,
   type Side } from "../scripts/dyn-look/corpus-hashes";
 import { buildTimes, renderers } from "./helpers/dyn-look-base";
 import { adminBuildTimes, adminRenderers } from "./helpers/dyn-look-preview";
+import { withoutFirstMoment } from "./helpers/recorded-page";
 
 // The mission folder is two levels above the worktree (as dyn-look-base.ts finds base.txt).
 const MISSION = join(import.meta.dirname, "..", "..", "..", "..");
@@ -76,15 +77,22 @@ function readExpected(dir: string): { ids: Map<string, string>; problems: string
   return { ids, problems };
 }
 
+/** One item drawn by TODAY's side. T455 changed the text of the early script and added the line behind Back, in the visitor's page only: exactly
+ *  these two are undone there, by their exact text; BASE's drawings and the other places stay as drawn. */
+const drawToday = async (corpus: Corpus, side: Side, item: Item): Promise<string> => {
+  const html = await draw(corpus, side, item);
+  return item.place === "page" ? withoutFirstMoment(html) : html;
+};
+
 type Drawn = { out: string; code: Map<string, string>; ms: number };
 
-/** Each item drawn by `side`: the sha256 of its masked drawing (or the draw error) and its code references. */
+/** Each item drawn by `side` (always one of today's): the sha256 of its masked drawing (or the draw error) and its code references. */
 async function drawAll(corpus: Corpus, side: Side, items: Item[]): Promise<Map<string, Drawn>> {
   const drawn = new Map<string, Drawn>();
   for (const item of items) {
     const started = performance.now();
     try {
-      const masked = maskCode(await draw(corpus, side, item));
+      const masked = maskCode(await drawToday(corpus, side, item));
       drawn.set(item.id_sha256, { out: sha256(masked.text), code: masked.code, ms: performance.now() - started });
     } catch (error) {
       drawn.set(item.id_sha256, { out: `draw failed: ${(error as Error).message.slice(0, 120)}`, code: new Map(), ms: 0 });
@@ -241,7 +249,7 @@ if (!CORPUS) {
       const base: Side = { look: (await renderers()).base, admin: (await adminRenderers()).base };
       const listed = new Set(readExpected(EXPECTED).ids.keys());
       const pairs: Pair[] = [];
-      for (const item of items.values()) pairs.push({ item, was: await draw(corpus!, base, item), now: await draw(corpus!, today, item) });
+      for (const item of items.values()) pairs.push({ item, was: await draw(corpus!, base, item), now: await drawToday(corpus!, today, item) });
       const { failures, reported, ok } = await withPage(dumpOf => compare(dumpOf, pairs, listed));
       for (const line of reported) console.info(`I1 digest listed (reported, not compared): ${line}`);
       console.info(`I1 digest ${ok}/${items.size * WIDTHS.length - reported.length} unlisted equal, ${reported.length} listed reported, `

@@ -22,6 +22,7 @@ import { drawPlace, setup, teardown, type Check7Harness, type Place } from "./he
 import { renderers } from "./helpers/dyn-look-base";
 import { adminRenderers } from "./helpers/dyn-look-preview";
 import { ctxCapture, settle } from "./helpers/leadgen-analytics-harness";
+import { withoutFirstMoment } from "./helpers/recorded-page";
 import themes from "./fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
 
 const hasBrowser = existsSync(chromium.executablePath());
@@ -378,8 +379,9 @@ describe("S9 §5 custom styling case 6 · theme looks unset → page bytes ident
       for (const width of WIDTHS) {
         const drawn = await drawToday(fixture, width);
         for (const place of PLACES) {
-          // The editor's own "No logo" hint, in the canvas and the Preview only.
-          const today = place === "canvas" || place === "preview" ? drawn[place].replace(logoHintCss, "") : drawn[place];
+          // The editor's own "No logo" hint, in the canvas and the Preview only. T455 changed the text of the early script and added the line
+          // behind Back, in the visitor's page only: exactly these two are undone, by their exact text.
+          const today = place === "canvas" || place === "preview" ? drawn[place].replace(logoHintCss, "") : place === "page" ? withoutFirstMoment(drawn[place]) : drawn[place];
           // Play carries the page's built scripts in the document; their letters change with every build. All other scripts stay compared.
           const noCode = (html: string) => place === "play" ? html.replace(/(<script[^>]*>)\s*"use strict";\(\(\)=>\{[\s\S]*?<\/script>/g, "$1built</script>") : html;
           expect(noCode(X34(maskCode(today).text)), `${engine} ${place} @${width}`).toBe(noCode(X34(await drawBase(fixture, place, width))));

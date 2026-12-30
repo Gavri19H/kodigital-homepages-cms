@@ -5,6 +5,8 @@ import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import type { ResolvedActivatedFunnel as Funnel } from "../src/public/leadgen/resolver";
 import { normalise, renderers, type Renderer } from "./helpers/dyn-look-base";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
+import { withoutFirstMoment } from "./helpers/recorded-page";
+import { SCRIPT_NAMES } from "./helpers/script-names";
 import { createDb, env } from "./helpers/x06-a2-sqlite";
 
 // A proof for the moment of the change, run on purpose: LOOKS_BEFORE=<the commit before it>. Later changes of others may alter the
@@ -19,6 +21,11 @@ beforeAll(async () => {
 }, 300_000);
 afterAll(() => db.close());
 
+// T455, measured against cfdb7d36b (the commit before it): the text of the early script, the line behind Back and the file names of three scripts
+// changed by order. Exactly these are undone in today's page, by their exact text; anything else that differs stays red.
+const beforeT455 = (html: string) => withoutFirstMoment(html).replaceAll(SCRIPT_NAMES.engine, "engine.ed399dee.js")
+  .replaceAll(SCRIPT_NAMES.l12, "l12.ce950319.js").replaceAll(SCRIPT_NAMES["f-history"], "f-history.8c8ad29d.js");
+
 /** The stored funnel 3 of the fixture on the newer engine, with these parts on its first screen. */
 async function page(side: Renderer, parts: object[], theme: object = {}, frame?: object): Promise<string> {
   const variant = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE id=3").get() as Funnel["variant"];
@@ -28,7 +35,8 @@ async function page(side: Renderer, parts: object[], theme: object = {}, frame?:
   input.funnel = { ...input.funnel, theme_json: JSON.stringify({ engine: "dyn", ...theme }), ...(frame && { frame_config_json: JSON.stringify({ version: 1, ...frame }) }) } as Funnel["funnel"];
   const first = input.sections[0]!;
   first.section = { ...first.section, content_json: JSON.stringify({ ...JSON.parse(first.section.content_json), components: parts }) };
-  return normalise(side.page(input, null));
+  const html = side.page(input, null);
+  return normalise(side === sides.today ? beforeT455(html) : html);
 }
 const next = { type: "ContinueButton", question_id: "q_next", props: { label: "Next" } };
 

@@ -40,6 +40,7 @@ import {
 import { resolveSiteBranding } from "../src/leadgen/branding";
 import { renderComposedVariantPreview } from "../src/admin/leadgen/quotes-handlers";
 import type { ResolvedFunnelSection } from "../src/public/leadgen/resolver";
+import { withoutFirstMoment } from "./helpers/recorded-page";
 import type {
   LeadgenFunnelRow,
   LeadgenFunnelVariantRow,
@@ -420,7 +421,8 @@ describeDb("preview-runtime-parity (13 §13.5 legs 1 + 3, string-level)", () => 
 
     const res = await app.request(`${TENANT_ORIGIN}/lg/parity`, {}, fx.env);
     expect(res.status, await res.clone().text()).toBe(200);
-    const servedRoot = extractRootBody(await res.text());
+    const servedHtml = await res.text();
+    const servedRoot = extractRootBody(servedHtml);
 
     // --- direct composition from the SAME inputs (the test's own assembly —
     // any serve-side fork/divergence would break byte equality here).
@@ -457,6 +459,7 @@ describeDb("preview-runtime-parity (13 §13.5 legs 1 + 3, string-level)", () => 
         quoteId: fx.quote.public_id,
         contentVersion: fx.variant.content_version,
       },
+      visitorPage: true, // with the line behind Back (T455.2-10), as serve.ts asks for it
     });
     expect(servedRoot).toBe(direct);
 
@@ -470,7 +473,9 @@ describeDb("preview-runtime-parity (13 §13.5 legs 1 + 3, string-level)", () => 
       siteBranding: branding,
     });
     expect(preview).not.toBeNull();
-    expect(preview!.html).toBe(servedRoot);
+    // T455.2-10: only the visitor's page has the line behind Back that hides it before the first paint; a preview runs no script and keeps Back
+    // (designs/frame.ts visitorPage). Exactly that line is taken out of the served page.
+    expect(preview!.html).toBe(extractRootBody(withoutFirstMoment(servedHtml)));
 
     // Sanity on the composition itself: the variant override repositioned the
     // progress mount above the unit + numbered style; the theme+override

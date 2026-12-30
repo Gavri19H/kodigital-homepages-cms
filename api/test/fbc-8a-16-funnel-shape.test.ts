@@ -22,6 +22,7 @@ import liveThemes from "./fixtures/fbc-8a-live-themes.json";
 import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 import { makeKvStub, makeResolved } from "./helpers/leadgen-analytics-harness";
 import { visiblePage } from "./helpers/leadgen-visible-paint";
+import { withoutFirstMoment } from "./helpers/recorded-page";
 
 const base = getFunnelDesign();
 const theme: ThemeRecord = {
@@ -186,7 +187,8 @@ describe("pre-L8a-40 bytes", () => {
       const before = withoutLogoChip(await shell(originalShell, fixture)).replaceAll("/lg/runtime/23.js", "/lg/runtime/25.js"); // v25 moved the number
       const after = await shell(serveFunnelShell, fixture);
       expect(after).toContain("/lg/runtime/25.js");
-      expect(after).toBe(before);
+      // T455.2-10 and T455.2-11 added the line behind Back and the waiting of an early Continue: without exactly these the page is the one of 0a7ef7ae.
+      expect(withoutFirstMoment(after)).toBe(before);
       const inline = fixture.theme_json === null ? null : JSON.parse(fixture.theme_json);
       const { roles } = resolveTokens(base, inline);
       expect(dynThemeCss(null, roles)).toBe(originalCss(null, roles));
