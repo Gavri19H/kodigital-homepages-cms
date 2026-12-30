@@ -158,9 +158,10 @@ const stillFiled = (rows: readonly MapRow[]) => {
 const hidden = (rows: readonly MapRow[]) => [...lookHeldControls(lookPanelKinds().map(k => k.role), rows).keys()];
 
 describe("HO-109: rows that change a look are not filed as behaviour or content", () => {
-  it("the classification holds the 644 rows, the 18 guarded rows among them", () => {
+  it("the classification holds the 643 rows, the 18 guarded rows among them", () => {
     const looks = looksByReading();
-    expect(looks.size).toBe(644);
+    // 644 until S0-1054: the Subheadline's count-up-when-shown switch is behaviour, not a look (T432).
+    expect(looks.size).toBe(643);
     expect(GUARDED.filter(c => !looks.has(c))).toEqual([]);
     const behaviour = new Set(classification().filter(r => r.verdict === "TRUE-BEHAVIOUR").map(r => r.control));
     expect(NO_LOOK.filter(c => !behaviour.has(c)), "the exceptions are the classification's own").toEqual([]);
