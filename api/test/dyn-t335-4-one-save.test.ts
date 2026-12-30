@@ -50,7 +50,7 @@ for (const width of [390, 1280] as Width[]) describe(width + "px", () => {
       if (a.asked[0]?.status !== 200) throw Error("no stored PATCH to hold");
       await exactWait(p, 1500); // Cover the full first second even on a fast store, independent of network rest.
       if (await line(p, "Saved.").count()) red.push("Saved. stands before the answer");
-      a.release(); await line(p, "Saved.").waitFor({ timeout: 8000 }).catch(() => red.push("no Saved."));
+      a.alive(); a.release(); await line(p, "Saved.").waitFor({ timeout: 8000 }).catch(() => red.push("no Saved."));
       if (await p.evaluate("sessionStorage.getItem('earlySaved')")) red.push("Saved. appeared while the answer was held");
     }
     say(red, "dot after Saved.", await dot(p, false)); await p.waitForTimeout(1500);

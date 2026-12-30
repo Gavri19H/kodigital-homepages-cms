@@ -655,6 +655,7 @@ function designCases(width: number) {
         check(a.asked[before]?.status === 200, "late stored", a.asked);
         await rename(p, "Later");
         await snap("sending");
+        a.alive();
       } finally { a.release(); }
       await settle(p);
       await p.waitForTimeout(600);
