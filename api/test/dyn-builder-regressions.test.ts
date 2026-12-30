@@ -57,6 +57,18 @@ function partHost(html: string) {
   return { doc, panel, host, look: partPanel(doc, {}) };
 }
 
+it.each(["slot", "progress_track"])("In-page progress on %s only keeps text sizes with a value to reset", role => {
+  for (const values of [{}, { "text.size@phone": 23 }, { "text.scale@desktop": 1.2 }]) {
+    const { panel, host, look } = partHost(`<body><section data-insp-entry="part-in-page-progress">
+      <div data-insp-tab="Style"></div>
+      <div id="host"><div data-look-key="text.size"></div><div data-look-key="text.scale"></div></div>
+    </section></body>`);
+    look.arrange(panel, host, { role, values, model: { tabs: [] } });
+    expect(panel.querySelectorAll("[data-look-key]").map(row => row.getAttribute("data-look-key")))
+      .toEqual(Object.keys(values).map(key => key.split("@")[0]));
+  }
+});
+
 it("removes Huge for different exact pixels and keeps it for its matching size", () => {
   const { doc, panel, host, look } = partHost(`<body><section data-insp-entry="part-highlight">
     <div data-insp-tab="Style"></div>
