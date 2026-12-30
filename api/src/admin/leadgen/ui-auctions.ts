@@ -3067,7 +3067,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     }
     // F27: a rule added in a share's rules is saved in that share.
     if (shareId !== '' && !editing) { payload.share_id = shareId; }
-    return (editing && editingMissing.length > 0 ? window.__studio.messages.confirmStep({ title: 'Save without inactive offers?', body: 'These offers no longer run here.', confirm: 'Save', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+    return (editing && editingMissing.length > 0 ? window.__studio.messages.confirmStep({ title: 'Save without inactive offers?', body: 'Offer ' + editingMissing.join(', ') + ' no longer runs in this auction.', confirm: 'Save', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
       if (!yes) { return; }
       var url = editing ? apiBase + '/rules/' + encodeURIComponent(editingRuleId) : apiBase + '/rules';
       if (ruleAddBtn) { ruleAddBtn.disabled = true; }
@@ -3549,7 +3549,7 @@ ${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucke
     }
     var del = closestWith(t, 'data-bucket-delete');
     if (del) {
-      return window.__studio.messages.confirmStep({ title: 'Delete this bucket?', body: 'Its shares and rules stop running.', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+      return window.__studio.messages.confirmStep({ title: 'Delete the Bucket "' + (del.getAttribute('data-bucket-name') || '') + '"?', body: 'Its shares and their rules stop running. The rules stay saved, but no visitor gets them.', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
         if (!yes) { return; }
         bkAction(del, 'DELETE', '/buckets/' + encodeURIComponent(del.getAttribute('data-bucket-delete') || ''), undefined, "Couldn't delete the Bucket. Nothing was changed. Try again.");
       });

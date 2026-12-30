@@ -348,7 +348,7 @@ ${asks ? "    savedShares = shares();\n" : ""}    message.textContent = 'Saved';
   rules.addEventListener('click', function (e) {
     if (!e.target.hasAttribute('data-l8-remove-rule')) { return; }
     var row = e.target.closest('[data-l8-rule]');
-    return confirmStep({ title: 'Delete this rule?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+    return confirmStep({ title: 'Delete this rule?', body: row.querySelector('span').textContent, confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
       if (!yes) { return; }
       request('/rules/' + encodeURIComponent(row.getAttribute('data-l8-rule')), 'DELETE', undefined, function () {
         rules.removeChild(row);
