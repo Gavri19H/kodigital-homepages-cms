@@ -215,7 +215,8 @@ export function screenHostScript(inStudio: boolean): string {
               if (failure.owner === 'quote-area:flow' && failure.message === 'Choose a whole number from 1 to 365 days to remember progress.') {
                 return 'Choose 1 to 365 whole days.';
               }
-              if (failure.owner === 'theme' && failure.message !== 'Someone else changed this setting. Save again to use yours.') {
+              if (failure.owner === 'theme') {
+                if (failure.message === ${JSON.stringify(CHANGED_ELSEWHERE)}) return failure.message;
                 return failure.status >= 400 && failure.status < 500 ? 'Not saved. Try again.' : 'Save not confirmed. Try again.';
               }
               if (tab && inspector.lookRefused(failure)) return 'Not saved. Try again.';
