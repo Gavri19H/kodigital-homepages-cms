@@ -13,6 +13,7 @@
 // fields? }` 4xx. Themes have no §3.6 `problems[]` requirement of their own
 // (§10 defines no such gate), so plain field errors are the right shape here.
 
+import { refusedAnew } from "../../leadgen/older-refusals";
 import { readJsonBody, type AdminContext } from "./offers-handlers";
 import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 import {
@@ -194,6 +195,7 @@ export function mergeThemeDyn(
   patch: unknown,
   current: (ThemeRecord & ThemeRecordDyn) | undefined,
   errors: FieldErrors,
+  older: unknown = current?.dyn,
 ): ThemeRecordDyn["dyn"] {
   if (patch === undefined) return current?.dyn;
   if (!isRecord(patch)) {
@@ -219,10 +221,20 @@ export function mergeThemeDyn(
         errors[field] = errors[field] ? `${errors[field]} ${issue.message}` : issue.message;
       }
       if (!Object.keys(errors).length) {
-        const settings = { ...group.defaults, ...value };
-        if (JSON.stringify(value).includes("/*") || group.css?.(settings).includes("/*") ||
-            Object.values(group.cssVars(settings)).some(css => css.includes("/*"))) {
-          errors[path] = "Remove /* from the style value.";
+        const message = "Remove /* from the style value.";
+        const opensNote = (own: Record<string, unknown>) => {
+          const settings = { ...group.defaults, ...own };
+          return JSON.stringify(own).includes("/*") || group.css?.(settings).includes("/*") ||
+            Object.values(group.cssVars(settings)).some(css => css.includes("/*"));
+        };
+        const refusals = (own: Record<string, unknown>) => Object.keys(own)
+          .filter(name => opensNote({ [name]: own[name] })).map(name => ({ path: name, message }));
+        const before = isRecord(older) && isRecord(older[key]) ? older[key] : {};
+        if (opensNote(value) && JSON.stringify(value) !== JSON.stringify(before)) {
+          const found = refusals(value);
+          // Two settings can open a note together, so what is left without the refused ones is checked as a whole.
+          const rest = Object.fromEntries(Object.entries(value).filter(([name]) => !found.some(issue => issue.path === name)));
+          if (opensNote(rest) || refusedAnew(found, value, refusals(before), before).length > 0) errors[path] = message;
         }
       }
       merged.set(key, value);
@@ -241,7 +253,12 @@ export function mergeLooks(
   current: unknown,
   where: "theme" | "funnel",
   errors: FieldErrors,
+  older: unknown = current,
 ): Looks | undefined {
+  const refusals = (looks: unknown, apart?: boolean) => {
+    const found = validateLook(looks, where, apart);
+    return found.length > 0 && isRecord(older) ? refusedAnew(found, looks, validateLook(older, where, apart), older) : found;
+  };
   const stored = isRecord(current) ? (current as Looks) : undefined;
   if (patch === undefined) return stored;
   if (!isRecord(patch)) {
@@ -253,12 +270,12 @@ export function mergeLooks(
     if (values === null) continue;
     set[role] = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) : values;
   }
-  for (const issue of validateLook(set, where, true)) {
+  for (const issue of refusals(set, true)) {
     errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
   }
   // Read from the part itself only, so never drawn from here. One stored before this rule may be sent back unchanged.
   for (const [key, row] of Object.entries(isRecord(set.slot) ? set.slot : {})) {
-    if (key.split("@")[0] !== "place.row" || (isRecord(stored?.slot) && stored.slot[key] === row)) continue;
+    if (key.split("@")[0] !== "place.row" || (isRecord(older) && isRecord(older.slot) && older.slot[key] === row)) continue;
     errors[`looks.slot.${key}`] = "Sharing a row with the next part (place.row) can only be set on a single part, not on a theme or a funnel.";
   }
   const merged: Record<string, unknown> = { ...stored };
@@ -278,7 +295,7 @@ export function mergeLooks(
     }
   }
   // The mark of a shadow's own numbers needs one of them in the record this save leaves.
-  for (const role of Object.keys(patch)) for (const issue of validateLook({ [role]: merged[role] ?? {} }, where)) {
+  for (const role of Object.keys(patch)) for (const issue of refusals({ [role]: merged[role] ?? {} })) {
     if (/\.box\.shadow\.step(@\w+)?$/.test(issue.path)) errors[`looks.${issue.path}`] = issue.message;
   }
   return Object.keys(merged).length > 0 ? (merged as Looks) : undefined;
@@ -420,7 +437,9 @@ export function validateThemeBody(
     // means Theme default and writes nothing, so a body without them saves
     // exactly as before.
     const headlineType = readRecordHeadlineType(typography);
-    const typographyExtras = validateThemeTypographyExtras(typography);
+    // A font stored as a path before the media library rule is read like a stored one while it stays the same.
+    const sameFont = current !== undefined && typography.font_media === current.typography?.font_media;
+    const typographyExtras = validateThemeTypographyExtras(typography, sameFont);
     Object.assign(errors, headlineType.errors, typographyExtras.errors);
     if (
       isThemeRecordFontName(headline) &&
