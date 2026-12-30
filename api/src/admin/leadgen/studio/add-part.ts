@@ -623,7 +623,7 @@ export const module: StudioModule = {
       // addComponentAt merges props one level deep. Keep the inspector's other
       // new-part option groups when the tile supplies a particular presentation.
       if (seed.defaultProps && seed.defaultProps.dyn && window.__LG_INSPECTOR__.seedNewPart) {
-        var defaults = window.__LG_INSPECTOR__.seedNewPart(seed.type);
+        var defaults = window.__LG_INSPECTOR__.seedNewPart(seed.type === 'Story' ? seed.type : { type: seed.type, props: seed.defaultProps });
         seed.defaultProps.dyn = Object.assign({}, defaults.dyn, seed.defaultProps.dyn);
       }
       var target = selected || defaultTarget();

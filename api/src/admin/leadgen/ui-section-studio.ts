@@ -6682,9 +6682,10 @@ ${ENGINE_WAY_SCRIPT}
       return send();
     });
   }
-  function makeInspectorNode(type) {
+  function makeInspectorNode(type, tileProps) {
     var node = makeNode(type);
-    var seeds = inspectorApi.seedNewPart && inspectorApi.seedNewPart(type);
+    // Story has one kind, and its editor adds its seeds by the type name alone.
+    var seeds = inspectorApi.seedNewPart && inspectorApi.seedNewPart(tileProps && type !== 'Story' ? { type: type, props: tileProps } : type);
     if (seeds && Object.keys(seeds).length) { node.props = mergeNewPartSeeds(seeds, node.props); }
     return node;
   }
@@ -9439,7 +9440,7 @@ ${inspector ? `    if (winnerText !== null && strip) {
       showRefusal('Cannot nest a ' + typeLabel(type) + ' deeper than ' + MAX_DEPTH + ' container levels — drop refused.');
       return null;
     }
-    var node = ${inspector ? "makeInspectorNode" : "makeNode"}(type);
+    var node = ${inspector ? "makeInspectorNode(type, defaultProps)" : "makeNode(type)"};
     if (childTypes && childTypes.length) {
       node.children = [];
       var ci;
