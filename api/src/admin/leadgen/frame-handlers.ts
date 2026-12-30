@@ -64,7 +64,7 @@ import { frameForValidation, funnelLooksWithOldFields } from "../../public/leadg
 import { bindingHomes, oldFieldOf } from "../../public/leadgen/look/project";
 import { markupRecord, setField, withoutReplaced } from "../../public/leadgen/look/reader";
 import { dropEmptiedGroups, mergedLooks, planLookSave, removeLeaf } from "../../public/leadgen/look/save";
-import { validateLook, type Looks } from "../../public/leadgen/look/shape";
+import { validateLook, type LookKey, type Looks } from "../../public/leadgen/look/shape";
 import {
   readBack, controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
   type LookEdit,
@@ -636,10 +636,26 @@ async function putFunnelOwnDyn(c: AdminContext, funnel: LeadgenFunnelRow, serial
 const defaultRows = MAP_ROWS.filter(row => row.kind === "look" && row.look.length &&
   (row.binding.owner === "theme" || row.binding.owner === "funnel-theme"));
 
-async function reconcileDefaults(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>) {
+// The editor sends the settings it was shown, so one missing from a sent group was reset. Its value may be stored as a
+// look. A body that names looks speaks for them itself. An inline theme is sent whole, except dyn, which is kept.
+function resetDefaults(before: Record<string, unknown>, raw: Record<string, unknown>, sent: Record<string, unknown>) {
+  const looks = funnelLooksOf(before), gone: Record<string, Record<string, null>> = {};
+  if (!looks || sent.looks !== undefined) return gone;
+  for (const row of defaultRows) {
+    const groups = bindingHomes(row).map(path => path.split(".")[0]!);
+    if (!groups.some(group => Object.hasOwn(sent, group) || (raw.theme_id === undefined && group !== "dyn")) || oldFieldOf(row, raw)) continue;
+    for (const key of Object.keys({ ...oldFieldOf(row, before)?.look, ...shownField(row, {}, looks)?.look }) as LookKey[]) {
+      if (looks[row.role]?.[key] !== undefined) (gone[row.role] ??= {})[key] = null;
+    }
+  }
+  return gone;
+}
+
+async function reconcileDefaults(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>, sent: unknown) {
   const before = parsedJsonRecord(funnel.theme_json);
   if (!before || before.theme_id !== raw.theme_id) return;
-  const prior = funnelLooksOf(before), own = funnelLooksOf(raw);
+  const gone = isRecord(sent) ? resetDefaults(before, raw, sent) : {}, resets = Object.keys(gone).length > 0;
+  const prior = mergedLooks(funnelLooksOf(before), gone), own = mergedLooks(funnelLooksOf(raw), gone);
   const edits = defaultRows.flatMap(row => {
     const key = row.look.find(k => own?.[row.role]?.[k] !== prior?.[row.role]?.[k]) ?? row.look[0]!;
     const field = oldFieldOf(row, raw);
@@ -648,14 +664,19 @@ async function reconcileDefaults(c: AdminContext, funnel: LeadgenFunnelRow, raw:
     return field && (changed || field.stored !== oldFieldOf(row, before)?.stored)
       ? [{ row, key, value, changed, field }] : [];
   });
-  if (!edits.length || !await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) return;
+  if ((!edits.length && !resets) || !await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) return;
+  if (resets) {
+    if (own) raw.looks = own;
+    else delete raw.looks;
+  }
   const saved = typeof raw.theme_id === "string" ? await getThemeRecord(c.env.CACHE, raw.theme_id) : undefined;
   const previous = withFunnelOwnValues(saved, before);
   for (const { row, key, value, changed, field } of edits) {
     // The editor copies the preset group on first edit. Its unchanged fields must not replace a look.
     if (!changed && previous && field.stored === oldFieldOf(row, previous)?.stored) continue;
-    if (!changed && !prior && value === undefined && saved?.looks?.[row.role]?.[key] === undefined) continue;
-    if (!changed && !Object.keys(field.look).length) continue;
+    // Only a look of this very setting would win over the field. Without one the choice stays in the field.
+    if (!changed && !(Object.keys(field.look) as LookKey[]).some(k =>
+      (own?.[row.role]?.[k] ?? saved?.looks?.[row.role]?.[k]) !== undefined)) continue;
     const plan = planLookSave({ scope: "funnel", targetId: funnel.public_id, current: { theme: raw }, rows: MAP_ROWS,
       role: row.role, changes: changed ? { [key]: value ?? null } : field.look });
     for (const { owner, path } of plan.clear) {
@@ -670,8 +691,9 @@ async function reconcileDefaults(c: AdminContext, funnel: LeadgenFunnelRow, raw:
 // The plan needs the precise bytes its guarded theme PUT will store before it can version the following frame PUT.
 export async function prepareFunnelTheme(c: AdminContext, funnel: LeadgenFunnelRow, body: Record<string, unknown>) {
   const prepared = await prepareThemeBody(c, funnel, body);
-  if (prepared instanceof Response || prepared.serialized === funnel.theme_json) return prepared;
-  if (prepared.raw) await reconcileDefaults(c, funnel, prepared.raw);
+  if (prepared instanceof Response) return prepared;
+  if (prepared.raw) await reconcileDefaults(c, funnel, prepared.raw, body["theme_json"]);
+  if ((prepared.raw && JSON.stringify(prepared.raw)) === funnel.theme_json) return { ...prepared, serialized: funnel.theme_json };
   const next = rowAfterSave(funnel, { theme_json: prepared.raw && JSON.stringify(prepared.raw) });
   const refused = await checkFunnelChange(c, next);
   if (refused) return c.json(refused, 409);
