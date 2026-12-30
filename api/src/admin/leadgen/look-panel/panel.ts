@@ -192,7 +192,7 @@ export function lookPanelScript(): string {
         Object.keys(pending).forEach(function (key) { delete said[key]; });
         if (model.levels) overlay(model.levels.own);
         if (keepEditing && keepEditing(values, !!Object.keys(pending).length, model.levels)) return true;
-        keepEditing = lookTabs(tabs, { role: k.role, model: model, values: values, notes: said, kinds: lookKinds, shadowEdit: shadowEdit, scope: 'theme',
+        keepEditing = lookTabs(tabs, { role: k.role, model: model, values: values, notes: said, colours: reply.colours, kinds: lookKinds, shadowEdit: shadowEdit, scope: 'theme',
           onTyping: function (active) { typing = active; ready(); },
           onChange: function (key, value, takenBack) {
             pending[key] = value;

@@ -52,4 +52,7 @@ export const lookPanelStyles = `
 [data-insp-root] ${ROW} [data-look-desktop]:is(:hover, :focus-visible) { border-color: var(--insp-line); opacity: 1; }
 [data-insp-root] ${ROW} [data-look-desktop][aria-pressed="true"] { border-color: var(--insp-navy); background: #EAF0F6; opacity: 1; }
 [data-insp-root] ${ROW} > [data-look-reset]:not([hidden]) { flex: none; margin: 0; padding: 4px 2px; border: 0; background: none; font: 600 11px var(--insp-font); color: var(--insp-navy); text-decoration: underline; }
+[data-insp-root] [data-look-kind] [data-look-kind-body] :is(select, input:not([type=checkbox], [type=radio], [type=color], [type=range])) { padding-block: 6px !important; padding-left: 8px !important; border-radius: 7px !important; font-size: 11.5px !important; }
+[data-insp-root] [data-look-kind] [data-look-kind-body] input:not([type=checkbox], [type=radio], [type=color], [type=range]) { padding-right: 8px !important; }
+[data-insp-root] [data-look-kind] [data-look-control] > input + span { color: #6B7486 !important; }
 `;

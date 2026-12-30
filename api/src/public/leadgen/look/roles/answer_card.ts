@@ -52,5 +52,7 @@ export const role: RoleDef = {
     wrong: WRONG_ANSWER,
     picked: '&.lg-selected, &[aria-checked="true"], &[aria-selected="true"]',
     hover: "&:hover",
+    pressed: "&:active",
+    off: '&:disabled, &[aria-disabled="true"]',
   },
 };

@@ -13,7 +13,8 @@
 // The browser sends them in order (a part save carries the revision
 // as If-Match). An older-engine funnel's looks are not edited: changes there are refused (409).
 // Bad input → 400 with the issue; an unknown saved theme, funnel, section or part → 404.
-import { withFunnelOwnValues } from "../../../public/leadgen/designs/theme";
+import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
+import { resolveTokens, withFunnelOwnValues } from "../../../public/leadgen/designs/theme";
 import { getThemeRecord } from "../../../public/leadgen/designs/theme-store";
 import { readEngineMarker } from "../../../public/leadgen/look/engine";
 import { affectedFunnels } from "../../../public/leadgen/look/engine-guard";
@@ -56,8 +57,10 @@ export const CARDS_NOTE = "From this funnel's Cards setting. Reset removes it th
 /** Part scope: no funnel uses the section, so the section save writes no part look (sectionOnNewerEngine). */
 export const NO_FUNNEL_REFUSAL = "No funnel uses this section yet, so the looks of its parts can't be changed here.";
 
+type Colours = Readonly<Record<string, string>>;
+
 /** A funnel's stored looks as the funnel scope reads them; null when the funnel is not found. */
-async function readFunnel(c: AdminContext, idParam: string): Promise<{ row: LeadgenFunnelRow; id: string; engine: Engine; current: Obj; src: StoredLooks; below: StoredLooks } | null> {
+async function readFunnel(c: AdminContext, idParam: string): Promise<{ row: LeadgenFunnelRow; id: string; engine: Engine; current: Obj; src: StoredLooks; below: StoredLooks; colours: Colours } | null> {
   const funnel = await resolveFunnelRow(c.env.DB, idParam);
   if (funnel === null) return null;
   const id = funnel.public_id;
@@ -76,6 +79,7 @@ async function readFunnel(c: AdminContext, idParam: string): Promise<{ row: Lead
       funnelTheme: looksOf(theme), savedTheme: looksOf(saved),
       old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: funnelReadRows(saved?.looks, MAP_ROWS, looksOf(theme), theme),
     },
+    colours: resolveTokens(getFunnelDesign(), theme, null, saved).roles,
     below: { savedTheme: looksOf(saved), ...(saved && { old: { theme: { theme: saved } } }), rows: MAP_ROWS },
   };
 }
@@ -146,16 +150,19 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   let id = targetId.trim();
   /** Funnel scope: the funnel's own level, and the levels under it. */
   let levels: { own: StoredLooks; below: StoredLooks } | undefined;
+  /** Theme and funnel scope: the hex of each theme colour, for the swatch beside a picked one. */
+  let colours: Colours | undefined;
   const reply: Obj = {};
   if (scope === "theme") {
     const record = await getThemeRecord(c.env.CACHE, id);
     if (record === null) return c.json({ error: "Not Found" }, 404);
     current = record;
+    colours = resolveTokens(getFunnelDesign(), { theme_id: record.id }, null, record).roles;
     src = { savedTheme: looksOf(record), old: { theme: { theme: record } }, rows: MAP_ROWS };
   } else if (scope === "funnel") {
     const funnel = await readFunnel(c, id);
     if (funnel === null) return c.json({ error: "Not Found" }, 404);
-    ({ id, engine, current, src, row: opened } = funnel);
+    ({ id, engine, current, src, colours, row: opened } = funnel);
     levels = {
       own: { funnelTheme: src.funnelTheme, old: { funnel: src.old?.funnel }, rows: MAP_ROWS },
       below: funnel.below,
@@ -253,7 +260,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
         ...(cards.length && { cards: Object.fromEntries(cards) }) };
     }
     Object.assign(reply, {
-      role, model: { ...lookPanelRole(role, partRows, scope), ...(shadow && { levels: shadow }) }, values: effectiveLook(role, own ?? src),
+      role, model: { ...lookPanelRole(role, partRows, scope), ...(shadow && { levels: shadow }) }, values: effectiveLook(role, own ?? src), ...(colours && { colours }),
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),
       ...(Object.keys(behind).length && { notes: Object.fromEntries(Object.keys(behind).map(key => [key, CARDS_NOTE])) }),
     });

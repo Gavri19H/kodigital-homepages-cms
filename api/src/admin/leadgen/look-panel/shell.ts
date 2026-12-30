@@ -20,6 +20,8 @@ export interface LookTabsOptions {
   model: LookPanelRole;
   values: Record<string, unknown>;
   grey?: Record<string, unknown>;
+  /** theme colour -> its hex, for the swatch. */
+  colours?: Readonly<Record<string, string>>;
   /** key -> a sentence under a stored value, shown while that value stands in the row. */
   notes?: Record<string, string>;
   /** `takenBack`: the null takes an edit back and never clears a setting of another panel that lies below. */
@@ -240,7 +242,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       if (!studioPart) {
         var swatch = el("i", { "data-insp-swatch": "", "aria-hidden": "true" });
         var paint = function () {
-          var colour = hex.value || (!roles.value && typeof greyValue === "string" ? greyValue : "");
+          var colour = hex.value || roles.value || (typeof greyValue === "string" ? greyValue : "");
+          colour = (o.colours && o.colours[colour]) || colour;
           swatch.setAttribute("style", HEX.test(colour) ? "background-color:" + colour : "");
         };
         paint();
@@ -674,7 +677,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
           var bleedKey = "place.bleed" + (onDesktop ? DESKTOP : "");
           var bleed = values[bleedKey] ?? inherited(bleedKey);
           if (typeof bleed === "boolean") holder.appendChild(el("span", { "data-look-note": "" },
-            "Edge to edge " + (bleed ? "Yes" : "No") + " wins. Clear it for Exact width."));
+            "Edge to edge " + (bleed ? "Yes" : "No") + " wins. Clear it for " + (line ? line.preset.label : k.label) + "."));
         }
         reset.hidden = !held().length;
         row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
@@ -698,8 +701,12 @@ export function lookTabs(host: any, o: LookTabsOptions) {
           padding.appendChild(el("span", { style: "grid-area:centre" }, "Content"));
           body.appendChild(padding);
         }
-        row.setAttribute("style", "grid-area:" + k.key.slice(8));
-        padding.appendChild(row);
+        var side = k.key.slice(8); // a button's own padding is no side of the picture: it stands below
+        if (side.includes(".")) body.appendChild(row);
+        else {
+          row.setAttribute("style", "grid-area:" + side);
+          padding.appendChild(row);
+        }
       } else if (states[state]) {
         label.textContent = k.key.endsWith(".time_ms") ? "Change time" : k.key.endsWith(".curve") ? "Curve" : k.label;
         states[state].appendChild(row);
