@@ -4,6 +4,7 @@
 import type { Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { until, WIDTHS } from "./helpers/dyn-r2-sight";
+import { goToChosenScreen, screenList } from "./helpers/dyn-r2-ways";
 import { setUp } from "./helpers/t37-controls";
 import { operator } from "./helpers/t37-operator";
 import { next, type SetUp } from "./helpers/t37-set-up";
@@ -42,7 +43,6 @@ describe.skipIf(!hasSqlite)("release 2: the boxes that list screens", () => {
     return { p, op, at: async (part: string, funnel = false) => { await op.go(`/sections/${plans.public_id}/edit?quote_id=${q.id}${funnel ? `&funnel=${q.funnel}` : ""}`); await pick(p, part); } };
   }
   const after = (p: Page) => p.getByLabel("After payment", { exact: true }).filter({ visible: true }).first();
-  const jump = (p: Page) => p.locator("select:visible:not(#l4-action)").filter({ has: p.locator("option", { hasText: /^\s*Thanks\s*$/ }) }).first();
   const read = async (box: ReturnType<typeof after>) => await box.count()
     ? box.evaluate((e: any) => ({ now: (e.selectedOptions[0]?.label ?? "").trim() as string, all: [...e.options].map((o: any) => o.label.trim() as string) })) : { now: "no box in sight", all: [] as string[] };
   const offers = async (p: Page) => { const got = await read(after(p)); return JSON.stringify(got.all) === JSON.stringify(PAGES) ? "" : `After payment should offer ${JSON.stringify(PAGES)}, saw ${JSON.stringify(got)}`; };
@@ -79,14 +79,14 @@ describe.skipIf(!hasSqlite)("release 2: the boxes that list screens", () => {
     it("T37.3 beside row 3: Button, Go to a chosen screen: Thanks picked, Save, opened again: still Thanks", async () => {
       const { p, op, at } = await open(width);
       try {
-        await at("b_jump"); await p.locator("#l4-action:visible").selectOption({ label: "Go to a chosen screen" });
-        await jump(p).waitFor(); console.log("R2 | Button's screens at", width, JSON.stringify(await read(jump(p))));
-        await jump(p).selectOption({ label: "Thanks" });
-        expect(await until(() => shows(jump(p), "Thanks")), "picked").toBe("");
-        await op.saveScreen(); await at("b_jump");
-        expect(await until(() => shows(jump(p), "Thanks")), "opened again").toBe("");
-        await jump(p).evaluate((e: any) => { e.selectedIndex = [...e.options].findIndex((o: any) => o.label.trim() !== "Thanks"); });
-        expect(await shows(jump(p), "Thanks"), "planted: another entry stands in the box").not.toBe("");
+        await at("b_jump"); await goToChosenScreen(p);
+        let jump = await screenList(p); console.log("R2 | Button's screens at", width, JSON.stringify(await read(jump)));
+        await jump.selectOption({ label: "Thanks" });
+        expect(await until(() => shows(jump, "Thanks")), "picked").toBe("");
+        await op.saveScreen(); await at("b_jump"); jump = await screenList(p);
+        expect(await until(() => shows(jump, "Thanks")), "opened again").toBe("");
+        await jump.evaluate((e: any) => { e.selectedIndex = [...e.options].findIndex((o: any) => o.label.trim() !== "Thanks"); });
+        expect(await shows(jump, "Thanks"), "planted: another entry stands in the box").not.toBe("");
       } finally { await p.context().close(); }
     }, T);
   });
