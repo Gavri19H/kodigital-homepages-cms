@@ -21,7 +21,7 @@ export interface Part { box: Box; words: Word[] }
 /** Places count from the window's left edge and from the top of the part above. */
 export interface Snap { missing: string; window: number; document: number; /** what stands out of the window at the right; the editor's own handles are not of the page */ wide: string[]; above: Box; /** the text's (or the picture's) own box, without what stands around it */ own: Box; aboveWords: Word[]; picture: Box | null; parts: Part[] }
 
-const WALK = String.raw`const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\s+/g, " ").trim();
+export const WALK = String.raw`const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\s+/g, " ").trim();
   const walk = root => [...root.querySelectorAll("*")].flatMap(e => [e, ...(e.shadowRoot ? walk(e.shadowRoot) : []), ...(e.matches("iframe") && e.contentDocument ? walk(e.contentDocument) : [])]);
   const all = walk(from ? document.querySelector(from) ?? document : document), n = v => Math.round(v * 10) / 10;`;
 const READ = String.raw`((from, above, parts) => { ${WALK}
@@ -53,7 +53,7 @@ export const read = (above: string, parts: string[][]) => (from: string) => `${R
 export const everyPart = (from: string) => `${ALL}(${N(from)})`;
 
 /** Reads until nothing runs any more and three readings in a row are the same. */
-async function still<T>(p: Tab, script: string): Promise<T> {
+export async function still<T>(p: Tab, script: string): Promise<T> {
   let last = "", same = 0; const end = Date.now() + LIMIT;
   for (;;) {
     await js(p, `document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))))`);
