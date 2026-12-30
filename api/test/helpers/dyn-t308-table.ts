@@ -448,6 +448,7 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
         }
         for(let i=0;i<100&&!a.asked[count]?.status;i++)await p.waitForTimeout(40);
         if(a.asked[count]?.status!==200)throw Error("first save did not arrive");
+        a.alive();
       }finally{a.release()}
       await line(p,"Saved.").waitFor();
       report("w",4,await dot(p,false));
