@@ -19,13 +19,16 @@ const PIECES:Record<Piece,Want>={
   // the Page frame's Size and place, and the look boxes of the side panel; a box without a unit keeps the letters and the line of a field
   "number box":{width:[68,.5],height:[31,.6],corner:"7px",letters:["12px 400","11.5px 400"],line:["1px rgb(214, 221, 232)","1px rgb(225, 230, 238)"],inside:"8px 5px"},
   // the side panel's Address, Reviews and Checkout
-  "switch row":{height:[30,.2],fromRight:[0,1],line:"1px rgb(238, 241, 246)"},
+  "switch row":{height:[30,.2],letters:"11.5px 400 rgb(26, 31, 54)",fromRight:[0,1],line:"1px rgb(238, 241, 246)"},
   // the side panel's Address and Reviews
   "row that opens":{height:[32,.5],letters:INK,line:"1px rgb(238, 241, 246)",arrow:["\u25b8","\u25be"]},
-  // the side panel and the Page frame (T232); an open one gives its lower 8 px to its first setting, in the Page frame it keeps them
-  "fold":{height:[32.7,.6],letters:INK,line:"1px rgb(228, 232, 239)",arrow:"\u25b8"},
+  // the Page frame (T232) and every place but the section's side panel; an open one gives its lower 8 px to its first setting, in the Page frame it keeps them
+  "fold":{height:[32.7,.2],letters:INK,line:"1px rgb(228, 232, 239)",arrow:"\u25b8"},
   "open fold":{height:["24.7","32.7"],letters:INK,line:"1px rgb(228, 232, 239)",arrow:"\u25be"},
 };
+// S0-1068: the folds in the section's side panel stand closer, 6 px over and under their words; an open one gives its lower 6 to its first setting
+const IN_SIDE:Partial<Record<Piece,Want>>={"fold":{height:[28.7,.2]},"open fold":{height:["22.7"]}};
+const IN_TABLE:Want={fromRight:[0,1]};
 type Piece="number box"|"switch row"|"row that opens"|"fold"|"open fold";
 const ROW_OF:[number,Piece[]][]=[[22,["row that opens"]],[23,["number box"]],[24,["fold","open fold"]],[25,["switch row"]]];
 interface Seen { piece:Piece; name:string; [value:string]:string|number }
@@ -42,23 +45,24 @@ const readPieces=(root:string,rows:string)=>`(() => {
   const letters=e=>{const t=document.createTreeWalker(e,4);for(let n;n=t.nextNode();)if(/[a-z]/i.test(n.data)&&seen(n.parentElement)){const c=css(n.parentElement);return c.fontSize+" "+c.fontWeight+" "+c.color;}return "none";};
   const line=(side,...es)=>{for(const e of es){const c=css(e),w=c["border"+side+"Width"];if(parseFloat(w)>0&&c["border"+side+"Style"]!=="none")return w+" "+c["border"+side+"Color"];}return "none";};
   const arrow=e=>{const a=css(e,"::after").content.replace(/["']/g,"");return /[\u25b8\u25be]/.test(a)?a:(e.innerText.trim().match(/[\u25b8\u25be]$/)||["none"])[0];};
-  // A row of a table draws its line on each of its cells, and its arrow stands in the last one.
+  // A row of a table draws its line on each of its cells, and its arrow stands at the end of the last one, inside the 6 px every cell has.
   const even=tr=>{const l=[...new Set([...tr.cells].map(c=>line("Bottom",c)))];return l.length===1?l[0]:"uneven "+l.join(" and ");};
-  const last=tr=>{const a=[...tr.cells].pop().querySelectorAll("*");return ([...a].find(x=>seen(x)&&/^[\u25b8\u25be]$/.test(x.innerText.trim()))||{innerText:"none"}).innerText.trim();};
+  const last=tr=>[...[...tr.cells].pop().querySelectorAll("*")].reverse().find(x=>seen(x)&&/^[\u25b8\u25be]$/.test(x.innerText.trim()));
+  const ofRow=d=>{const a=last(d);return {line:even(d),arrow:a?a.innerText.trim():"none",fromRight:a?r1(d.getBoundingClientRect().right-parseFloat(css([...d.cells].pop()).paddingRight)-a.getBoundingClientRect().right):"no arrow"};};
   const out=[], mine=${JSON.stringify(rows)}, isRow=e=>mine&&(e.matches(mine)||e.parentElement.matches(mine));
-  for(const e of all("summary"))if(!isRow(e)&&letters(e)!=="none"){const d=e.parentElement;out.push({piece:d.open?"open fold":"fold",name:name(e),height:h(e),letters:letters(e),line:line("Top",d,e),arrow:arrow(e)});}
-  if(mine)for(const d of all(mine)){const e=d.matches("details")?d.querySelector("summary"):d;out.push({piece:"row that opens",name:name(e),height:h(e),letters:letters(e),line:d.matches("tr")?even(d):line("Bottom",e,d),arrow:d.matches("tr")?last(d):arrow(e)});}
+  for(const e of all("summary"))if(!isRow(e)&&letters(e)!=="none"){const d=e.parentElement;out.push({piece:d.open?"open fold":"fold",name:name(e),height:h(e),letters:letters(e),line:line("Top",d,e),arrow:arrow(e),side:e.closest(${JSON.stringify(panel)})?1:0});}
+  if(mine)for(const d of all(mine)){const e=d.matches("details")?d.querySelector("summary"):d;out.push({piece:"row that opens",name:name(e),height:h(e),letters:letters(e),...(d.matches("tr")?ofRow(d):{line:line("Bottom",e,d),arrow:arrow(e)})});}
   for(const e of all("input[type=number]")){let b=e;for(const p of [e,e.parentElement,e.parentElement.parentElement])if(line("Top",p)!=="none"){b=p;break;}
     const c=css(b),i=css(e);out.push({piece:"number box",name:name(e),width:r1(b.getBoundingClientRect().width),height:h(b),corner:c.borderTopLeftRadius,letters:i.fontSize+" "+i.fontWeight,line:line("Top",b),inside:css(b).paddingLeft+" "+(b===e?i:css(b)).paddingRight,unit:clean(b===e?"":b.innerText)});}
   for(const e of all("[role=switch]")){const b=e.matches("button")?e:e.closest("[data-look-key]")||e.closest("label")||e.parentElement;
     // Where the name stands beside the slot of its switch, the row a person sees is the box round both; what stands in it draws no line of its own.
     const slot=b.closest("[data-insp-widget-slot]"), said=slot&&[...slot.parentElement.children].find(x=>x!==slot&&x.matches(".form-label")&&seen(x)), box=said?slot.parentElement:b;
     const lines=said?Math.round(said.getBoundingClientRect().height/parseFloat(css(said).lineHeight)):1;
-    out.push({piece:"switch row",name:said?clean(said.innerText):name(e),height:h(box),fromRight:r1(box.getBoundingClientRect().right-(b===e?b:e).getBoundingClientRect().right),line:said&&line("Bottom",b,slot)!=="none"?"two lines":line("Bottom",box),lines,words:said?h(said):0});}
+    out.push({piece:"switch row",name:said?clean(said.innerText):name(e),height:h(box),fromRight:r1(box.getBoundingClientRect().right-(b===e?b:e).getBoundingClientRect().right),line:said&&line("Bottom",b,slot)!=="none"?"two lines":line("Bottom",box),lines,words:said?h(said):0,letters:letters(box)});}
   return out;
 })()`;
 // A name too long for one line makes its switch row as high as its words and the line under them, no higher.
-const wants=(s:Seen):Want=>Number(s.lines)>1?{...PIECES[s.piece],height:[Number(s.words)+1,.2]}:PIECES[s.piece];
+const wants=(s:Seen):Want=>Number(s.lines)>1?{...PIECES[s.piece],height:[Number(s.words)+1,.2]}:{...PIECES[s.piece],...(s.side?IN_SIDE[s.piece]:{}),...(s.piece==="row that opens"&&"fromRight" in s?IN_TABLE:{})};
 const wrongPiece=(s:Seen)=>Object.entries(wants(s)).filter(([key,want])=>{const saw=s[key];
   return Array.isArray(want)?typeof want[0]==="number"?Math.abs(Number(saw)-want[0])>Number(want[1]):!(want as string[]).includes(String(saw)):saw!==want;}).map(([key])=>key+" "+s[key]);
 const kinds=(rows:readonly number[])=>ROW_OF.filter(([n])=>rows.includes(n));
