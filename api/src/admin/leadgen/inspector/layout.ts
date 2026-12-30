@@ -28,19 +28,11 @@ const choiceBarScript = `    function fits(words, room) {
           '[data-l2=after-popup],[data-l2=link-popup],[id$="l9-timed-list"],[id$="l9-timed-timer"],' +
           '[id$="l9-picked-first"],[id$="l9-most-popular"],[data-l9-note-other],[data-insp-unmapped-path]:not([data-insp-fixed-options]),' +
           '[data-studio-activity],[data-studio-vertical]';
-    function listBar(select) {
+    function barRoom(select) {
       var bar = select.nextElementSibling;
       if (bar && bar.choiceOwner !== select) bar = null;
-      if (select.selectedIndex < 0 || select.matches(entryLists + ',:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
-        if (bar) bar.remove();
-        return;
-      }
-      var options = select.options.length <= 5 ? Array.from(select.options) : [];
-      if (options.length < 2 || options.length > 5 || select.closest('[data-insp-row-elsewhere]')) {
-        if (bar) bar.remove();
-        return;
-      }
-      var words = options.map(function (item) { return item.label.trim(); });
+      if (select.selectedIndex < 0 || select.matches(entryLists + ',:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"],[data-insp-row-elsewhere]') ||
+          select.multiple || select.options.length < 2 || select.options.length > 5) return 0;
       var box = select.parentElement;
       if (box.tagName === 'LABEL' && !box.clientWidth) box = box.parentElement;
       var width = Math.min(box.clientWidth, select.closest('[data-insp-entry]').clientWidth);
@@ -52,11 +44,23 @@ const choiceBarScript = `    function fits(words, room) {
           })) width = Math.min(width, available);
       if (!width) return;
       var style = getComputedStyle(box);
-      width -= parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      if (!bar && gone(select)) return 0;
+      return width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    }
+    function listBar(select, width, checks) {
+      if (width === undefined) return;
+      var bar = select.nextElementSibling;
+      if (bar && bar.choiceOwner !== select) bar = null;
+      if (!width || select.matches(entryLists)) {
+        if (bar) bar.remove();
+        return;
+      }
+      var options = Array.from(select.options);
+      var words = options.map(function (item) { return item.label.trim(); });
       // Grid and flex children can get less than the parent's width.
       // Remember a failed fit so the observer won't recreate the same bar.
       var measure = JSON.stringify([width, words]);
-      if (select.inspTooWide === measure || select.hidden || (!bar && gone(select)) || select.style.display === 'none' || words.includes('') || options.some(function (o) { return o.hidden; }) || !fits(words, width)) {
+      if (select.inspTooWide === measure || select.hidden || select.style.display === 'none' || words.includes('') || options.some(function (o) { return o.hidden; }) || !fits(words, width)) {
         if (bar) bar.remove();
         return;
       }
@@ -94,11 +98,20 @@ const choiceBarScript = `    function fits(words, room) {
         var disabled = select.disabled || options[i].disabled;
         if (b.disabled !== disabled) b.disabled = disabled;
       });
-      if (bar.clientWidth && Array.from(bar.children).some(function (b) { return b.scrollWidth > b.clientWidth; })) {
-        select.inspTooWide = measure;
-        bar.remove();
-      }
+      checks.push(function () {
+        if (bar.clientWidth && Array.from(bar.children).some(function (b) { return b.scrollWidth > b.clientWidth; })) {
+          return function () {
+            select.inspTooWide = measure;
+            bar.remove();
+          };
+        }
+      });
     }
+    // Read every rendered candidate before correcting any of them.
+    function measure(checks) {
+      return checks.map(function (check) { return check(); }).filter(Boolean);
+    }
+    function apply(write) { write(); }
 `;
 const offerBarLists = "[data-l8-product] select:is([name=kind],[name=unit],[name=addon_route]),select[name=payment_forecast],select[name=list_kind]";
 
@@ -106,7 +119,12 @@ const offerBarLists = "[data-l8-product] select:is([name=kind],[name=unit],[name
 export const offerBarsScript = `
   if (typeof ResizeObserver === 'function') {
     var pen = document.createElement('canvas').getContext('2d');
-${goneScript}${choiceBarScript}    function tidy() { form.querySelectorAll('${offerBarLists}').forEach(listBar); }
+${goneScript}${choiceBarScript}    function tidy() {
+      var selects = Array.from(form.querySelectorAll('${offerBarLists}'));
+      var rooms = selects.map(barRoom), checks = [];
+      selects.forEach(function (select, i) { listBar(select, rooms[i], checks); });
+      measure(checks).forEach(apply);
+    }
     tidy();
     // The page's own script sets lists without a change event and adds rows. It hears each press first.
     form.addEventListener('change', tidy);
@@ -154,13 +172,13 @@ export const inspectorLayoutScript = `(function () {
     var pen = document.createElement('canvas').getContext('2d');
     var holds = 'button,input,select,textarea,a,img,svg,canvas,video,iframe';
 ${goneScript}    // Does the box hold anything besides its own heading? Works in a closed group too: only display is read.
-    function filled(box) {
+    function filled(box, hidden) {
       return Array.prototype.some.call(box.childNodes, function (child) {
         if (child.nodeType === 3) return !!child.data.trim();
-        if (child.nodeType !== 1 || child.matches('summary,script,style,template') || gone(child)) return false;
+        if (child.nodeType !== 1 || child.matches('summary,script,style,template') || hidden(child)) return false;
         // A label that holds its own field is not a heading. A help button in a heading doesn't count.
         if (child.matches('.form-label,legend') && child.parentElement === box && box.hasAttribute('data-insp-control') && !child.querySelector('input,select,textarea')) return false;
-        return child.matches(holds) || filled(child);
+        return child.matches(holds) || filled(child, hidden);
       });
     }
     // Keep the original buttons as the only owners of values and events. A list
@@ -168,8 +186,11 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
     function mirror(group, buttons, needed) {
       var select = group.inspList;
       if (!needed) {
-        if (select) select.remove();
-        group.inspList = null;
+        if (select) {
+          select.remove();
+          group.inspList = null;
+          if (group.inspShape) group.inspShape = '';
+        }
         return;
       }
       if (!select || select.parentElement !== group) {
@@ -187,7 +208,6 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
         });
         group.appendChild(select);
       }
-      select.inspButtons = buttons;
       var labels = buttons.map(choiceText);
       var words = labels.map(function (label, i) { return shortChoice(buttons[i], label); });
       // A second press clears Picture cards' tile style. A select cannot
@@ -202,14 +222,14 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       }
       var picked = -1;
       buttons.forEach(function (b, i) {
-        if (labels[i] === customChoice && words[i] !== labels[i]) select.options[i].title = b.title;
+        if (labels[i] === customChoice && words[i] !== labels[i] && select.options[i].title !== b.title) select.options[i].title = b.title;
         if (select.options[i].disabled !== b.disabled) select.options[i].disabled = b.disabled;
         if (b.checked || b.getAttribute('aria-pressed') === 'true' && (picked < 0 || !group.storyControl)) picked = i;
       });
-      if (tile) {
-        select.inspButtons = buttons.concat(buttons[picked]);
-        if (picked < 0) picked = buttons.length;
-      }
+      var targets = tile ? buttons.concat(buttons[picked]) : buttons;
+      if (!select.inspButtons || select.inspButtons.length !== targets.length ||
+          targets.some(function (button, i) { return select.inspButtons[i] !== button; })) select.inspButtons = targets;
+      if (tile && picked < 0) picked = buttons.length;
       // A partial preset has no selected shortcut. Show that explicitly
       // without adding a choice that could write to the underlying widget.
       var own = select.options[buttons.length];
@@ -264,12 +284,15 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       if (name === customChoice || item.dataset.inspOption) return name;
       return (item.type === 'radio' ? item.parentElement : item).textContent.trim();
     }
-    function shapeRadios(group) {
+    function flag(el, name, on) {
+      if (el.hasAttribute(name) !== !!on) el.toggleAttribute(name, !!on);
+    }
+    function shapeRadios(group, room, checks) {
       var radios = Array.prototype.slice.call(group.querySelectorAll(':scope > label:not([hidden]) > input[type=radio]'));
       if (!group.querySelector('input[type=radio]')) return;
       if (radios.length < 2) {
         mirror(group, radios, false);
-        group.removeAttribute('data-insp-form');
+        flag(group, 'data-insp-form', false);
         return;
       }
       var captions = { tap: 'Tap', last_answer: 'After answer', timer: 'After time', visual: 'Chart ends', slides: 'Slides end' };
@@ -280,13 +303,13 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
           radio.removeAttribute('aria-describedby');
         }
       });
-      fit(group, radios);
+      fit(group, radios, room, checks);
     }
-    function studioShape(group) {
+    function studioShape(group, room, hidden, checks) {
       if (group.hasAttribute('data-choice-bar') || group.matches('[role=radiogroup]:has(input[type=radio])')) return;
       var list = Array.prototype.filter.call(group.children, function (b) {
         return b.matches('button[aria-pressed]:not([hidden],[data-look-desktop],[data-insp-action]:not([data-insp-option]))') &&
-          (group.inspList ? b.style.display !== 'none' : !gone(b));
+          (group.inspList ? b.style.display !== 'none' : !hidden.has(b));
       });
       var owner = group.closest('[data-insp-control]');
       // The original widget derives Nothing when both switches are off.
@@ -301,7 +324,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
         'part-reviews/content/each-review-also-has/fields','part-loading-steps/style/while-filling-when-done'].includes(owner.dataset.inspControl);
       if (group.matches('[data-insp-several],:has(>[data-m06-answer])') || several || owner && owner.matches('[data-insp-control$="/hide-the-line-while"]') || list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
         mirror(group, list, false);
-        group.removeAttribute('data-insp-form');
+        flag(group, 'data-insp-form', false);
         if (!group.hasAttribute('data-studio-switches')) group.setAttribute('data-studio-switches', '');
         list.forEach(function (b) {
           var word = choiceText(b);
@@ -313,7 +336,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       }
       if (list.length < 2) {
         mirror(group, list, false);
-        group.removeAttribute('data-insp-form');
+        flag(group, 'data-insp-form', false);
         return;
       }
       // Only the alternatives belong in the bar, never tools or fields alongside them.
@@ -323,47 +346,66 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
         list[0].before(bar);
         list.forEach(function (b) { bar.appendChild(b); });
         group = bar;
+        room = undefined;
       }
-      fit(group, list);
+      fit(group, list, room, checks);
     }
-    function fit(group, list) {
-      var room = group.offsetWidth;
-      if (!room) return;
+    function fit(group, list, room, checks) {
+      if (room === 0) return;
       var labels = list.map(choiceText);
-      var form = fits(labels.map(function (label, i) { return shortChoice(list[i], label); }), room) ? 'joined' : 'list';
+      var words = labels.map(function (label, i) { return shortChoice(list[i], label); });
+      // New wrappers have no box yet. Try the joined form and check their actual room with overflow.
+      var form = fits(words, room === undefined ? Infinity : room) ? 'joined' : 'list';
       list.forEach(function (item, i) {
         var label = labels[i];
-        var short = shortChoice(item, label);
+        var short = words[i];
         if (short === label) return;
         // Dispatch the original option even when the bar shows a shorter caption.
-        if (item.hasAttribute('data-insp-action')) item.setAttribute('data-studio-caption', label);
+        if (item.hasAttribute('data-insp-action') && item.getAttribute('data-studio-caption') !== label) item.setAttribute('data-studio-caption', label);
         if (label === 'Keep side by side on phones' && item.getAttribute('aria-label') === label) item.setAttribute('aria-label', short);
         if (label === customChoice) {
-          item.inspChoiceName = label;
-          if (!item.disabled || !item.title) item.title = label;
+          if (item.inspChoiceName !== label) item.inspChoiceName = label;
+          if ((!item.disabled || !item.title) && item.title !== label) item.title = label;
         } else if (!item.dataset.inspOption && !item.hasAttribute('data-account-choice')) return;
-        if (item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) {
-          if (item.matches('button[data-insp-action]')) item.setAttribute('data-studio-caption', label);
-          item.lastChild.data = short;
-        }
+        if (item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) item.lastChild.data = short;
       });
-      if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
-      if (form === 'joined' && list.some(function (item) {
-        var cell = item.type === 'radio' ? item.parentElement : item;
-        return cell.clientWidth && cell.scrollWidth > cell.clientWidth;
-      })) {
-        form = 'list';
-        group.setAttribute('data-insp-form', form);
+      // A real flex cell can overflow even when the short words fit on canvas.
+      // Retry a rejected row when its room, rendered text or font metrics change.
+      function shapeKey(width) {
+        pen.font = '600 10.5px Inter, sans-serif';
+        var context = [];
+        for (var el = group; el && el !== root; el = el.parentElement) {
+          context.push(Array.from(el.attributes || [], function (attr) { return [attr.name, attr.value]; }));
+        }
+        return JSON.stringify([width, words, context, window.devicePixelRatio, list.map(function (item) {
+          var cell = item.type === 'radio' ? item.parentElement : item;
+          return [cell.innerHTML, pen.measureText(cell.textContent).width, cell.className, cell.style.cssText];
+        })]);
       }
-      mirror(group, list, form === 'list');
+      if (form === 'joined' && group.inspList && group.inspShape && group.inspShape === shapeKey(room)) form = 'list';
+      if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
+      if (form === 'list') return mirror(group, list, true);
+      checks.push(function () {
+        var width = room === undefined ? group.offsetWidth : room;
+        var overflow = room === undefined && !fits(words, width) || list.some(function (item) {
+          var cell = item.type === 'radio' ? item.parentElement : item;
+          return cell.clientWidth && cell.scrollWidth > cell.clientWidth;
+        });
+        if (overflow || group.inspList) return function () {
+          if (overflow) group.setAttribute('data-insp-form', 'list');
+          mirror(group, list, overflow);
+          if (overflow) group.inspShape = shapeKey(width);
+        };
+      });
     }
-${choiceBarScript}    function shape(group) {
-      if (group.closest('[data-builder-studio] :is([data-insp-entry^="part-"],[data-insp-entry="section-settings"])')) return studioShape(group);
+${choiceBarScript}    function shape(group, writes, checks) {
       var list = Array.prototype.filter.call(group.children, function (b) { return b.matches('button[aria-pressed]') && !gone(b); });
       // Picture tiles, and choices where several can be on, keep their own form.
       if (list.length < 2 || list.some(function (b) { return b.children.length; }) || group.closest('[data-insp-several]')) {
-        group.removeAttribute('data-insp-form');
-        group.inspShape = '';
+        writes.push(function () {
+          flag(group, 'data-insp-form', false);
+          if (group.inspShape) group.inspShape = '';
+        });
         return;
       }
       var room = group.offsetWidth;
@@ -373,33 +415,42 @@ ${choiceBarScript}    function shape(group) {
       // Another script may answer every write in its rows (inspector/adapter.ts), so the same buttons are measured once.
       var same = [room, need].concat(list.map(function (b) { return b.textContent; })).join('|');
       if (group.inspShape === same) return;
-      group.inspShape = same;
-      group.setAttribute('data-insp-form', need <= room ? 'joined' : 'chips');
-      if (group.scrollWidth > group.clientWidth) group.setAttribute('data-insp-form', 'chips'); // a word would be cut off
+      var form = need <= room ? 'joined' : 'chips';
+      if (form === 'joined' && group.getAttribute('data-insp-form') === 'joined') {
+        if (group.scrollWidth > group.clientWidth) form = 'chips';
+      } else if (form === 'joined' && checks) {
+        checks.push(function () {
+          if (group.scrollWidth > group.clientWidth) return function () { group.setAttribute('data-insp-form', 'chips'); };
+        });
+      }
+      writes.push(function () {
+        group.inspShape = same;
+        if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
+      });
     }
     var countUp = '/animation/count-up-when-shown', itsRows = ['count-up-from', 'count-up-time', 'several-numbers', 'speed'];
-    function hasSetting(tab) {
+    function hasSetting(tab, hidden) {
       // A closed disclosure still owns its fields. Ignore the tab's own hidden
       // state, and walk only as far as the tab when checking its children.
       return Array.prototype.some.call(tab.querySelectorAll('input:not([type=hidden]),textarea,select,button,[data-insp-rule-summary],[data-reqcond-sentence]'), function (el) {
         if (tab.tagName === 'DETAILS' && el.matches(':disabled')) return false;
         if (el.matches('[data-here-role]:disabled,[data-part-timing],[data-insp-view],.studio-timing-link') || el.closest('summary,[data-insp-pending],.form-help:not([data-reqcond-sentence])')) return false;
-        for (; el && el !== tab; el = el.parentElement) if (el.hidden || el.hasAttribute('data-insp-empty') || gone(el)) return false;
+        for (; el && el !== tab; el = el.parentElement) if (el.hidden || hidden(el)) return false;
         return true;
       });
     }
-    function tidyTabs(entry) {
+    function tidyTabs(entry, hidden, writes) {
       var first, active;
       Array.prototype.forEach.call(entry.querySelectorAll('[data-insp-tab-btn]'), function (button) {
         var name = button.getAttribute('data-insp-tab-btn');
         var tab = entry.querySelector('[data-insp-tab="' + name + '"]');
-        var show = tab && hasSetting(tab);
-        if (button.hidden === !!show) button.hidden = !show;
+        var show = tab && hasSetting(tab, hidden);
+        if (button.hidden === !!show) writes.push(function () { button.hidden = !show; });
         if (!show) return;
         if (!first) first = button;
         if (!tab.hidden) active = button;
       });
-      if (!active && first) first.click();
+      if (!active && first) writes.push(function () { first.click(); });
     }
     // Take one snapshot per tidy, before formatting writes can force repeated layout.
     // A closed fold still draws its summary and counts for the next fold's spacing.
@@ -514,9 +565,9 @@ ${choiceBarScript}    function shape(group) {
       // Legacy palette options can store the literal in data-insp-colour.
       // Sync only when the selection changes, never while typing a new code.
       var literal = String(key || '').replace(/^own_/, '#');
-      if (select.value && code.lastPick !== key && document.activeElement !== code &&
+      if (select.value && code.lastPick !== key && document.activeElement !== code && code.value !== literal.toUpperCase() &&
           /^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(literal)) code.value = literal.toUpperCase();
-      code.lastPick = key;
+      if (code.lastPick !== key) code.lastPick = key;
       var role = Object.hasOwn(roles, key) ? key : select.dataset.inspInheritedColour;
       if (!role && option && Object.hasOwn(roles, option.value)) role = option.value;
       if (!role && key === 'Theme card') role = 'card_background';
@@ -609,33 +660,46 @@ ${choiceBarScript}    function shape(group) {
       'Sign in to add':'Sign-in needed', 'Bank result not verified':'Bank not verified',
       'Saved card can’t be used':"Card can't pay"
     };
-    function sizeMessage(box) {
-      if (!box.clientWidth || window.CSS?.supports?.('field-sizing', 'content')) return;
+    function sizeMessage(box, writes, checks) {
+      if (window.CSS?.supports?.('field-sizing', 'content') || !box.clientWidth) return;
       // Measure outside the observed inspector. Resizing the live field
       // temporarily would queue another layout pass on every read.
       var style = getComputedStyle(box);
       var text = box.value || box.placeholder;
       var sizeKey = JSON.stringify([text, style.width, style.font, style.lineHeight]);
       if (box.messageSizeKey === sizeKey) return;
-      box.messageSizeKey = sizeKey;
-      var probe = box.cloneNode(false);
-      probe.removeAttribute('id');
-      probe.value = text;
-      probe.style.cssText = 'position:fixed;visibility:hidden;height:0;min-height:0;box-sizing:border-box';
+      var styles = {};
       ['width','font','lineHeight','whiteSpace','overflowWrap','padding','border','letterSpacing'].forEach(function (key) {
-        probe.style[key] = style[key];
+        styles[key] = style[key];
       });
-      document.body.appendChild(probe);
-      var height = (probe.scrollHeight + 2) + 'px';
-      probe.remove();
-      if (box.style.height !== height) box.style.height = height;
+      var probe;
+      writes.push(function () {
+        box.messageSizeKey = sizeKey;
+        probe = box.cloneNode(false);
+        probe.removeAttribute('id');
+        probe.value = text;
+        probe.style.cssText = 'position:fixed;visibility:hidden;height:0;min-height:0;box-sizing:border-box';
+        Object.assign(probe.style, styles);
+        document.body.appendChild(probe);
+      });
+      checks.push(function () {
+        var height = (probe.scrollHeight + 2) + 'px';
+        return function () {
+          probe.remove();
+          if (box.style.height !== height) box.style.height = height;
+        };
+      });
     }
     function messageLabels(entry, scan) {
       scan('th[scope=row] + td > textarea[data-insp-input]').forEach(function (box) {
         var head = box.parentElement.previousElementSibling;
-        sizeMessage(box);
         if (head.hasAttribute('data-message-label')) return;
-        box.addEventListener('input', function () { sizeMessage(box); });
+        box.addEventListener('input', function () {
+          var writes = [], checks = [];
+          sizeMessage(box, writes, checks);
+          writes.forEach(apply);
+          measure(checks).forEach(apply);
+        });
         box.addEventListener('blur', function () { box.scrollTop = box.scrollLeft = 0; });
         var name = head.textContent.trim();
         head.setAttribute('data-message-label', '');
@@ -672,10 +736,10 @@ ${choiceBarScript}    function shape(group) {
           if (node.nodeType !== 3) return;
           var text = node.data.trim();
           if (!text) return;
-          if (el.matches('label,legend,.form-label,.studio-panel-eyebrow') && /^(Google Maps|Vehicle database)$/.test(text)) el.toggleAttribute('data-studio-heading',true);
-          if (text === 'Remove') el.toggleAttribute('data-studio-remove',true);
-          if (text.startsWith('Choices come from the vehicle database') || text === 'Vehicle choices update yearly') el.toggleAttribute('data-studio-note',true);
-          if (text === 'Source' && el.closest('[data-insp-control$="/answers-come-from"]') && !el.children.length) el.toggleAttribute('data-studio-explanation',true);
+          if (el.matches('label,legend,.form-label,.studio-panel-eyebrow') && /^(Google Maps|Vehicle database)$/.test(text)) flag(el, 'data-studio-heading',true);
+          if (text === 'Remove') flag(el, 'data-studio-remove',true);
+          if (text.startsWith('Choices come from the vehicle database') || text === 'Vehicle choices update yearly') flag(el, 'data-studio-note',true);
+          if (text === 'Source' && el.closest('[data-insp-control$="/answers-come-from"]') && !el.children.length) flag(el, 'data-studio-explanation',true);
           if (/^(em|rem|x|number|custom)$/.test(text) && !el.closest('[data-look-control]')) return;
           var short = Object.hasOwn(wordsFor,text) ? wordsFor[text] : text;
           if (text === 'disabled' && el.querySelector('[data-choice-disabled]')) short = 'Disabled';
@@ -765,9 +829,8 @@ ${choiceBarScript}    function shape(group) {
         if (plain.lastValue === source.value && plain.lastUrl === url) return;
         plain.lastUrl = url;
         plain.lastValue = source.value;
-        plain.textContent = source.value;
+        plain.textContent = url ? 'No sign-up connected. ' : source.value;
         if (url) {
-          plain.textContent = 'No sign-up connected. ';
           var link = plain.appendChild(document.createElement('a'));
           link.textContent = 'Funnel connections';
           link.href = url;
@@ -798,30 +861,31 @@ ${choiceBarScript}    function shape(group) {
       }
       studioWords(entry, scan);
       compactRows(scan);
-      var groups = scan('details.lg-insp-group[open]');
-      groups.forEach(function (group) {
+    }
+    function markFirst(groups, firstRows) {
+      groups.forEach(function (group, i) {
         var heading = group.firstElementChild.textContent.trim().replace(/ [(][0-9]+[)]$/, '');
-        var first = Array.from(group.children).find(function (row) {
-          return !row.matches('summary,[hidden],[data-insp-off],[data-insp-empty],[data-studio-blank]') && !gone(row) &&
-            !(getComputedStyle(row).display === 'contents' && Array.from(row.children).every(gone));
-        });
+        var first = firstRows[i];
         // Hidden fields can precede the first switch in a disclosure.
         if (group.firstSetting !== first) {
-          if (group.firstSetting) group.firstSetting.removeAttribute('data-first-setting');
-          if (first) first.setAttribute('data-first-setting', '');
+          if (group.firstSetting) flag(group.firstSetting, 'data-first-setting', false);
+          if (first) flag(first, 'data-first-setting', true);
           group.firstSetting = first;
         }
         var caption = first && first.querySelector(':scope > .form-label,:scope > [data-part-caption],:scope > [data-insp-control] > .form-label');
         var repeat = caption && !first.querySelector('[data-here-dot]') && !caption.children.length && (caption.textContent.trim() === heading ||
           (first.dataset.inspControl || '').startsWith('part-checkout/content/busy-please-wait'));
-        if (group.repeatLabel && group.repeatLabel !== caption) group.repeatLabel.removeAttribute('data-fold-repeat');
-        if (caption) caption.toggleAttribute('data-fold-repeat', repeat);
-        group.repeatLabel = repeat ? caption : null;
+        if (group.repeatLabel && group.repeatLabel !== caption) flag(group.repeatLabel, 'data-fold-repeat', false);
+        if (caption) flag(caption, 'data-fold-repeat', repeat);
+        var repeated = repeat ? caption : null;
+        if (group.repeatLabel !== repeated) group.repeatLabel = repeated;
       });
       // A row that moved to another fold lost its mark when its old fold gave it up.
       groups.forEach(function (group) {
         if (group.firstSetting && !group.firstSetting.hasAttribute('data-first-setting')) group.firstSetting.setAttribute('data-first-setting', '');
       });
+    }
+    function studioControls(entry, scan, changes) {
       scan('[data-choice-bar]').forEach(function (bar) {
         if (!bar.choiceOwner || bar.choiceOwner.multiple || bar.previousElementSibling !== bar.choiceOwner) bar.remove();
       });
@@ -842,7 +906,7 @@ ${choiceBarScript}    function shape(group) {
         head.replaceChildren(icon, title);
       }
       var heading = head && head.querySelector('b');
-      if (heading) heading.title = heading.textContent;
+      if (heading && heading.title !== heading.textContent) changes.push(function () { heading.title = heading.textContent; });
       scan('fieldset:has(> label > [data-l2=media-place])').forEach(function (field) {
         var bar = document.createElement('div');
         bar.setAttribute('role', 'radiogroup');
@@ -859,11 +923,11 @@ ${choiceBarScript}    function shape(group) {
         if (words === 'No app account sign-up in Funnel connections.') note.textContent = 'No sign-up connected.';
         if (words === '% of text size (80–300)') note.textContent = '% (80-300)';
         if (words === 's (funnel default 2 to 10)') note.textContent = 's (2–10)';
-        if (words === 's from screen entry' || entry.dataset.inspEntry === 'part-line-chart' && words.startsWith('s,')) note.textContent = 's';
+        if (words === 's from screen entry') note.textContent = 's';
         if (words === 'px, up to the row width') note.textContent = 'px';
         if (words.startsWith('Saved before this setting:')) note.textContent = 'Older setting kept.';
-        if (note.closest('[data-insp-control$="/all-bars-take"]') && words.startsWith('s,')) note.textContent = 's';
-        else if (/^(px|items) /i.test(words) && note.matches('.form-help')) note.textContent = words.split(' ')[0];
+        if (words.startsWith('s,') && (entry.dataset.inspEntry === 'part-line-chart' || note.closest('[data-insp-control$="/all-bars-take"]'))) note.textContent = 's';
+        else if (/^(px|items) /i.test(words) && note.matches('.form-help') && note.textContent !== words.split(' ')[0]) note.textContent = words.split(' ')[0];
         else if (/^No question part:/.test(words)) note.textContent = 'Buttons only close this pop-up';
         else if (note.matches('[data-m04-height-note]') && /^[0-9]+ px[.]/.test(words)) note.textContent = words.split('.')[0];
         else if (words === 'Parts with their own look keep it.') note.textContent = 'Custom looks stay';
@@ -878,16 +942,16 @@ ${choiceBarScript}    function shape(group) {
           note.textContent.trim().split(/\\s+/).length > 6;
         // A row locked because its settings could not be read keeps its reason in sight.
         if (note.matches('[data-insp-unavailable-reason]') && words.includes('could not be loaded')) prose = false;
-        note.toggleAttribute('data-studio-explanation', omit || prose);
+        flag(note, 'data-studio-explanation', omit || prose);
       });
       scan('input[type=checkbox]').forEach(function (input) {
         var row = input.closest('[data-insp-control]');
         if (!row || input.closest('label,td,.studio-row-between') || !row.querySelector(':scope > .form-label')) return;
-        row.toggleAttribute('data-switch-row', row.querySelectorAll('input,select,textarea').length === 1);
+        flag(row, 'data-switch-row', row.querySelectorAll('input,select,textarea').length === 1);
       });
       scan('button:not([aria-pressed]),a').forEach(function (el) {
         var words = el.textContent.trim();
-        if (words.endsWith('›')) el.toggleAttribute('data-studio-jump', true);
+        if (words.endsWith('›')) flag(el, 'data-studio-jump', true);
         if (el.children.length || (el.hasAttribute('data-insp-option') && !/^[←→↑↓] 4 px$/.test(words)
           && !el.closest('[data-insp-control$="/look-for-the-whole-funnel"]'))) return;
         var names = { 'Take out of the row':'Leave the row', 'Move on 0.1 s after the answer':'Wait 0.1 s', 'Use for whole funnel':'Use for funnel', 'Reset to theme':'Use theme',
@@ -896,7 +960,7 @@ ${choiceBarScript}    function shape(group) {
           'Follows the theme':'Theme' };
         var short = /^[←→↑↓] 4 px$/.test(words) ? words[0] : Object.hasOwn(names, words) && names[words];
         if (!short) return;
-        if (el.hasAttribute('data-insp-action')) el.setAttribute('data-studio-caption', words);
+        if (el.hasAttribute('data-insp-action') && el.getAttribute('data-studio-caption') !== words) el.setAttribute('data-studio-caption', words);
         if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', words);
         el.textContent = short;
       });
@@ -909,10 +973,10 @@ ${choiceBarScript}    function shape(group) {
     root.addEventListener('error', thumbnailState, true);
     root.addEventListener('load', thumbnailState, true);
     // Is the last thing one sees of this fold a closed fold: itself, or the last one inside it?
-    function endsClosed(fold) {
+    function endsClosed(fold, skipped) {
       while (fold && fold.matches('details[open]')) {
         fold = fold.lastElementChild;
-        while (fold && !fold.getBoundingClientRect().height) fold = fold.previousElementSibling;
+        while (fold && (skipped(fold) || !fold.getBoundingClientRect().height)) fold = fold.previousElementSibling;
       }
       return !!fold && fold.matches('details');
     }
@@ -940,10 +1004,11 @@ ${choiceBarScript}    function shape(group) {
       });
       // Removing a custom option can make a list fit as a bar again.
       if (!next && last.label === null) next = row.querySelector('[data-insp-form=joined] button[aria-pressed=true]');
-      if (next) {
+      if (next) return function () {
+        if (!entry.contains(next) || document.activeElement !== document.body || placementFocus !== last) return;
         last.field = next;
         next.focus({ preventScroll: true });
-      }
+      };
     }
     document.addEventListener('pointerdown', forgetPlacement, true);
     document.addEventListener('keydown', function (event) { if (event.key === 'Tab') forgetPlacement(); }, true);
@@ -958,32 +1023,47 @@ ${choiceBarScript}    function shape(group) {
       var id = entry.getAttribute('data-insp-entry');
       var studio = entry.closest('[data-builder-studio]') && (id.indexOf('part-') === 0 || id === 'section-settings');
       var scan = rowScan(entry);
-      if (studio) studioRows(entry, scan);
-      if (id === 'scr-event-plan') scan('[data-l11-cell] select:not([multiple])').forEach(listBar);
+      var writes = [], checks = [], changes = [], rooms = new Map(), hidden = new Set();
+      var selects = [];
+      if (studio) {
+        if (id === 'part-checkout' || id === 'part-addon-offer') {
+          scan('th[scope=row] + td > textarea[data-insp-input]').forEach(function (box) { sizeMessage(box, writes, checks); });
+        }
+        scan('button[aria-pressed],.studio-segmented > button:not([data-insp-action])').forEach(function (b) {
+          var group = b.parentElement;
+          if (group.hasAttribute('data-choice-bar')) return;
+          if (!rooms.has(group)) rooms.set(group, group.offsetWidth);
+          if (!group.inspList && gone(b)) hidden.add(b);
+        });
+        scan('[role=radiogroup]').forEach(function (group) { rooms.set(group, group.offsetWidth); });
+        selects = scan('select:not([multiple],[data-insp-list],[data-insp-colour-pick],[data-screen-role])').filter(function (select) {
+          return !select.closest('[data-studio-colour],[data-look-control=colour],[data-insp-type=color],[data-insp-form=list],dialog,[role=dialog]');
+        });
+      } else {
+        new Set(scan('button[aria-pressed]').map(function (b) { return b.parentElement; })).forEach(function (group) {
+          if (!group.choiceOwner) shape(group, writes, checks);
+        });
+      }
+      if (id === 'scr-event-plan') selects = scan('[data-l11-cell] select:not([multiple])');
       if (entry.closest('[data-insp-native="product-offer"]')) {
-        scan('[data-l8-product] select:is([name=kind],[name=unit],[name=addon_route]),select:is([name=payment_forecast],[name=paypro_delivery],[name=list_kind])').forEach(listBar);
+        selects = scan('[data-l8-product] select:is([name=kind],[name=unit],[name=addon_route]),select:is([name=payment_forecast],[name=paypro_delivery],[name=list_kind])');
+      }
+      var widths = selects.map(barRoom);
+
+      // Apply structural changes and candidate forms together. No geometry reads here.
+      writes.forEach(apply);
+      if (studio) {
+        studioRows(entry, scan);
+        studioControls(entry, scan, changes);
       }
       var toggle = entry.querySelector('[data-insp-control="' + id + countUp + '"] input[type="checkbox"]');
       if (toggle) itsRows.forEach(function (key) {
         var row = entry.querySelector('[data-insp-control="' + id + '/animation/' + key + '"]');
-        if (row) row.toggleAttribute('data-insp-off', !toggle.checked);
-      });
-      new Set(scan('button[aria-pressed]').map(function (b) { return b.parentElement; })).forEach(shape);
-      // Check all rows, even in inactive tabs, so newly filled rows can become visible.
-      // Inner boxes first: a group whose rows are all empty is empty too.
-      // The Screen timeline row is only the heading of the bars drawn below it (studio/section-view.ts).
-      Array.prototype.slice.call(entry.querySelectorAll('[data-insp-control]:not([data-insp-control$="/screen-timeline-read-only"]),.lg-insp-group')).reverse().forEach(function (box) {
-        box.toggleAttribute('data-insp-empty', !filled(box));
+        if (row) flag(row, 'data-insp-off', !toggle.checked);
       });
       if (studio) {
-        Array.from(entry.querySelectorAll('details[data-insp-group],details[data-part-fold]')).reverse().forEach(function (group) {
-          var empty = !hasSetting(group) && !group.querySelector('a[href], [data-insp-view], [data-insp-link], [data-m08-plan-links]');
-          if (group.hasAttribute('data-studio-blank') !== empty) {
-            group.toggleAttribute('data-studio-blank', empty);
-            for (var parent = group.parentElement; parent !== entry; parent = parent.parentElement) {
-              if (parent.matches('.lg-insp-group')) parent.toggleAttribute('data-insp-empty', !filled(parent));
-            }
-          }
+        new Set(scan('button[aria-pressed]').map(function (b) { return b.parentElement; })).forEach(function (group) {
+          studioShape(group, rooms.get(group), hidden, checks);
         });
         scan(':is([data-l2=units-start-row],[data-l2=units-start-row]>.lg-insp-control):has(>label:not([hidden])>input[data-l2=units-start])').forEach(function (row) {
           var group = document.createElement('div');
@@ -992,10 +1072,75 @@ ${choiceBarScript}    function shape(group) {
           row.querySelectorAll(':scope > label:has(>input[data-l2=units-start])').forEach(function (label) { group.appendChild(label); });
           row.appendChild(group);
         });
-        scan('[role=radiogroup]').forEach(shapeRadios);
-        scan('select:not([multiple],[data-insp-list],[data-insp-colour-pick],[data-screen-role])').forEach(function (select) {
-          if (!select.closest('[data-studio-colour],[data-look-control=colour],[data-insp-type=color],[data-insp-form=list],dialog,[role=dialog]')) listBar(select);
+        scan('[role=radiogroup]').forEach(function (group) { shapeRadios(group, rooms.get(group), checks); });
+      }
+      selects.forEach(function (select, i) {
+        if (select.closest(concealed)) return;
+        listBar(select, widths[i], checks);
+        var bar = select.nextElementSibling;
+        if (!studio && bar && bar.choiceOwner === select) {
+          checks.push(function () { shape(bar, changes); });
+        }
+      });
+
+      // Visibility depends on the new rows, switches and forms. Propagate decisions
+      // from children to parents in memory, including rows in inactive tabs.
+      var empty = new Map(), blank = new Map(), displays = new Map();
+      function skipped(el) {
+        return (empty.has(el) ? empty.get(el) : el.hasAttribute('data-insp-empty')) ||
+          (blank.has(el) ? blank.get(el) : el.hasAttribute('data-studio-blank'));
+      }
+      function hiddenRow(el) {
+        if (skipped(el)) return true;
+        // An old empty/blank marker may still be suppressing a newly filled row.
+        if (el.hasAttribute('data-studio-blank') || el.hasAttribute('data-insp-empty') && !el.querySelector('input,select,textarea,button,dialog,[role=dialog]')) {
+          return el.hidden || el.style.display === 'none' || el.hasAttribute('data-insp-off');
+        }
+        if (!displays.has(el)) displays.set(el, gone(el));
+        return displays.get(el);
+      }
+      // The Screen timeline is just the heading of the bars below it.
+      var boxes = '[data-insp-control]:not([data-insp-control$="/screen-timeline-read-only"]),.lg-insp-group';
+      var folds = 'details[data-insp-group],details[data-part-fold]';
+      Array.from(entry.querySelectorAll(studio ? boxes + ',' + folds : boxes)).reverse().forEach(function (box) {
+        if (box.matches(boxes)) empty.set(box, !filled(box, hiddenRow));
+        if (studio && box.matches(folds)) {
+          blank.set(box, !hasSetting(box, hiddenRow) && !box.querySelector('a[href], [data-insp-view], [data-insp-link], [data-m08-plan-links]'));
+        }
+      });
+      if (studio) {
+        var groups = scan('details.lg-insp-group[open]');
+        var firstRows = groups.map(function (group) {
+          return Array.from(group.children).find(function (row) {
+            if (row.matches('summary,[hidden],[data-insp-off],[data-insp-empty],[data-studio-blank]') || !skipped(group) && skipped(row)) return false;
+            var display = getComputedStyle(row).display;
+            return display !== 'none' && !(display === 'contents' && Array.from(row.children).every(gone));
+          });
         });
+        if (id !== 'section-settings') tidyTabs(entry, hiddenRow, changes);
+        var focus = restorePlacement(entry);
+        // Conditional rows can separate neighbouring folds. A display:contents wrapper counts by its children.
+        var painted = function (el) {
+          return !skipped(el) && (el.getBoundingClientRect().height || getComputedStyle(el).display === 'contents' && Array.from(el.children).some(painted));
+        };
+        scan('details.lg-insp-group').forEach(function (fold) {
+          if (skipped(fold)) return;
+          var prev = fold.previousElementSibling;
+          while (prev && !painted(prev)) prev = prev.previousElementSibling;
+          var closed = id === 'part-checkout' && endsClosed(prev, skipped);
+          changes.push(function () {
+            flag(fold, 'data-after-closed', closed);
+            flag(fold, 'data-after-setting', !!prev && !closed && !prev.matches('details:not([open]),summary'));
+          });
+        });
+      }
+      var corrections = measure(checks);
+      if (studio) markFirst(groups, firstRows);
+      empty.forEach(function (value, box) { flag(box, 'data-insp-empty', value); });
+      blank.forEach(function (value, box) { flag(box, 'data-studio-blank', value); });
+      changes.forEach(apply);
+      corrections.forEach(apply);
+      if (studio) {
         // The unit already stands outside a compact numeric field.
         scan('input[type=number][placeholder]').forEach(function (field) {
           var number = field.placeholder.match(/-?(?:[0-9]+(?:[.][0-9]+)?|[.][0-9]+)/);
@@ -1009,24 +1154,13 @@ ${choiceBarScript}    function shape(group) {
           if (option.text.length > 15 || select.inspTitle || customTitle) {
             var title = customTitle || (!option.text.startsWith('Go to:') && option.title && select.hasAttribute('data-entry-list') ? option.title : option.text);
             if (select.title !== title) select.title = title;
-            select.inspTitle = true;
+            if (!select.inspTitle) select.inspTitle = true;
           }
         });
-        if (id !== 'section-settings') tidyTabs(entry);
         scan('[data-insp-tab="Show when"] [data-insp-control$="/show-when"]>.form-label').forEach(function (name) {
           if (id !== 'section-settings' && name.textContent !== 'Show') name.textContent = 'Show';
         });
-        restorePlacement(entry);
-        // Conditional rows can separate two neighbouring folds in the DOM.
-        // A wrapper without a box of its own (display: contents) counts by what stands in it.
-        var painted = function (el) { return el.getBoundingClientRect().height || getComputedStyle(el).display === 'contents' && Array.from(el.children).some(painted); };
-        scan('details.lg-insp-group').forEach(function (fold) {
-          var prev = fold.previousElementSibling;
-          while (prev && !painted(prev)) prev = prev.previousElementSibling;
-          var closed = id === 'part-checkout' && endsClosed(prev);
-          fold.toggleAttribute('data-after-closed', closed);
-          fold.toggleAttribute('data-after-setting', !!prev && !closed && !prev.matches('details:not([open]),summary'));
-        });
+        if (focus) focus();
       }
     }
     // Both run before the page is painted, so nothing is seen moving.
