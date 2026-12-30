@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Locator } from "playwright";
 import type { Obj } from "./dyn-t226-page";
 import { settle } from "./dyn-t247-pieces";
+import { editor, play, type Stage } from "./t41-stage";
 
 /** A machine on GitHub gets three times the time. No limit here decides right or wrong, it only ends a wait for something that never comes. */
 export const PATIENCE = process.env.CI ? 45_000 : 15_000;
@@ -33,6 +34,18 @@ export async function showRow(entry: Locator, control: string, first: string[], 
     looked.push(tab + (await rows.count() ? " (row there but hidden)" : " (no such row)") + " shows " + (there.slice(0, 14).join(", ") || "nothing"));
   }
   throw Error("NOT OFFERED " + control + ". Looked at: " + (looked.join("; ") || "no tab stands"));
+}
+
+/** Play on the section's own page, in a tab of its own: what is stored now, played. */
+export async function inPlay<T>(s: Stage, one: { edit: string; funnel: string }, width: number, before: (page: any) => Promise<unknown>, look: (frame: any) => Promise<T>) {
+  const p = await editor(s, width);
+  try {
+    p.setDefaultTimeout(PATIENCE);
+    await before(p);
+    const url = new URL(one.edit, "https://one.test");
+    const { frame, stop } = await play(p, url.pathname.split("/sections/")[1]!.split("/")[0]!, url.searchParams.get("quote_id")!, one.funnel, width);
+    try { return await look(frame); } finally { stop(); }
+  } finally { await p.context().close(); }
 }
 
 /** Planted faults, dyn-t387-2-plants.test.ts only: each runs inside the test's own world, just before the thing it falsifies is read. */

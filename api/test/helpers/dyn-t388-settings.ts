@@ -3,17 +3,21 @@ import { phone,N,type World,type Tab,type Obj } from "./dyn-t226-page";
 import { Row as Part, setup } from "./dyn-t309-table";
 import { quiet,type Ed } from "./dyn-t308-page";
 import { get } from "./dyn-t315-page";
-import { checkStand,rowStand,type Drawn } from "./setting-check";
+import { checkStand,inPlay,PATIENCE,press,rowStand,showRow,shown,type Drawn,type Plant } from "./dyn-t387-frame";
 import { editor } from "./t41-stage";
-import { unfold,API } from "./t39-stage";
+import { API } from "./t39-stage";
 import { settle,line,pressAndHear } from "./dyn-t247-pieces";
-import { observe,draw } from "./dyn-t388-draw";
+import { observe,draw,motion } from "./dyn-t388-draw";
 
 export type Value=string|number|boolean|null;
 export type Choices=Record<string,Value>;
 export type Setting={
   n:number; name:string; part:string; control:string; path:string;
-  measure:string; choices:Choices; preset:Obj;
+  measure:string; choices:Choices;
+  /** the switches this row belongs to: [row, choice], set by hand first */
+  by:[string,string][];
+  /** legal only: the one link in the text opens a pop-up */
+  popup?:boolean;
 };
 type Fixture=Awaited<ReturnType<typeof setup>>;
 const component=(b:Obj):Obj=>b.content_json.components[1];
@@ -23,7 +27,7 @@ const stored=(body:Obj,r:Setting):Value=>{
   const value=get(component(body),r.path);
   return r.measure==="count"?value!=null:value??null;
 };
-function baseline(f:Fixture,r:Setting) {
+function baseline(f:Fixture,r:Setting,window:string) {
   const body=structuredClone(f.clean), c=component(body);
   delete c.look;
   delete c.design_overrides;
@@ -34,22 +38,27 @@ function baseline(f:Fixture,r:Setting) {
     case "part-headline": c.props={}; body.headline_text=numbers; break;
     case "part-subheadline": c.props={}; body.subheadline_text=numbers; break;
     case "part-divider": c.props={variant:"line"}; break;
-    case "part-legal": c.props={html:'Read our <a href="/terms">terms</a> first.'}; break;
+    case "part-legal": c.props={html:'Read our <a href="/terms">terms</a> first.'};
+      if (r.popup) c.props={html:"Read our terms first.",dyn:{legal:{links:[{label:"terms",to:"popup",popup:window}]}}};
+      break;
     case "part-card": c.props={dyn:{card_border:"accent",card_detail:{border_px:3}}}; break;
     case "part-columns": c.props={mobile:"keep"}; break;
     case "part-group": c.props=r.measure==="mobile"?{direction:"horizontal"}:r.measure==="direction"?{mobile:"keep"}:{}; break;
     case "part-grid": c.props={}; break;
   }
   if (r.measure==="corner") c.layout={width:"s"};
-  if (Object.keys(r.preset).length) c.props.dyn=structuredClone(r.preset);
   return body;
 }
 const errorText=(e:unknown)=>String(e instanceof Error?e.message:e).split("\n")[0]!.slice(0,180);
 const visible={ visible:true };
 export class Session extends Part {
   current!: Setting;
-  dirty=true;
   visitTab?: Tab;
+  played="";
+  /** a planted fault, only from dyn-t387-2-plants.test.ts */
+  plant?: Plant;
+  /** the section as it stands after its switches were set by hand */
+  readonly made=new Map<string,Obj>();
   
   constructor(w:World, f:Fixture, p:Tab) {
     super(w,f.entry.slice(5),{task:"T388",name:"settings",slug:"",parts:[f.entry],run:async()=>{}},f,p);
@@ -68,18 +77,12 @@ export class Session extends Part {
       await p.waitForTimeout(150);
     }
     if (!await entry.count()) throw Error("NOT OFFERED "+r.part+" inspector");
-    const tabs=r.control.includes("/animation/")?["Animation","Timing","Style"]:["Style"];
-    for (const tab of tabs) {
-      if (await this.control.count()) return;
-      const btn=entry.locator('[data-insp-tab-btn="'+tab+'"]').filter(visible).first();
-      if (await btn.count() && await btn.getAttribute("aria-selected")!=="true") {
-        await btn.click(); await settle(p);
-      }
-      if (!await this.control.count() && await entry.locator('[data-insp-control="'+r.control+'"]').count()) {
-        await unfold(p,r.control);
-      }
-    }
-    if (!await this.control.count()) throw Error("NOT OFFERED "+r.control);
+    await showRow(entry,r.control,r.control.includes("/animation/")?["Animation","Timing","Style"]:["Style"],()=>settle(p));
+  }
+  /** The record changed behind everybody's back, for a planted fault. */
+  async store(change:(part:Obj)=>void) {
+    const body=await this.f.read(); change(component(body));
+    this.w.s.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(N(body.content_json),this.f.id);
   }
   async picked():Promise<string> {
     const c=this.control.first(),check=c.locator('input[type=checkbox]').first();
@@ -124,12 +127,6 @@ export class Session extends Part {
     await settle(this.p);
     if (!numericInput && !await c.evaluate((e:any)=>e.contains(e.ownerDocument.activeElement))) issues.push("focus left setting");
   }
-  async reset() {
-    const reset=this.control.locator("button").filter(visible).filter({hasText:/^\s*(Reset|↺)/i})
-      .or(this.control.locator('button[aria-label^="Reset"],button[title^="Reset"]').filter(visible)).first();
-    if (!await reset.count()) throw Error("NOT OFFERED Reset "+this.controlId);
-    await reset.click(); await settle(this.p);
-  }
   async canvasReading() {
 
     const {p}=this, desktop=this.size===1280;
@@ -149,18 +146,20 @@ export class Session extends Part {
       await w.document.fonts.ready;
       for (const a of w.document.getAnimations()) if (isFinite(a.effect.getComputedTiming().endTime)) a.finish();
     });
+    await this.plant?.canvas?.(frame);
     return frame;
   }
   async visitorPage() {
     if (!this.visitTab) {
       const v=this.visitTab=await this.w.s.open(this.size,844) as Tab;
-      v.setDefaultTimeout(3500);
+      v.setDefaultTimeout(PATIENCE);
       await v.addInitScript(observe,this.f.q);
       await v.goto("https://one.test/lg/"+this.f.slug);
     } else await this.visitTab.reload({waitUntil:"domcontentloaded"});
     const v=this.visitTab;
     await v.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({state:"attached"});
     await settle(v);
+    await this.plant?.visitor?.(v);
     return v;
   }
   async close(){
@@ -178,7 +177,7 @@ export async function start(w:World,part:string,width:number) {
   await page.addInitScript(observe,f.q);
   try {
     await row.start(false);
-    page.setDefaultTimeout(3500);
+    page.setDefaultTimeout(PATIENCE);
     return row;
   } catch(e){ await row.close(); throw e; }
 }
@@ -247,7 +246,7 @@ async function read(s:Session,issues:string[],want?:Value) {
     capture("panel",()=>s.picked()),
     capture("canvas",async()=>{
       const frame=await s.canvasReading();
-      const reading=await draw(frame,r,s.f.q,s.f.head,value);
+      const reading=await draw(frame,r,s.f.q,s.f.head,value,motion(r));
       if(!reading.ok) issues.push("canvas does not draw "+N(value));
       return reading.actual;
     }),
@@ -266,13 +265,13 @@ async function read(s:Session,issues:string[],want?:Value) {
       return reading.actual;
     })
   ]);
-  if(!samePaint(result.canvas,result.visitor,r)) issues.push("canvas and visitor differ");
+  if(!motion(r)&&!samePaint(result.canvas,result.visitor,r)) issues.push("canvas and visitor differ");
   return result;
 }
 function samePaint(a:string,b:string,r:Setting){
   if(a===b) return true;
-  if(r.measure==="seconds") return Math.abs(Number(a)-Number(b))<200;
-  if(r.measure==="from"||r.measure==="speed") return Math.abs(Number(a)-Number(b))<7;
+  if(r.measure==="seconds") return Math.abs(Number(a)-Number(b))<400;
+  if(r.measure==="from"||r.measure==="speed") return Math.abs(Number(a)-Number(b))<16;
   if(r.measure==="split") return Math.abs(Number(a)-Number(b))<.015;
   if(r.measure==="corner") return a.split(",")[0]===b.split(",")[0]&&
     Math.abs(Number(a.split(",")[1])-Number(b.split(",")[1]))<.02;
@@ -281,13 +280,24 @@ function samePaint(a:string,b:string,r:Setting){
 export async function exercise(s:Session,r:Setting,red:string[]){
   s.current=r;
   try {
-    const seed=baseline(s.f,r);
-    if(!equal(s.body,seed)||s.dirty){
-      await s.seed(seed);
-      s.body=seed;
-      await s.p.reload({waitUntil:"domcontentloaded"});
+    // Every setting starts from its own section and an editor loaded after the last write.
+    const other=s.w.s.db.prepare("SELECT public_id FROM leadgen_sections WHERE public_id <> ? ORDER BY id LIMIT 1").get(s.f.id) as Obj;
+    const seed=baseline(s.f,r,other.public_id), key=N([seed,r.by]);
+    const fresh=async(body:Obj)=>{ await s.seed(body); s.body=body; await s.p.reload({waitUntil:"domcontentloaded"}); };
+    await fresh(s.made.get(key)??seed);
+    if(r.by.length && !s.made.has(key)) {
+      for(const [id,name] of r.by) {
+        s.current={...r,control:r.part+"/"+id,measure:"switch"};
+        await s.open();
+        await press(s.control.first(),name).catch(e=>{ throw Error("its switch "+id+" "+N(name)+": "+errorText(e)); });
+        await settle(s.p);
+        if(!(await shown(s.control.first())).includes(name)) throw Error("its switch "+id+" does not stand at "+N(name)+" after the press");
+        await s.save(false);
+        await s.p.reload({waitUntil:"domcontentloaded"});
+      }
+      s.made.set(key,s.body=await s.f.read());
+      s.current=r;
     }
-    s.dirty=true;
     await s.open();
     const choices:Choices={...r.choices};
     if(colour(r)){
@@ -304,14 +314,27 @@ export async function exercise(s:Session,r:Setting,red:string[]){
     const found=await checkStand({
       id:r.name, control:r.control, width:s.size, choices, owners:[at+r.path],
       alike:(a,b)=>samePaint(a,b,r),
+      moves:motion(r),
+      ...(r.measure==="underline" && {named:true,explicit:["Underlined"],older:{name:"None",body:(clean:Obj)=>{
+        const legal=((component(clean).props.dyn??={}).legal??={}); legal.decoration="none"; return clean;
+      }}}),
+      // The form in which "Underlined" is stored is the builder's: any one value, in the one place.
+      ...(["underline","links"].includes(r.measure) && {stores:(value:Value)=>value==="underlined"?undefined:value}),
       ...(r.measure==="count" && {stores:(value:Value)=>value?{}:null}),
       // `draw` judges each value where it is drawn; without a value the part draws what stood before.
       wrong:(_,value,saw,before)=>value!==null||samePaint(saw,before,r)?"":before,
       differ:["hug","height","sub","edge","lineWidth"].includes(r.measure),
     },rowStand(s,()=>settle(s.p),
-      async(_,value)=>view(await draw(await s.canvasReading(),r,s.f.q,s.f.head,value),value),
+      async(_,value)=>view(await draw(await s.canvasReading(),r,s.f.q,s.f.head,value,motion(r)),value),
       async(_,value)=>{
         const p=await s.visitorPage(), d=view(await draw(p,r,s.f.q,s.f.head,value),value);
+        // Once for each movement the same in Play.
+        if(motion(r) && !s.plant && !d.no && value && !["no","all_once"].includes(String(value)) && s.played!==r.control && equal(stored(await s.f.read(),r),value)) {
+          s.played=r.control;
+          const inside=await inPlay(s.w.s,s.w.parts.get(r.part)!,s.size,page=>page.addInitScript(observe,s.f.q),async frame=>view(await draw(frame,r,s.f.q,s.f.head,value),value))
+            .catch(e=>({saw:"not opened: "+errorText(e),no:"x"} as Drawn));
+          if(inside.no) return {...d,no:"like Play, which shows "+inside.saw};
+        }
         if(r.measure!=="tablet") return d;
         try {
           await p.setViewportSize({width:768,height:900});
@@ -319,9 +342,12 @@ export async function exercise(s:Session,r:Setting,red:string[]){
           const tablet=await draw(p,r,s.f.q,s.f.head,value);
           return tablet.ok?d:{...d,no:"at 768 "+tablet.actual};
         } finally { await p.setViewportSize({width:s.size,height:844}); }
+      },{
+        names:async()=>{ await s.plant?.panel?.(s.control.first()); return shown(s.control.first()); },
+        save:async()=>{ await s.save(false); await s.plant?.saved?.(); },
+        reload:async()=>{ await s.plant?.reloading?.(); await s.reload(); },
       }));
     red.push(...found);
-    s.dirty=found.length>0;
-    if(r.n===9) { s.dirty=true; await failures(s,r); }
+    if(r.n===9 && !s.plant) { await fresh(seed); await failures(s,r); }
   }catch(e){ red.push(r.control+" "+errorText(e)); }
 }

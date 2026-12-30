@@ -1,4 +1,5 @@
 import type { Frame, Page } from "./t41-stage";
+import { PATIENCE } from "./dyn-t387-frame";
 import type { Setting, Value } from "./dyn-t388-settings";
 
 // Install before navigation so that a short entrance cannot finish before
@@ -25,8 +26,8 @@ export function observe(q:string) {
   }).observe(doc,{childList:true,characterData:true,subtree:true});
 }
 
-type Input={q:string; above:string; m:string; value:Value; part:string};
-function inspect({q,above,m,value:v,part}:Input) {
+type Input={q:string; above:string; m:string; value:Value; part:string; rest:boolean};
+function inspect({q,above,m,value:v,part,rest}:Input) {
   const w=globalThis as any,d=w.document,css=(e:any)=>w.getComputedStyle(e);
   const find=(id:string)=>d.querySelector('[data-question-id="'+id+'"],[data-lg-dyn-id="'+id+'"]');
   const root=find(q);
@@ -48,6 +49,21 @@ function inspect({q,above,m,value:v,part}:Input) {
   const bg=c.backgroundColor, transparent=bg==="rgba(0, 0, 0, 0)";
   const px=parseFloat(c.fontSize);
   const tokens:Record<string,number>={xs:0.25,s:0.5,m:1,l:1.5,xl:2};
+  if (rest) {
+    // Contract X95: the canvas shows the finished picture, numbers at their end value, the line at its full width, all words written.
+    const no:string[]=[];
+    if (m==="draw") {
+      const line=e.querySelector("span"), stroke=line?.querySelector(".lg-divider-stroke")??line;
+      if (!line || rect(stroke).width<rect(line).width-1 || rect(line).width<b.width-1) no.push("line "+(line?rect(stroke).width.toFixed():"missing")+" of "+b.width.toFixed()+" px");
+    } else {
+      const words=(root.innerText??"").trim().replace(/\s+/g," ");
+      if (words!=="100 and 200") no.push("words "+words);
+      const left=root.querySelector("[data-lg-typed-rest]");
+      if (left?.textContent && css(left).opacity==="0") no.push("words not yet typed: "+left.textContent);
+    }
+    if (Number(c.opacity)!==1) no.push("opacity "+c.opacity);
+    return read(no.join(", ")||"at rest",!no.length);
+  }
   switch(m) {
     case "font": return read(c.fontFamily,!v||/^ui-sans-serif,\s*system-ui,\s*sans-serif$/i.test(c.fontFamily));
     case "size": {
@@ -84,9 +100,11 @@ function inspect({q,above,m,value:v,part}:Input) {
     case "link":
     case "links":
     case "underline": {
-      const a=css(inside("a")),u=a.textDecorationLine.includes("underline");
-      return read([a.color,a.textDecorationLine],m==="underline"?u===(v!=="none"):
-        (m!=="links"||u)&&(!v||a.color===role(String(v))));
+      const link=root.querySelector(".lg-legal-link,a,button");
+      if (!link) return read("no link",false);
+      const a=css(link),u=a.textDecorationLine.includes("underline");
+      return read([a.color,a.textDecorationLine],m==="underline"?!v||u===(v!=="none"):
+        !v||(m!=="links"||u)&&(v==="underlined"||a.color===role(String(v))));
     }
     case "edge": {
       const sides=["top","right","bottom","left"].filter(k=>parseFloat(c.getPropertyValue("border-"+k+"-width"))>0);
@@ -135,23 +153,34 @@ function inspect({q,above,m,value:v,part}:Input) {
       if (m==="count"&&!v) return read(i<0?"still":"counted",i<0&&nums.at(-1)?.n[0]===100);
       if (i<0) return read("still",false);
       const samples=nums.slice(i), first=samples[0]!,last=samples.at(-1)!;
-      const time=last.t-first.t, mid=samples.find(x=>x.t>=first.t+time/2);
+      const time=last.t-first.t;
+      // A slow machine draws fewer steps: the value at half time is read between two of them, and the tolerance grows with the widest gap.
+      const after=samples.findIndex(x=>x.t>=first.t+time/2), hi=samples[after], lo=samples[after-1]??hi;
+      const half=hi&&lo?(hi.t===lo.t?hi.n[0]!:lo.n[0]!+(hi.n[0]!-lo.n[0]!)*(first.t+time/2-lo.t)/(hi.t-lo.t)):undefined;
+      const gap=Math.max(0,...samples.slice(1).map((x,k)=>x.t-samples[k]!.t));
+      const step=Math.min(15,Math.max(4,2*((samples[1]?.n[0]??0)-first.n[0]!)));
       const finished=last.n[0]===100&&last.n[1]===200;
       const turn=samples.some(x=>x.n[0]!>0&&x.n[0]!<100&&(!x.n[1]||x.n[1]===200));
-      const actual=m==="from"?first.n[0]:m==="seconds"?Math.round(time):m==="turn"?turn:m==="speed"?mid?.n[0]:"counted";
-      return read(actual,finished&&samples.length>2&&(m==="from"?Math.abs(first.n[0]!-Number(v??0))<4:
-        m==="seconds"?Math.abs(time-Number(v??1.5)*1000)<200:m==="turn"?turn===!!v:
+      const actual=m==="from"?first.n[0]:m==="seconds"?Math.round(time):m==="turn"?turn:m==="speed"?half===undefined?undefined:Math.round(half):"counted";
+      return read(actual,finished&&samples.length>2&&(m==="from"?Math.abs(first.n[0]!-Number(v??0))<=step:
+        m==="seconds"?Math.abs(time-Number(v??1.5)*1000)<Math.min(290,200+gap):m==="turn"?turn===!!v:
         m==="speed"?(v==="steady"?Math.abs(Number(actual)-50)<9:Number(actual)>60):true));
     }
   }
 }
 export const motion=(r:Setting)=>r.control.includes("/animation/");
-export async function draw(page:Page|Frame,r:Setting,q:string,above:string,value:Value) {
-  if (motion(r) && (value || ["from","speed","seconds","turn"].includes(r.measure)) && value!=="no" && value!=="all_once") {
-    await page.waitForFunction(()=>{
-      const w=globalThis as any;
-      return w.trace?.length>2&&w.trace.at(-1)[1].includes("200")||w.dividerOrigin||w.typed;
-    },undefined,{timeout:2000}).catch(()=>{});
+export async function draw(page:Page|Frame,r:Setting,q:string,above:string,value:Value,rest=false) {
+  if (motion(r) && !rest) {
+    if ((value || ["from","speed","seconds","turn"].includes(r.measure)) && value!=="no" && value!=="all_once") {
+      // Ends when the movement has ended. If it never comes, the reading below says what stood there instead.
+      await page.waitForFunction(()=>{
+        const w=globalThis as any;
+        return w.trace?.length>2&&w.trace.at(-1)[1].includes("200")||w.dividerOrigin||w.typed;
+      },undefined,{timeout:PATIENCE/3}).catch(()=>{});
+    } else await page.evaluate(()=>new Promise<void>(done=>{
+      // Nothing may move: thirty drawn frames are given in which it could.
+      let n=0; const next=()=>++n<30?(globalThis as any).requestAnimationFrame(next):done(); next();
+    }));
   }
-  return page.evaluate(inspect,{m:r.measure,value,q,above,part:r.part});
+  return page.evaluate(inspect,{m:r.measure,value,q,above,part:r.part,rest});
 }

@@ -6,7 +6,7 @@ import { world, openEditor, quiet, reload, expandStyle, phone, N,
   type World, type One, type Tab, type Obj, type Ed } from "./dyn-t308-page";
 import { answers, line, pressAndHear, settle } from "./dyn-t308-pieces";
 import { draw, places } from "./dyn-t387-draw";
-import { canvasDone, checkStand, press, shown, type Stand } from "./setting-check";
+import { canvasDone, checkStand, inPlay, PATIENCE, press, showRow, shown, type Plant, type Stand } from "./dyn-t387-frame";
 
 export interface Setting {
   name: string;
@@ -29,6 +29,7 @@ function put(o: Obj, path: string, value: Value) {
 const partOf = (body: Obj) => body.content_json.components[1] as Obj;
 
 const selected = (r: Setting, v: string) => Object.keys(r.choices).find(k => r.choices[k] === v)!;
+const moves = (r: Setting) => ["tick", "shake", "fill"].includes(r.measure);
 const expected = (value: string) => value.replace(/^label_/, "");
 
 function seed(original: Obj, rows: Setting[], older: boolean) {
@@ -65,6 +66,9 @@ export class Session {
   private state: Obj = {};
   private initial!: Obj;
   private panelBefore = "";
+  private played = false;
+  /** a planted fault, only from dyn-t387-2-plants.test.ts */
+  plant?: Plant;
   static async start(rows: Setting[]) {
     const entry = rows[0]!.part;
     const w = await world([entry]);
@@ -109,13 +113,7 @@ export class Session {
       await target.evaluate((e: any) => e.click());
       await settle(p);
     }
-    const tab = row.control.includes("/animation/") ? "Animation" : "Style";
-    const button = box.locator('[data-insp-tab-btn="' + tab + '"]').first();
-    if (!await button.isVisible()) throw Error("NOT OFFERED " + row.control + " part or tab missing " + one.entry + "/" + tab);
-    if (await button.getAttribute("aria-selected") !== "true") await button.click();
-    await expandStyle(p);
-    await settle(p);
-    if (!await this.field.isVisible()) throw Error("NOT OFFERED " + row.control);
+    await showRow(box, row.control, [row.control.includes("/animation/") ? "Animation" : "Style"], async () => { await expandStyle(p); await settle(p); });
   }
   private async pick(name: string) {
     if (!await this.field.isVisible()) await this.open();
@@ -140,21 +138,24 @@ export class Session {
     await p.waitForFunction(({ phone, q, width }) => {
       const win = (globalThis as any).document.querySelector(phone)?.contentWindow;
       return win?.innerWidth === width && win.document.querySelector('[data-question-id="' + q + '"],[data-lg-dyn-id="' + q + '"]');
-    }, { phone, q: one.q, width }, { timeout: 4000 });
+    }, { phone, q: one.q, width }, { timeout: PATIENCE });
     const frame = await (await p.locator(phone).elementHandle())!.contentFrame();
     if (!frame) throw Error("missing preview");
-    return draw(frame, one.q, this.row);
+    await this.plant?.canvas?.(frame);
+    // No click in here: in the canvas it means "select this part", and the panel would leave the question.
+    return draw(frame, one.q, this.row, moves(this.row));
   }
   private async live() {
     const { width, one } = this;
     let v = this.visitors.get(width);
     if (!v) {
       v = await visitor(this.w.s, one.slug, width);
-      v.setDefaultTimeout(4000);
-      v.setDefaultNavigationTimeout(7000);
+      v.setDefaultTimeout(PATIENCE);
+      v.setDefaultNavigationTimeout(PATIENCE);
       this.visitors.set(width, v);
       if (one.entry !== "part-address") {
         await settle(v);
+        await this.plant?.visitor?.(v);
         return draw(v, one.q, this.row);
       }
       await v.addInitScript(places);
@@ -162,7 +163,16 @@ export class Session {
     await v.reload({ waitUntil: "domcontentloaded" });
     await v.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({state:"attached"});
     await settle(v);
+    await this.plant?.visitor?.(v);
     return draw(v, one.q, this.row);
+  }
+  /** The visitor's page; and once for each movement the same in Play. */
+  private async seen(value: Value) {
+    const saw = await this.live();
+    if (!moves(this.row) || this.played || this.plant || value === null || value === "none" || this.value(await this.read()) !== value) return { saw };
+    this.played = true;
+    const inside = await inPlay(this.w.s, this.one, this.width, p => p.addInitScript(places), frame => draw(frame, this.one.q, this.row)).catch(e => "not opened: " + brief(e));
+    return inside === value ? { saw } : { saw, no: "like Play, which shows " + inside };
   }
   private begin(pressed: string) {
     this.state = { pressed, panel: "?", stored: "?", canvas: "?", visitor: "?", issues: [] };
@@ -177,7 +187,7 @@ export class Session {
   private async scene(want: string) {
     const [canvas, visitor] = await Promise.all([this.canvas().catch(e => "error " + brief(e)), this.live().catch(e => "error " + brief(e))]);
     Object.assign(this.state, { canvas, visitor });
-    if (canvas !== want || visitor !== want) this.fail("expected " + want);
+    if (canvas !== (moves(this.row) ? "at rest" : want) || visitor !== want) this.fail("expected " + want);
   }
 
   private async storage(value: Value) {
@@ -223,7 +233,7 @@ export class Session {
     // Listen before the click, and require this section's reply even if
     // another PATCH happened while the confirmation was open.
     const [response] = await Promise.all([
-      p.waitForResponse(r => this.mine(r.request().method(), new URL(r.url()).pathname), { timeout: 10_000 }),
+      p.waitForResponse(r => this.mine(r.request().method(), new URL(r.url()).pathname), { timeout: PATIENCE }),
       saveSection(p),
     ]);
     if (!response.ok()) throw Error("section Save " + response.status());
@@ -235,13 +245,21 @@ export class Session {
   private stand(): Stand {
     return {
       control: () => this.field, settle: async () => { await quiet(this.p); await expandStyle(this.p); await canvasDone(this.p)(); },
-      body: () => this.read(), saveButton: () => this.p.locator("#lg-section-save"), save: () => this.save(),
-      reload: async () => { await reload(this.p); await this.open(); },
+      body: () => this.read(), saveButton: () => this.p.locator("#lg-section-save"),
+      save: async () => { await this.save(); await this.plant?.saved?.(); },
+      names: async () => { await this.plant?.panel?.(this.field); return shown(this.field); },
+      reload: async () => { await this.plant?.reloading?.(); await reload(this.p); await this.open(); },
       put: body => this.w.s.send("PATCH", this.section, body),
-      canvas: async () => ({ saw: await this.canvas() }), visitor: async () => ({ saw: await this.live() }),
+      canvas: async () => ({ saw: await this.canvas() }), visitor: async (_, value) => this.seen(value as Value),
     };
   }
+  /** The record changed behind everybody's back, for a planted fault. */
+  async store(change: (part: Obj) => void) {
+    const body = await this.read(); change(partOf(body));
+    this.w.s.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(N(body.content_json), this.one.id);
+  }
   async exercise(row: Setting, width: number) {
+    this.played = false;
     this.width = width;
     this.row = row;
     this.errors = [];
@@ -256,11 +274,12 @@ export class Session {
       this.finish();
       this.errors.push(...await checkStand({
         id: row.name, control: row.control, width, choices: row.choices, owners: ["content_json.components.1." + row.path],
-        wrong: (_, value, saw) => saw === expected(String(value)) ? "" : expected(String(value)),
+        moves: moves(row),
+        wrong: (_, value, saw, __, side) => moves(row) && side === "canvas" ? saw === "at rest" ? "" : "at rest" : saw === expected(String(value)) ? "" : expected(String(value)),
         older: { name: selected(row, row.older), body: clean => { put(partOf(clean), row.path, row.older); return clean; } },
       }, this.stand()));
-      if (row.measure === "layout") await this.failedSaves();
-      if (width === 1280 && row === this.rows.at(-1)) await this.longSentence();
+      if (!this.plant && row.measure === "layout") await this.failedSaves();
+      if (!this.plant && width === 1280 && row === this.rows.at(-1)) await this.longSentence();
     } catch (e) { this.fail(brief(e)); this.finish(); }
     if (this.errors.length) throw Error(row.name + " " + width + " " + this.errors.join(" | "));
   }
@@ -335,7 +354,8 @@ export class Session {
         await quiet(p);
         if (await all.isVisible()) await all.click();
         await quiet(p);
-        if (!await unconfirmed.count() || !equal(before, await this.read()) || requestOrder.length === n ||
+        const told = await unconfirmed.first().waitFor({ timeout: PATIENCE }).then(() => true, () => false);
+        if (!told || !equal(before, await this.read()) || requestOrder.length === n ||
           (await p.locator("body").innerText()).includes("private error")) this.fail(kind + " failed confirmation check");
         await this.checkPanel(choice);
       }
