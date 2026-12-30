@@ -385,8 +385,15 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     const otherJob = new Set(card ? ["text.size", "text.scale", "text.colour"] : []);
     if (card ? !data.mark : ["part-slider slider", "part-picture picture", "part-in-page-progress slot", "part-in-page-progress progress_track"].includes(element))
       for (const key of ["text.size", "text.scale"]) {
-        if (!keys.has(key) || ["", "@phone", "@desktop"].some(width => data.values[key + width] !== undefined)) continue;
-        idle.add(keys.get(key));
+        const row = keys.get(key);
+        if (!row) continue;
+        if (["", "@phone", "@desktop"].some(width => data.values[key + width] !== undefined)) {
+          if (entry === "part-in-page-progress") row.partSync = () => {
+            if (row.querySelector("[data-look-reset]")?.hidden) row.remove();
+          };
+          continue;
+        }
+        idle.add(row);
         keys.delete(key);
       }
     const original = (id: string) => {

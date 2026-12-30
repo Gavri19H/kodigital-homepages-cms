@@ -71,7 +71,7 @@ const partRoles = Object.fromEntries([...new Set(Object.values(PART_ENTRIES))].m
     added: ["part-columns group_box", "part-in-page-progress progress_track", "part-timer pinned_bar",
       "part-slides slide_control", "part-tick-box answer_picture", "part-yes-no answer_picture",
       "part-multi-select answer_picture"].includes(entry + " " + role),
-  })).sort((a, b) => Number(a.added) - Number(b.added)),
+  })),
 ]));
 // The element a part draws by its kind of text, as its mapped settings say (look/project.ts rowFor).
 const drawnByKind = Object.fromEntries(MAP_ROWS.filter(r => r.role_by_node).map(r => [r.entry, { role: r.role, kinds: r.role_by_node! }]));
@@ -683,23 +683,27 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const slotOnly = entry === "part-divider" && props.variant !== "line" ||
       entry === "part-trust" && props.dyn?.trust_look?.show === "logos" ||
       entry === "part-checkout" && props.show?.plans === false;
-    const role = slotOnly ? "slot" : text ? text.kinds[props.role || "heading"] || text.role
-      : (choices.find(choice => !choice.added && !beside.includes(choice.role) && !hidden.includes(choice.role)) || choices[0]!).role;
     // Save still needs these rows. Offer only the missing elements, and use their original
     // props for both the panel read and the correction, without changing the draft's kind.
     const refused = all().filter(h => h.qid === selected.question_id && !isTiming(h) && reasons[id(h)]);
     const retained = new Map<string, { props: object }>();
-    let offered = choices;
+    const missing = new Set<typeof choices[number]>();
     for (const h of refused) {
-      if (!h.props || offered.some(choice => choice.role === h.role)) continue;
+      if (!h.props || retained.has(h.role) || choices.some(choice => choice.role === h.role)) continue;
       const old = entryOf(types, h) || "";
       const choice = roles[old]?.find(choice => choice.role === h.role);
       if (!choice) continue;
       retained.set(h.role, { props: h.props });
-      offered = [...offered, choice];
+      missing.add(choice);
     }
+    // Read retained choices in catalogue order too. Apply the release order once to the complete list.
+    const extra = missing.size ? Object.values(roles).flat().filter(choice => missing.has(choice)) : [];
+    let offered = [...choices, ...extra].sort((a, b) => Number(a.added) - Number(b.added));
+    const current = offered.filter(choice => !retained.has(choice.role));
+    const role = slotOnly ? "slot" : text ? text.kinds[props.role || "heading"] || text.role
+      : (current.find(choice => !choice.added && !beside.includes(choice.role) && !hidden.includes(choice.role)) || current[0]!).role;
     // Keep the list stable on repeated inspector notifications.
-    if (retained.size && previous?.length === offered.length && offered.every((choice, i) => choice === previous[i])) offered = previous;
+    if (previous?.length === offered.length && offered.every((choice, i) => choice === previous[i])) offered = previous;
     const keeps = (pick: string) => retained.has(pick) || choices.some(choice => choice.role === pick) &&
       (pick === "slot" || !slotOnly && (!text || pick === role || pick === "highlight") && !hidden.includes(pick));
     return { choices: offered, role, text, retained, waiting: refused.at(-1), keeps };

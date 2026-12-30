@@ -7,11 +7,18 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { next, startBoth, WIDTHS, type Both, type Obj } from "./helpers/dyn-look-editor-page";
 import { SEC } from "./helpers/dyn-look-s6-apply";
+import { miniDocument } from "./helpers/mini-dom";
+import { lookPanelRole } from "../src/admin/leadgen/look-panel/model";
+import { lookTabs } from "../src/admin/leadgen/look-panel/shell";
+import { hereTabs } from "../src/admin/leadgen/looks-copy/here-panel";
+import { partPanel } from "../src/admin/leadgen/looks-copy/part-panel";
 
 const LIMIT = 240_000, TYPED = 21, EXACT = "/style/exact-answer-text-size", NAMED = "/style/answer-text-size", COLOUR = "/style/more-style/answer-text-colour";
 /** The element each part's panel opens on. */
 const WORDLESS = [["part-multi-select", "answer_card"], ["part-picture-answers", "answer_card"], ["part-slider", "slider"],
   ["part-picture", "picture"], ["part-in-page-progress", "slot"]] as const;
+const TRACK = ["part-in-page-progress", "progress_track"] as const;
+const WORDLESS_ROLES = [...WORDLESS, TRACK] as const;
 const WORDED = [["part-choice", "answer_card"], ["part-yes-no", "answer_card"], ["part-button", "button"],
   ["part-question-group", "group_box"]] as const;
 const CARDS = [["part-multi-select", "Alpha one"], ["part-picture-answers", "Beta one"]] as const;
@@ -19,6 +26,57 @@ const CARDS = [["part-multi-select", "Alpha one"], ["part-picture-answers", "Bet
 const LISTS = [["part-multi-select", "list_circles", "Gamma one"], ["part-multi-select", "list_ticks", "Delta one"],
   ["part-picture-answers", "list_circles", "Epsilon one"]] as const;
 const SIZES = ["text.size", "text.scale"];
+
+function progressRows(values: Record<string, number | string>) {
+  const doc = miniDocument(`<div data-builder-studio><div data-insp-entry="part-in-page-progress">
+    <div data-insp-tab="Style"></div><div data-insp-tab="Animation"></div><div id="tabs"></div></div></div>`);
+  const panel = partPanel(doc, {}), host = doc.querySelector("#tabs")!;
+  const role = "progress_track", changes: Record<string, unknown> = {};
+  const model = lookPanelRole(role);
+  model.tabs = model.tabs.map(tab => ({ ...tab, presets: [], keys: tab.keys.filter(k =>
+    SIZES.includes(k.key) || k.key === "size.height") })).filter(tab => tab.keys.length);
+  hereTabs(host, { role, model, view: { values, grey: {}, dots: Object.keys(values) },
+    onRedraw: panel.sync, onChange(key, value) { changes[key] = value; } }, lookTabs);
+  // The mini DOM exposes data attributes only through getAttribute.
+  const create = doc.createElement.bind(doc);
+  doc.createElement = tag => Object.assign(create(tag), { dataset: {} });
+  for (const el of doc.querySelectorAll("div")) Object.assign(el, { parentElement: el.parentNode,
+    dataset: { inspEntry: el.getAttribute("data-insp-entry"), inspTab: el.getAttribute("data-insp-tab"),
+      lookKey: el.getAttribute("data-look-key"), lookEditing: el.getAttribute("data-look-editing") } });
+  panel.arrange(doc.querySelector("[data-insp-entry]"), host, { role, model, values, own: true });
+  const row = (key: string) => doc.querySelector(`[data-insp-tab="Style"] [data-look-key="${key}"]`);
+  return { row, changes };
+}
+
+it.each(["text.size", "text.scale"])("Progress phone-only %s has Reset on either width", key => {
+  for (const desktop of [false, true]) {
+    const phone = key + "@phone";
+    const { row, changes } = progressRows({ [phone]: key === "text.size" ? 23 : 1.2 });
+    if (desktop) row(key)!.querySelector("[data-look-desktop]")!.click();
+    const reset = row(key)!.querySelector("[data-look-reset]")!;
+    expect(reset.hidden).toBe(false);
+    reset.click();
+    expect(changes).toEqual({ [phone]: null });
+    expect(!!row(key)).toBe(false);
+  }
+});
+
+it.each(["", "@desktop"])("Progress track Reset removes the idle row for text.size%s and keeps height", suffix => {
+  const key = "text.size" + suffix;
+  const { row, changes } = progressRows({ [key]: 25, "size.height": "12px" });
+  if (suffix) row("text.size")!.querySelector("[data-look-desktop]")!.click();
+  const reset = row("text.size")!.querySelector("[data-look-reset]")!;
+  expect(reset.hidden).toBe(false);
+  reset.click();
+  expect(changes).toEqual({ [key]: null });
+  expect(!!row("text.size")).toBe(false);
+  expect(!!row("size.height"), "track height is still editable").toBe(true);
+  const height = row("size.height")!.querySelector('input[type="number"]')!;
+  expect(height.value).toBe("12");
+  height.value = "19";
+  height.fire("change");
+  expect(changes["size.height"]).toBe("19px");
+});
 /** Not a list: a button's padding and the tick after a pick are sized by the card's text; a number stored for phones only is kept. */
 const STAY = [["part-multi-select", SIZES, { multi_style: { buttons: true } }, undefined], ["part-picture-answers", SIZES, { answer_motion: { picked: "tick_draws" } }, undefined],
   ["part-multi-select", ["text.size"], {}, { answer_card: { "text.size@phone": 23 } }], ["part-slider", ["text.size"], undefined, { slider: { "text.size@phone": 23 } }]] as const;
@@ -143,6 +201,14 @@ function studio(parts: () => Obj[], older = false) {
       last = JSON.stringify(p);
       return p?.entry === kind && p.looks > 0 && last === before;
     }, { timeout: 45_000, interval: 400, message: kind + ": the panel stands open" }).toBe(true);
+    if (role === TRACK[1] && p!.role === "slot") {
+      const picker = both.editor.locator('.studio-cell-inspector select[data-here-role]').filter({ visible: true });
+      await picker.selectOption(role);
+      await expect.poll(async () => {
+        p = await now();
+        return await picker.isEnabled() && p?.role === role && p.rows.some(r => r.id === "size.height");
+      }, { timeout: 15_000, message: "Progress track is ready" }).toBe(true);
+    }
     expect(p!.role, "the element the panel opens on").toBe(role);
     return p!;
   }
@@ -197,7 +263,7 @@ describe("as the panel opens", () => {
     return none;
   }
 
-  it.each(WORDLESS)("%s: no row for the words of %s, and every size box works", async (kind, role) => {
+  it.each(WORDLESS_ROLES)("%s: no row for the words of %s, and every size box works", async (kind, role) => {
     const p = await s.pick(kind, role);
     expect({ rows: own(p), bare: p.bare }).toEqual({ rows: [], bare: [] });
     expect(await idle(sizes(p)), "boxes that change nothing").toEqual([]);
@@ -223,6 +289,30 @@ describe("as the panel opens", () => {
   it("part-multi-select: the card's rows that work are still there", async () => {
     const rows = (await s.pick("part-multi-select", "answer_card")).rows.map(r => r.id);
     expect(rows).toEqual(expect.arrayContaining(["text.font", "text.case", "text.italic", "text.decoration", "text.balance", "text.weight"]));
+  }, LIMIT);
+});
+
+describe.each(WIDTHS)("browser Progress track at %ipx", width => {
+  const [kind, role] = TRACK;
+  const s = studio(() => [part(kind, {
+    slot: { "text.size@phone": 17 }, progress_track: { "text.size@phone": 23, "text.scale@phone": 1.2 },
+  })], true);
+  it("clears both phone rows in one Save and keeps the slot", async () => {
+    const editor = s.both.editor;
+    await editor.setViewportSize({ width, height: 1000 });
+    await s.pick(kind, "slot");
+    expect(own(await s.pick(kind, role)).sort()).toEqual([...SIZES].sort());
+    for (const key of SIZES) {
+      const row = editor.locator(`.studio-cell-inspector [data-insp-tab="Style"] [data-look-key="${key}"]`);
+      const reset = row.locator("[data-look-reset]");
+      await expect.poll(() => reset.isVisible(), { message: key + " Reset" }).toBe(true);
+      await reset.click();
+      await expect.poll(() => row.count(), { message: key + " removed" }).toBe(0);
+    }
+    await s.save();
+    for (const key of SIZES) expect(s.look(kind)[role]?.[key + "@phone"]).toBeUndefined();
+    expect(s.look(kind).slot["text.size@phone"]).toBe(17);
+    expect(own(await s.pick(kind, role))).toEqual([]);
   }, LIMIT);
 });
 
@@ -338,7 +428,9 @@ describe("an exact size for the answers", () => {
 });
 
 describe.each([["its own", "text.size", 23], ["only a desktop", "text.size@desktop", 25]] as const)("%s text size stored earlier", (_, key, px) => {
-  const s = studio(() => WORDLESS.map(([kind, role]) => part(kind, { [role]: { [key]: px } })));
+  const s = studio(() => WORDLESS.map(([kind, role]) => part(kind, {
+    [role]: { [key]: px }, ...(kind === TRACK[0] ? { progress_track: { [key]: px } } : {}),
+  })));
   const row = () => s.both.editor.locator('.studio-cell-inspector [data-look-key="text.size"]').filter({ visible: true });
   /** The number the row shows; null = no row on show. */
   async function shown() {
@@ -347,10 +439,11 @@ describe.each([["its own", "text.size", 23], ["only a desktop", "text.size@deskt
     if (key.endsWith("@desktop") && await desktop.getAttribute("aria-pressed") !== "true") await desktop.click();
     return row().locator('input[type="number"]').first().inputValue();
   }
-  it.each(WORDLESS)("%s: the row of %s stands, Reset clears it, Undo brings it back", async (kind, role) => {
+  it.each(WORDLESS_ROLES)("%s: the row of %s stands, Reset clears it, Undo brings it back", async (kind, role) => {
     const p = await s.pick(kind, role);
     expect(await shown(), "the stored number").toBe(String(px));
     await row().locator("[data-look-reset]").first().click({ timeout: 10_000 });
+    if (role === TRACK[1]) await expect.poll(() => row().count(), { message: "the empty track row leaves" }).toBe(0);
     await expect.poll(async () => await shown() || "none", { message: "after Reset" }).toBe("none");
     await s.both.editor.locator('[data-studio-act="undo"]').first().evaluate((e: any) => e.click()); // it stands in a menu
     await s.pick(kind, role);
@@ -365,6 +458,6 @@ describe.each([["its own", "text.size", 23], ["only a desktop", "text.size@deskt
     await s.save();
     expect(s.look(kind)[role]?.[key]).toBeUndefined();
     // A save also moves older fields of a part into its look (In-page progress), so only the number is compared.
-    for (const [other, element] of WORDLESS.slice(1)) expect(s.look(other)[element]?.[key], other).toBe(px);
+    for (const [other, element] of WORDLESS_ROLES.slice(1)) expect(s.look(other)[element]?.[key], other).toBe(px);
   }, LIMIT);
 });

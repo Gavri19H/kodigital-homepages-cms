@@ -665,6 +665,14 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       function held(): string[] {
         return [key()].concat(line ? line.own() : []).filter(function (name, i, all) { return values[name] !== undefined && all.indexOf(name) === i; });
       }
+      // Progress has no words. Its size row stays solely for Reset, even for a phone-only value.
+      function resetKeys(): string[] {
+        var active = held();
+        if (active.length || (k.key !== "text.size" && k.key !== "text.scale") ||
+            studioPart?.getAttribute("data-insp-entry") !== "part-in-page-progress") return active;
+        var stored = [k.key + "@phone", k.key, k.key + DESKTOP].find(function (name) { return values[name] !== undefined; });
+        return stored ? [stored] : [];
+      }
       function draw(): void {
         var focusedSwitch = k.control.kind === "toggle" && holder.contains?.(doc.activeElement);
         // A kind that placed the desktop switch in its field gives it back before each drawing.
@@ -709,7 +717,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
           if (typeof bleed === "boolean") holder.appendChild(el("span", { "data-look-note": "" },
             "Edge to edge " + (bleed ? "Yes" : "No") + " wins. Clear it for Exact width."));
         }
-        reset.hidden = !held().length;
+        reset.hidden = !resetKeys().length;
         row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
       }
       desktop.addEventListener("click", function () {
@@ -719,7 +727,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         draw();
         if (desktop.parentNode !== row) desktop.focus(); // moving it lost the focus
       });
-      reset.addEventListener("click", function () { held().forEach(function (name) { set(name, null); }); });
+      reset.addEventListener("click", function () { resetKeys().forEach(function (name) { set(name, null); }); });
       refreshers.push(draw);
       (line ? [holder, desktop, reset] : [label, holder, desktop, reset]).forEach(function (node) { row.appendChild(node); });
       draw();

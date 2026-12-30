@@ -207,6 +207,36 @@ it("an incomplete draft leaves the picker and rows alone", async () => {
   expect(p.row()).toBe(row);
 });
 
+it("Tick box keeps Answer picture last after a refused Answer card on Yes/No", async () => {
+  const p = await mount("TwoButtonYesNo", {});
+  await p.pick("answer_card");
+  await p.edit("9");
+  expect(await p.save()).toContain("Bad value");
+  await p.change({ dyn: { tick_box: {} } });
+  const order = () => p.list().children.map(option => option.value);
+  expect(order()).toEqual(["field_label", "error_text", "answer_tick", "slot", "answer_card", "answer_picture"]);
+  // Hold planning until Save sees both edits, just like edits made while a previous save finishes.
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  Object.assign(p.studio, { saving: () => gate });
+  await p.pick("answer_tick");
+  await p.edit("4");
+  await p.pick("answer_card");
+  await p.edit("3");
+  const before = p.writes.length;
+  expect(p.studio.waiting()).toHaveLength(2);
+  const saved = p.save();
+  resume();
+  expect(await saved).toBe("");
+  expect(p.writes.slice(before)).toEqual(expect.arrayContaining([
+    { role: "answer_tick", changes: { [key]: 4 } },
+    { role: "answer_card", changes: { [key]: 3 } },
+  ]));
+  expect(p.draft.look.answer_tick[key]).toBe(4);
+  expect(p.draft.look.answer_card[key]).toBe(3);
+  expect(p.draft.props).toEqual({ dyn: { tick_box: {} } });
+});
+
 it("Save reveals a refused Heading after switching to Helper until Reset clears it", async () => {
   const p = await mount("TextBlock", { role: "heading" });
   await p.edit("9");
