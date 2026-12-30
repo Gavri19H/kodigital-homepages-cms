@@ -1,7 +1,8 @@
+import * as S941 from "./helpers/s941";
 // T143.1 — a refused page move must be rolled back in just its own funnel.
 // Adapted from T139's five-screen fixture. Only the first version PUT is intercepted.
 import { afterAll, beforeAll, describe, it } from "vitest";
-import type { Locator, Page } from "playwright";
+import type { Locator, Page, Request } from "playwright";
 import { API, EDITOR, button, next, openStage, seen, words, type Stage } from "./helpers/t39-stage";
 import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 
@@ -89,9 +90,11 @@ const alternatives = [
   ["404 error", {...first, status:404}]
 ] as const;
 type Attempt = {path:string; body:string|null; status?:number; finished?:boolean};
+// Just before a held answer is let go: the page gives a save up after 15 s (save-fetch.ts).
+const wanted = (asked:Request|undefined) => check(asked && !asked.failure(),"the held answer was given up by the page before it was let go",asked?.failure());
 async function visit(width:number, reply=first, many=false, pending=false) {
   const s = await openStage({runtimeAssets:true, seedOffers:false, hasTouch:width===390, usVisitor:true});
-  let release!: () => void;
+  let release!: () => void, held:Request|undefined;
   const gate = new Promise<void>(resolve => { release=resolve; });
   const close = async () => { release(); try { await s.close(); } finally { s.db.close(); } };
   try {
@@ -118,10 +121,11 @@ async function visit(width:number, reply=first, many=false, pending=false) {
       puts.push(attempt);
       log.set(request,attempt);
       if (puts.length>1) return route.fallback();
-      if (pending) await gate;
+      if (pending) S941.held("put", "t143 page PUT "+width, request);
+      if (pending) { held=request; await gate; }
       await route.fulfill(reply);
     });
-    return {s,p,cover,width,read,initial,puts,reply,close,release};
+    return {s,p,cover,width,read,initial,puts,reply,close,release,alive:()=>wanted(held)};
   } catch (e) { await close(); throw e; }
 }
 type Visit = Awaited<ReturnType<typeof visit>>;
@@ -298,7 +302,7 @@ async function trial(v:Visit, added?:Side) {
 async function overlap(v:Visit, side:Side) {
   const {p,s,width}=v, title="screens-pages-section-"+side.toLowerCase(), where=title+" "+width;
   const findings:Finding[]=[];
-  let releaseSection!:()=>void, held=false;
+  let releaseSection!:()=>void, held=false, asked:Request|undefined;
   const gate=new Promise<void>(resolve=>{releaseSection=resolve;});
   const creates=(a:{method:string;path:string})=>a.method==="POST" && a.path.split("?")[0]===API+"/sections";
   s.hook.beforeReply=async write=>{
@@ -306,6 +310,7 @@ async function overlap(v:Visit, side:Side) {
     held=true;
     await gate;
   };
+  p.on("request",r=>{ if (creates({method:r.method(),path:new URL(r.url()).pathname})) asked=r; });
   try {
     await openPicker(v);
     await visible(p,picker).getByText(/^\+\s*New section$/i).filter({visible:true}).click();
@@ -317,6 +322,7 @@ async function overlap(v:Visit, side:Side) {
       await waitFor(v,()=>v.puts.length>0,"West + Page sent");
     }
     findings.push(...await dot(p,"pending"));
+    wanted(asked);
     const answer=p.waitForResponse(r=>creates({method:r.request().method(),path:new URL(r.url()).pathname}));
     releaseSection();
     const response=await answer, data=await response.json();
@@ -327,6 +333,8 @@ async function overlap(v:Visit, side:Side) {
     same(v.read(),v.initial,"no placement written while held");
     findings.push(...await dot(p,"pending"));
     await picture(p,title+"-pending");
+    await S941.slow("put"); S941.said("put");
+    v.alive();
     v.release();
     await answered(v,1);
     findings.push(...await feedback(p,true,side));
@@ -768,9 +776,9 @@ function design(width:number, screen:Screen, state:State) {
     afterAll(async()=>{
       if (!v) return;
       try {
-        if (state==="pending") { v.release(); await answered(v,1); }
+        if (state==="pending") { await S941.slow("put"); S941.said("put"); v.alive(); v.release(); await answered(v,1); }
       } finally { await v.close(); }
-    },15000);
+    },15000+Number(process.env.S941_SLOW_MS||0));
     for (const rule of rules) it("Design "+rule+" "+where,async()=>{
       await prove(v,screen,state,region,rule,where);
       const red=found.filter(f=>f.rule===rule || f.rule==="Clear");
@@ -801,7 +809,7 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     catch (e) {
       throw new Error(String(e)+" — "+JSON.stringify({puts:v.puts,stored:v.read(),board:await seen(v.p),errors:v.p.said}));
     } finally { await v.close(); }
-  },30000);
+  },30000+Number(process.env.S941_SLOW_MS||0));
   for (const screen of ["screens-pages","top-screens"] as const)
     for (const state of ["open","many","pending","refused","saved-empty","west"] as const)
       design(width,screen,state);

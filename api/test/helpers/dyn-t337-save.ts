@@ -1,4 +1,5 @@
 // T337: the panel's Save, on a setting of words and on a number. Written blind, from the page and its cases.
+import type { Request } from "playwright";
 import { setup, Row, type Setting } from "./dyn-t309-table";
 import { picsDir, world, type Obj, type Tab, type World } from "./dyn-t226-page";
 import { editor } from "./t41-stage";
@@ -52,6 +53,9 @@ export class SaveRow extends SizeRow {
   private mark = 0; private loads = 0; private loadsAt = 0;
   /** Holds the refusal (fault 400) back until this ends. */
   hold: (() => Promise<unknown>) | null = null;
+  private held: Request | null = null;
+  /** Just before the refusal is let go: the page gives a Save up after 15 s (save-fetch.ts). */
+  alive() { const lost = this.held?.failure(); if (lost) throw Error("the held answer was given up by the page before it was let go: " + lost.errorText); }
   /** Did the page say 'Saved.' since the last press? */
   saved = false;
   /** Before the last PATCH: what the page asked for since the answer before it, and since the press. */
@@ -78,7 +82,7 @@ export class SaveRow extends SizeRow {
       // 500: the reading after it fails too, else the page may rightly know that nothing was stored.
       if (patch && this.fault === "400" || this.fault === "500") {
         const code = Number(this.fault);
-        if (patch && this.hold) await this.hold();
+        if (patch && this.hold) { this.held = r; await this.hold(); }
         one.status = code;
         return route.fulfill({ status: one.status, contentType: "application/json", body: N({ error: "words of the server" }) });
       }
