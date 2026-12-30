@@ -95,6 +95,7 @@ import { decideEngine } from "../../public/leadgen/look/engine";
 import { funnelPageEngine } from "./sections-handlers";
 import { funnelEngines, funnelsDrawingLooks } from "../../public/leadgen/look/engine-guard";
 import { picturePreviewBranding } from "./picture-preview-branding";
+import { withRequestReadCache } from "./request-read-cache";
 import { flattenComponents } from "../../public/leadgen/components/content-schema";
 
 // ---------------------------------------------------------------------------
@@ -604,9 +605,11 @@ async function studioCanvasEngine(db: D1Database, cache: KVNamespace, quoteId: n
     .bind(quoteId).all<{ id: number; public_id: string }>();
   // An A/B test with an older and a newer version has no one engine either.
   const ids = (results ?? []).map(row => row.id);
+  const reading = Promise.all((results ?? []).map(row => funnelPageEngine(db, cache, row.public_id)));
+  reading.catch(() => {}); // awaited below; a failure is thrown there
   const [whole, looks] = await Promise.all([funnelEngines(db, { CACHE: cache }, ids), funnelsDrawingLooks(db, { CACHE: cache }, ids)]);
   if ([...whole].some(([id, engine]) => engine === "classic" && looks.get(id))) return undefined;
-  const pages = await Promise.all((results ?? []).map(row => funnelPageEngine(db, cache, row.public_id)));
+  const pages = await reading;
   const engines = new Set(pages.map(page => page === null ? "none" : !page.config ? "dyn"
     : decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker })));
   const [first] = pages;
@@ -653,26 +656,43 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   // requests it makes, stay those of the link that opened it.
   const ruleQuoteId = inspectorEnabled && quoteId === 0 && data.section !== null && c.req.query("quote_id") === undefined
     ? await sectionOnlyQuoteId(c.env.DB, data.section.id) : quoteId;
-  const ruleFields = (await Promise.all(providers.map(provider => provider.fields({ db: c.env.DB, quoteId: ruleQuoteId })))).flat();
-  // #14: the default editor only; the classic ?inspector=1 editor makes no extra query and keeps its bytes (X5).
-  const mapsFillFields = inspectorEnabled ? await quoteQuestionFields(c.env.DB, ruleQuoteId).catch(() => []) : [];
-  const ruleQuoteAttr = ruleQuoteId > 0 && ruleFields.length ? ` data-lg-quote-id="${ruleQuoteId}"` : "";
   const s = data.section;
   const isNew = s === null;
   const view = toStudioView(s);
+  // None of these reads needs another's result: they start together, and each is awaited where its value is used.
+  // Those without a fallback still fail the page there; the empty catch only covers an earlier failure.
+  const ruleFieldsRead = Promise.all(providers.map(provider => provider.fields({ db: c.env.DB, quoteId: ruleQuoteId })));
+  ruleFieldsRead.catch(() => {});
+  // #14: the default editor only; the classic ?inspector=1 editor makes no extra query and keeps its bytes (X5).
+  const reads = inspectorEnabled ? {
+    mapsFillFields: quoteQuestionFields(c.env.DB, ruleQuoteId).catch(() => []),
+    branding: flattenComponents(view.content.components).some(part => part.type === "ImageBlock" && part.props?.source === "auto_logo")
+      ? picturePreviewBranding(c.env.DB, view.public_id, quoteId) : undefined,
+    usage: s ? apiJson<{ live_funnels: number }>(
+      c.env, `/api/admin/leadgen/sections/${encodeURIComponent(s.public_id)}/usage`,
+    ).catch(() => null) : null,
+    // R5-REV-B: opened from the Sections list, the section's only quote picks the start theme too (preview only).
+    previewThemeId: studioPreviewThemeId(c.env.DB, c.env.CACHE, ruleQuoteId).catch(() => undefined),
+    // Fix round 2 (fix1d R-i): the kinds a look is stored for at the quote's funnel scope; their old controls are hidden.
+    lookKinds: storedLookKinds(c.env.DB, c.env.CACHE, { quoteId }).catch(() => []),
+    // R-h′: the canvas decides its engine as the visitor page does.
+    canvasEngine: studioCanvasEngine(c.env.DB, c.env.CACHE, ruleQuoteId).catch(() => undefined),
+    funnelChoices: placementFunnelChoices(c.env.DB),
+  } : undefined;
+  reads?.branding?.catch(() => {});
+  reads?.funnelChoices.catch(() => {});
+  const ruleFields = (await ruleFieldsRead).flat();
+  const mapsFillFields = reads ? await reads.mapsFillFields : [];
+  const ruleQuoteAttr = ruleQuoteId > 0 && ruleFields.length ? ` data-lg-quote-id="${ruleQuoteId}"` : "";
   const overrides = s?.design_overrides_json;
   if (inspectorEnabled && overrides && typeof overrides === "object" && "verticalAlign" in overrides && overrides.verticalAlign === "center") {
     view.design_overrides = { verticalAlign: "center" };
   }
-  if (inspectorEnabled && flattenComponents(view.content.components).some(part => part.type === "ImageBlock" && part.props?.source === "auto_logo")) {
-    view.picture_branding = await picturePreviewBranding(c.env.DB, view.public_id, quoteId);
-  }
+  if (reads?.branding) view.picture_branding = await reads.branding;
   let live = false;
   let usageNotice = "";
-  if (inspectorEnabled && s) {
-    const usage = await apiJson<{ live_funnels: number }>(
-      c.env, `/api/admin/leadgen/sections/${encodeURIComponent(s.public_id)}/usage`,
-    ).catch(() => null);
+  if (reads && s) {
+    const usage = await reads.usage;
     const count = usage?.ok ? usage.body?.live_funnels : undefined;
     if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0) {
       live = count > 0;
@@ -681,10 +701,8 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
       usageNotice = '<p id="lg-section-usage-warning" class="alert alert-warning" role="alert">Could not check where this section is used — keys stay locked.</p>';
     }
   }
-  // R5-REV-B: opened from the Sections list, the section's only quote picks the start theme too (preview only).
-  const previewThemeId = inspectorEnabled ? await studioPreviewThemeId(c.env.DB, c.env.CACHE, ruleQuoteId).catch(() => undefined) : undefined;
-  // Fix round 2 (fix1d R-i): the kinds a look is stored for at the quote's funnel scope; their old controls are hidden.
-  const lookKinds = inspectorEnabled ? await storedLookKinds(c.env.DB, c.env.CACHE, { quoteId }).catch(() => []) : [];
+  const previewThemeId = await reads?.previewThemeId;
+  const lookKinds = reads ? await reads.lookKinds : [];
   const inspector = inspectorEnabled ? {
     entries: studioInspectorEntries(),
     sectionPublicId: view.public_id,
@@ -697,8 +715,8 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   } : undefined;
   // R5-REV-D: the canvas's first paint draws that theme, as its re-render (theme_id) does.
   const savedCanvasTheme = previewThemeId === undefined ? undefined : await studioCanvasTheme(c.env.CACHE, previewThemeId).catch(() => undefined);
-  // R-h′: and decides its engine as the visitor page does (with no saved theme, the theme carries the engine alone).
-  const canvasEngine = inspectorEnabled ? await studioCanvasEngine(c.env.DB, c.env.CACHE, ruleQuoteId).catch(() => undefined) : undefined;
+  // With no saved theme, the theme carries the engine alone.
+  const canvasEngine = await reads?.canvasEngine;
   const canvasTheme: CanvasTheme | undefined = canvasEngine === undefined ? savedCanvasTheme : { ...savedCanvasTheme, engine: canvasEngine };
   // §7.4 "Normal designers see NO ids": the top bar carries the status badge
   // only — the public id lives on the Advanced surfaces (inspector Advanced
@@ -732,8 +750,8 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
 </div>`;
   // FULL-FO (C-28): the flag-on Studio's Section library screen runs the Sections list page's own code (shared module):
   // its "Copy into a funnel" dialog, row actions and analytics. The flag-off Studio is unchanged.
-  const library = inspectorEnabled
-    ? `<style>${SECTION_LIST_STYLES}</style>${renderSectionPlacementDialog(await placementFunnelChoices(c.env.DB))}` : "";
+  const library = reads
+    ? `<style>${SECTION_LIST_STYLES}</style>${renderSectionPlacementDialog(await reads.funnelChoices)}` : "";
 
   return leadgenStandalonePageShell({
     content: content + library,
@@ -779,6 +797,9 @@ export async function leadgenSectionsNewPage(c: UiContext): Promise<Response> {
 // §8.7 mapping panel; D1 renders the summary + preserves answer_maps.)
 export async function leadgenSectionEditorPage(c: UiContext): Promise<Response> {
   const idParam = c.req.param("id") ?? c.req.query("section") ?? ""; // ?section= : the developer page
+  // Its internal requests and reads ask for the same rows: each is read once, for this request only (request-read-cache.ts).
+  const db = (c.env as { DB?: D1Database }).DB;
+  if (db !== undefined) (c as unknown as { env: unknown }).env = { ...c.env, DB: withRequestReadCache(db) };
   // S2-B4: the editor opens the read-back view (a mapped look control shows its value from the part's new key).
   const got = await apiJson<SectionDetail>(
     c.env,
