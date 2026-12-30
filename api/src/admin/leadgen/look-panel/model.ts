@@ -169,7 +169,8 @@ const KIND_LINKS: readonly { entry?: string; role?: string; control?: RegExp; ki
   { entry: "theme-fonts", kind: "headline" },
   // Four old controls stay in the editor while no look draws them (S0, REQUESTS 1933 and 2207): the pull-up here, and
   // part-number's selected-unit-background, switch-text-size and switch-text-weight, which are not linked to unit_switch.
-  { entry: "part-text", control: /^(?!.*\/pull-up-over-the-part-above$)/, kind: "headline" },
+  // Text's count-up switch is no look value: it stays in the editor beside a stored look.
+  { entry: "part-text", control: /^(?!.*\/(?:pull-up-over-the-part-above|count-up-when-shown)$)/, kind: "headline" },
   // Inline highlights inherit the heading size scaled by the body text controls.
   { entry: "theme-fonts", control: /^theme-fonts\/sizes\/body-text-size(?:-exact)?$/, kind: "highlight" },
   // The page background group's own rows (not its content-area or back-button sub-groups).
