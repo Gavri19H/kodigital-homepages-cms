@@ -478,12 +478,12 @@ export function offerFieldsScript(): string {
       var props = node.props || (node.props = {});
       if ((props.mode || 'buy') === mode) return;
       var paidOffer = !!(props.source && props.source.follow_payment), value = onlyAddon.some(function (key) { return props[key] !== undefined; });
-      var ask = mode === 'one_tap'
-        ? 'Switch to One-tap add-on? This part then sells the add-ons of the offer, not its plans. The picked plans are cleared.'
-        : 'Switch to Buy? This part then sells the plans of the offer, not its add-ons. The picked add-ons are cleared.'
+      var body = mode === 'one_tap'
+        ? 'This part then sells the add-ons of the offer, not its plans. The picked plans are cleared.'
+        : 'This part then sells the plans of the offer, not its add-ons. The picked add-ons are cleared.'
           + (value ? ' The purchase value of the add-on is cleared too.' : '')
           + (paidOffer ? ' Choose an offer afterwards: “Same offer the visitor just paid with” works only for an add-on.' : '');
-      return window.__studio.messages.confirmStep({ title: mode === 'one_tap' ? 'Switch to One-tap?' : 'Switch to Buy?', body: mode === 'one_tap' ? 'The picked plans are cleared.' : 'The picked add-ons and their settings are cleared.', confirm: 'Switch', cancel: 'Cancel' }).then(function (yes) {
+      return window.__studio.messages.confirmStep({ title: mode === 'one_tap' ? 'Switch to One-tap?' : 'Switch to Buy?', body: body, confirm: 'Switch', cancel: 'Cancel' }).then(function (yes) {
         if (!yes) { return; }
         ['products', 'picked_first', 'most_popular', 'picked_first_by_variant'].concat(mode === 'buy' ? onlyAddon : [])
           .forEach(function (key) { delete props[key]; });
