@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        at: [a79bca325, 84d0019b4, ccb214d74, 6b1c7f092, c064ab470, 4345c7c46, 94c3fc082, bcb6c27eb, d02eb0e4e, a5126be6e]
+        at: ["7428a89a4", "9d0c3f6c9", "7316fa2c3", "c33d75caf", "d5dd6244a", "f4e319e32", "8e689fb82", "907598b75", "5c83a6dff", "5eefbc9a1"]
     defaults:
       run:
         working-directory: api
