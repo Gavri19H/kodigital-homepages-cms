@@ -1,0 +1,87 @@
+import subprocess,os,sys,re,signal
+n=int(sys.argv[1]); job="?"
+T16="test/dyn-t16-save-stores-the-press.test.ts"; T19="test/dyn-t19-funnel-page-stores-the-press.test.ts"; B5="test/dyn-look-b5-typed-title.test.ts"; B3="test/dyn-look-b3-loading-bar-editor.test.ts"
+ST="src/admin/leadgen/ui-section-studio.ts"; FU="src/admin/leadgen/quotes-tabs/funnel.ts"; FL="src/admin/leadgen/inspector/widgets/flow-settings.ts"
+LEFT="      markDirty();\n      return false;\n    });\n  });"
+ROUTE='  await page.route("**/*", async (route: Route) => {\n    const r = route.request(), u = new URL(r.url()), method = r.method();\n'
+BODY="Buffer.from(await res.arrayBuffer())"
+FLICK=('await page.addInitScript(SAMPLER);','await page.addInitScript(SAMPLER); await page.addInitScript(`if (window === top) setInterval(() => { if (!document.body) return; let e = document.getElementById("flick"); if (!e) { e = document.createElement("p"); e.id = "flick"; document.body.append(e); } e.textContent = "went wrong " + Date.now(); }, 700)`);')
+ROW7='    const seen = t.seen.length;\n    c.ok("the live question did not come", await press(t));'
+M={
+ "no-saved":(ST,"=== String(state.public_id)) feedback('Saved.');","=== String(state.public_id)) feedback('');"),
+ "wrongly-clean":(ST,LEFT,"      return true;\n    });\n  });"),
+ "early-0":(ST,LEFT,LEFT.replace("markDirty();","markDirty(); setTimeout(function () { feedback('Saved.'); }, 0);")),
+ "early-1500":(ST,LEFT,LEFT.replace("markDirty();","markDirty(); setTimeout(function () { feedback('Saved.'); }, 1500);")),
+ "late-typing-goes-along":(ST,"saveOwners({ except: ['section'], press: ownersPress })","saveOwners({ except: ['section'] })"),
+ "no-dot":(ST,"        dirty = !off;","        dirty = false;"),
+ "dot-never-lit":(ST,"el.setAttribute('data-dirty', dirty ? 'true' : 'false');","el.setAttribute('data-dirty', 'false');"),
+ "early-visible":(ST,LEFT,LEFT.replace("markDirty();","markDirty(); setTimeout(function () { var line = document.getElementById('lg-section-error'); line.textContent = 'Saved.'; line.hidden = false; }, 1500);")),
+ "row7-waits":(T16,ROW7,ROW7.replace("await press(t)","await pressAndWaitForSaved(t)")),
+ "t19-slow":(T19,'    const res = t.refuse && --t.refuse','    await new Promise(k => setTimeout(k, 800));\n    const res = t.refuse && --t.refuse'),
+ "diag":(B5,'    const shown = async () => [','    const diag = () => page.evaluate(`JSON.stringify({ entries: [...document.querySelectorAll("[data-insp-entry]")].filter(e => e.checkVisibility()).map(e => e.getAttribute("data-insp-entry")), tabs: [...document.querySelectorAll("[data-insp-tab-btn]")].filter(e => e.checkVisibility()).map(e => e.getAttribute("data-insp-tab-btn") + "/" + (e.getAttribute("aria-selected") || e.getAttribute("aria-pressed") || e.className)), labels: document.querySelectorAll("input[data-choice-field=label]").length, picked: [...document.querySelectorAll("[data-outline-row][aria-selected=true],[data-outline-row][aria-current=true],[data-outline-row].is-selected")].map(e => e.textContent.trim().slice(0, 40)) })`);\n    const shown = async () => { if (!await labels().nth(0).isVisible()) { console.log("DIAG now " + await diag()); await page.waitForTimeout(6000); console.log("DIAG 6 s later " + await diag()); } return [await labels().nth(0).inputValue({ timeout: 5000 }), await labels().nth(1).inputValue({ timeout: 5000 })]; }; const shownOld = async () => ['),
+ "screen-left-out":(FL,"optional(row, 'back', view.value === 'chosen' && view.chosen.value);","optional(row, 'back', false);"),
+ "newline-lost":(ST,"if (body.subheadline_text === '') body.subheadline_text = null;","if (body.subheadline_text === '') body.subheadline_text = null; if (body.headline_text) body.headline_text = body.headline_text.split(String.fromCharCode(10)).join(' ');"),
+ "name-lost":(ST,"        visit(node.children, remember);","        if (!remember && node.props && node.props.dyn) delete node.props.dyn.name;\n        visit(node.children, remember);"),
+ "amp-decoded":(B5,BODY,'Buffer.from(req.method() === "GET" ? String(Buffer.from(await res.arrayBuffer())).replace(/&amp;amp;/g, "&amp;").replace(/\\\\u0026amp;/g, "\\\\u0026") : new Uint8Array(await res.arrayBuffer()))'),
+ "height-6-on-reopening":(B3,BODY,'Buffer.from(req.method() === "GET" ? String(Buffer.from(await res.arrayBuffer())).replace(/(height_px\\\\*":\\s*)8/g, (_: string, a: string) => a + "6") : new Uint8Array(await res.arrayBuffer()))'),
+ "t19-early":(FU,"      saveBtn.disabled = true;\n      var warned = 0;","      saveBtn.disabled = true;\n      byId('lg-quote-ok').textContent = 'Saved.'; byId('lg-quote-ok').hidden = false;\n      var warned = 0;"),
+ "t19-no-saved":(FU,"' : 'Saved.');\n        // 05 5.2","' : 'Stored.');\n        // 05 5.2"),
+ "restless16":(T16,)+FLICK, "restless19":(T19,)+FLICK,
+ "hold":(T16,ROUTE,ROUTE+'    if (t.loads && r.isNavigationRequest() && r.frame() === page.mainFrame()) await new Promise(k => setTimeout(k, 3500));\n'),
+}
+def out(*a): print("R",job,*a,flush=True)
+def show(tag,txt):
+    txt=re.sub(r"\x1b\[[0-9;]*m","",txt)
+    for l in txt.splitlines():
+        if re.match(r"\s*[✓×] test/",l): out(tag,l.strip()[:1]+" "+l.split(" > ",1)[-1][:150])
+        elif re.match(r"\s*→",l) or re.match(r"\s*(Tests|Test Files)  ",l): out(tag,l.strip()[:600])
+        elif re.match(r"T1[69] row .*WRONG",l): out(tag,"WHY",l.split(" | ")[0],"||",l.split(" || ",1)[-1][:900])
+        elif "DIAG" in l: out(tag,l.strip()[:700])
+        elif re.search(r"Error: ",l) and "stderr" not in l: out(tag,"E",l.strip()[:300])
+def cmd(f,t): return ["npx","vitest","run",f]+(["-t",t] if t else [])
+def go(tag,f,t=None): show(tag,subprocess.run(cmd(f,t),text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT).stdout)
+def fault(names,f,t,old=False,tag=None):
+    if old: open(T16,"w").write(open("old-t16.ts").read())
+    for x in names:
+        p,a,b=M[x]; s=open(p).read()
+        if s.count(a)!=1: out("PLANT-FAILED",x,s.count(a)); subprocess.run(["git","checkout","-q","--","src","test"]); return
+        open(p,"w").write(s.replace(a,b))
+    go((tag or "")+"+".join(names)+(" OLD-TEST" if old else ""),f,t); subprocess.run(["git","checkout","-q","--","src","test"])
+FILL="while true; do npx vitest run test/dyn-t309-2d-beside-space.test.ts >/dev/null 2>&1; done"
+def bg(c): return subprocess.Popen(c,shell=True,preexec_fn=os.setsid)
+NOT="row 2: |row 3 like row 2|row 4: |row 5: |row 6: "
+def busy(i):
+    import threading
+    def lane(parts,fill):
+        for f,t in parts: go(f"busy{i}",f,t)
+        if fill:
+            p=bg(FILL); fills.append(p)
+    fills=[]; done=[]
+    a=threading.Thread(target=lane,args=([(T16,None)],False)); b=threading.Thread(target=lane,args=([(B5,"at 390"),(T19,None)],True)); c=threading.Thread(target=lane,args=([(B5,"at 1280"),(B3,None)],True))
+    for x in (a,b,c): x.start()
+    for x in (b,c,a): x.join()
+    for p in fills: os.killpg(p.pid,signal.SIGKILL)
+def f1(): fault(["no-saved"],T16,"row 2: |row 3 like row 2|row 5, one step|row 6: "); fault(["no-dot"],T16,"row 4: |row 5: |row 6: ")
+def f2(): fault(["wrongly-clean"],T16,NOT); fault(["late-typing-goes-along"],T16,"row 1: |row 2: |row 3 like"); fault(["screen-left-out"],T16,"row 5, one step")
+def f3(): fault(["wrongly-clean","hold"],T16,NOT); fault(["early-0"],T16,NOT)
+def f4(): fault(["wrongly-clean","hold"],T16,NOT,True); fault(["early-1500"],T16,NOT)
+def f5():
+    fault(["t19-early"],T19,"row 8: "); fault(["t19-no-saved"],T19,"row 8: ")
+    fault(["newline-lost"],B5,"a line break typed"); fault(["amp-decoded"],B5,"a title with quotes"); fault(["name-lost"],B5,"the first thing done after opening"); fault(["height-6-on-reopening"],B3,None)
+    fault(["restless16"],T16,"row 5: "); fault(["restless19"],T19,"row 8: ")
+    p=[bg(FILL),bg(FILL)]; fault(["wrongly-clean"],T16,NOT,tag="BUSY "); [os.killpg(x.pid,signal.SIGKILL) for x in p]
+def slow(names,t):
+    p=[bg(FILL),bg(FILL)]; fault(names,T16,t,tag="BUSY "); [os.killpg(x.pid,signal.SIGKILL) for x in p]
+def undo(old):
+    p=[bg(FILL),bg(FILL)]
+    if old: subprocess.run(["git","checkout","-q","HEAD~1","--","src","test"],check=True)
+    q,a,b=M["diag"]; t=open(q).read(); assert t.count(a)==1; open(q,"w").write(t.replace(a,b))
+    for _ in range(4): go("BUSY "+("version of the full run" if old else "new version"),B5,"Undo once takes back")
+    [os.killpg(x.pid,signal.SIGKILL) for x in p]
+def seven():
+    p=[bg(FILL),bg(FILL)]
+    for _ in range(5): fault(["row7-waits"],T16,"row 7: ",tag="BUSY ")
+    [os.killpg(x.pid,signal.SIGKILL) for x in p]
+JOBS=[("m",seven),("m",seven),("m",lambda:fault(["row7-waits","no-saved"],T16,"row 7: "))]
+if __name__=="__main__":
+    job,fn=JOBS[n]; fn()
