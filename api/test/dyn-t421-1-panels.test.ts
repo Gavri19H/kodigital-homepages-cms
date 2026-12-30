@@ -6,6 +6,7 @@ import { openSection, pick, toScreenSettings, type, START, REFUSED, SAVED, LOST 
 import { check, row } from "./helpers/dyn-t421-cases";
 import { design, record, result } from "./helpers/dyn-t421-page";
 import type { Page, Tab } from "./helpers/t39-stage";
+import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 
 const widths=[390,1280] as const;
 const time=90000;
@@ -16,11 +17,19 @@ const selection=async(p:Page, how:string)=>{
   const state={active,section:await visible(p,sectionRoot).count(),layers:await visible(p,ready).evaluateAll((es:any[])=>es.some(e=>e.closest('[data-outline-selected],[aria-selected=true],[aria-current=true]')||e.querySelector('[data-outline-selected],[aria-selected=true]')))};
   check(how,state,"Section Content with Section marked in Layers",state.section===1&&state.layers&&active.join().trim()==="Content");
 };
+// This stage answers only /admin, so the editor's own Inter gets lost on the way. Serve the real file, so that the check for Inter counts.
+async function withInter(s:Awaited<ReturnType<typeof openSection>>){
+  await s.page.context().route("**/lg/runtime/lgfonts/**",async r=>{
+    const res=await leadgenPublicRouter.request(new URL(r.request().url()).pathname,undefined,{...s.db.environment as object,EDGE_INNER:"1"} as never,{waitUntil(){},passThroughOnException(){},props:{}} as never);
+    await r.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:Buffer.from(await res.arrayBuffer())});
+  });
+  await s.open();
+}
 const field=(p:Page,name:string)=>area(p).getByLabel(name,{exact:true}).or(
-  area(p).locator('[data-insp-control],.form-group').filter({has: p.getByText(name,{exact:true})}).locator('input:not([type=hidden]),textarea,select,[contenteditable=true]')
+  area(p).locator('[data-insp-control],.form-group').filter({has: p.getByText(name,{exact:true})}).locator('input:not([type=hidden],[data-bound-toggle]),textarea,select,[contenteditable=true]')
 ).filter({visible:true}).first();
 async function jump(p:Page,root:string){
-  const link=visible(p,root+" :is(a,button,[role=link])").filter({hasText:/Section/i});
+  const link=visible(p,root+" :is(a,button,[role=link]):not([role=tab])").filter({hasText:/Section/i});
   check("Find Section link",await link.allInnerTexts(),"a link to Section",await link.count()>0);
   await link.first().click(); await visible(p,sectionRoot).first().waitFor(); await settle(p);
 }
@@ -31,6 +40,7 @@ for(const [index,width] of widths.entries()) describe(index===0?"piece 2":"piece
     const observe=(n:number,how:string,fn:()=>Promise<void>)=>record(errors,n,how,fn);
     const home=async()=>{await visible(p,ready).first().click();await settle(p);};
     try{
+      await withInter(s);
       await observe(1,"Layers → Section",async()=>{
         await home();
         const text=await area(p).innerText();
@@ -43,7 +53,8 @@ for(const [index,width] of widths.entries()) describe(index===0?"piece 2":"piece
           const count=await field(p,label).count();
           check("Find "+label,count,"editable in Section",count===1);
         }
-        await design(p,"section",panel,true,true);
+        // On a phone the panel stands under the canvas; its end inside the window is a rule of 1280 only (as in T138, T215 and T368).
+        await design(p,"section",panel,width===1280,true);
       });
       for(const [label,id,value] of [["Title","headline",START.headline_text],["Subtitle","subheadline",START.subheadline_text]] as const){
         const root='[data-insp-entry=part-'+id+']';
@@ -159,10 +170,15 @@ for(const [index,width] of widths.entries()) describe(index===0?"piece 4":"piece
     try{
       await record(buttonErrors,5,"Pick Button",async()=>{
         const bounds=await p.evaluate(`(()=>{
-          const panel=document.querySelector(".studio-cell-inspector"),tabs=panel.querySelector(".studio-tabs")||panel.querySelector("[data-insp-tab-btn]").parentElement;
-          const entry=panel.querySelector("[data-insp-entry]"), r=entry.getBoundingClientRect(), left=r.left+parseFloat(getComputedStyle(entry).paddingLeft);
-          const handles=[...document.querySelectorAll("[data-field-resize-handle],[data-resize-handle]")].filter(e=>e.checkVisibility()).map(e=>e.getBoundingClientRect());
+          const panel=document.querySelector(".studio-cell-inspector"),shown=css=>[...panel.querySelectorAll(css)].find(e=>e.checkVisibility()),tabs=shown(".studio-tabs");
+          const entry=shown("[data-insp-entry]"), r=entry.getBoundingClientRect(), left=r.left+parseFloat(getComputedStyle(entry).paddingLeft);
           const frames=[...document.querySelectorAll(".studio-cell-canvas iframe")].filter(f=>f.checkVisibility()&&f.contentDocument);
+          // The Button's handle stands in the canvas; m05.ts takes the name data-field-resize-handle off it.
+          const grips="[data-field-resize-handle],[data-resize-handle],[data-m04-height-handle]";
+          const handles=[...document.querySelectorAll(grips)].filter(e=>e.checkVisibility()).map(e=>e.getBoundingClientRect()).concat(frames.flatMap(frame=>{
+            const fr=frame.getBoundingClientRect(),sx=fr.width/frame.offsetWidth,sy=fr.height/frame.offsetHeight;
+            return [...frame.contentDocument.querySelectorAll(grips)].filter(e=>e.checkVisibility()).map(e=>e.getBoundingClientRect()).map(b=>({left:fr.left+b.left*sx,right:fr.left+b.right*sx,top:fr.top+b.top*sy,bottom:fr.top+b.bottom*sy}));
+          }));
           const text=frames.flatMap(frame=>{
             const doc=frame.contentDocument,fr=frame.getBoundingClientRect(),sx=fr.width/frame.offsetWidth,sy=fr.height/frame.offsetHeight;
             return [...doc.querySelectorAll("button,[role=button],.lg-continue")].filter(e=>e.checkVisibility()&&e.innerText.trim()).flatMap(e=>{
@@ -182,9 +198,11 @@ for(const [index,width] of widths.entries()) describe(index===0?"piece 4":"piece
         await design(p,"show-when");
       });
       await record(buttonErrors,10,"Add → Pop-up",async()=>{
-        const search=visible(p,"[data-part-search]").first();
-        if(!await search.count())await visible(p,'[data-rail-tab=add]').first().click();
-        await search.fill("Pop-up");await visible(p,"[data-part-results] [data-part-popup]").first().click();await settle(p);
+        // Add has no search box in sight: Pop-up stands in a group, which may be closed.
+        await visible(p,'[data-rail-tab=add]').first().click();await settle(p);
+        const popup=visible(p,"[data-part-groups] [data-part-popup]").first();
+        if(!await popup.count())await visible(p,"[data-part-groups] details:has([data-part-popup]) > summary").last().click();
+        await popup.click();await settle(p);
         const setting=visible(p,sectionRoot).getByText("Show as",{exact:true});
         if(!await setting.count()){
           const go=visible(p,"button,a,[role=link]").filter({hasText:/Show as|Open Section|Section settings/i});
@@ -201,7 +219,9 @@ for(const [index,width] of widths.entries()) describe(index===0?"piece 4":"piece
         await p.keyboard.press("Delete");await settle(p);
         const removed=await visible(p,'[data-outline-qid="'+id+'"]').count()===0;
         await record(buttonErrors,8,"Delete",async()=>{check("Delete Button",removed,"removed",removed);await selection(p,"Delete");});
-        await visible(p,"[data-studio-act=undo]").first().click();await settle(p);
+        const undo=visible(p,"[data-studio-act=undo]").first();
+        if(!await undo.count())await visible(p,'summary[title="More actions"]').first().click(); // Undo stands under ⋯
+        await undo.click();await settle(p);
         check("Undo",await visible(p,'[data-outline-qid="'+id+'"]').count(),"Button restored",await visible(p,'[data-outline-qid="'+id+'"]').count()>0);
         await selection(p,"Undo");await design(p,"undo");
       });
@@ -210,6 +230,8 @@ for(const [index,width] of widths.entries()) describe(index===0?"piece 4":"piece
   for(const n of [3,5,8,10])it(row(n,width),()=>result(buttonErrors,n));
 });
 
+// Two settings, not one twice: Saved value of Starts at and of Ends at, and Plan text of each plan. Once in each of these rows, or red.
+const ownRows:Record<string,string>={"line-chart":"[data-insp-control]:has(> .form-label + [data-insp-widget-slot=value-ref])","plan-cards":"[data-plan-key]"};
 const parts="button picture-answers headline subheadline text picture card slides foldout sticky line-chart bars-chart rating plan-cards".split(" ");
 for(const [index,width] of widths.entries())describe(index===0?"piece 6":"piece 7",()=>{
   const room=lab();
@@ -224,38 +246,85 @@ for(const [index,width] of widths.entries())describe(index===0?"piece 6":"piece 
           await only(q,["After"]);
           const wrong=await area(q).locator("details[open]").filter({has:q.locator(":scope > summary",{hasText:/^After$/})}).locator("[data-insp-control]").evaluateAll((es:any[])=>es.map(e=>e.dataset.inspControl).filter(id=>id.includes("/content/")&&!id.endsWith("/after")&&!id.endsWith("/advanced")));
           check("Open After",wrong,"no unrelated Content fields",!wrong.length);
+          // Rows of the Action tab that say nothing about what comes after: they belong in More.
+          const mixed=await area(q).locator("details[open]").filter({has:q.locator(":scope > summary",{hasText:/^After$/})}).evaluateAll((es:any[])=>es.flatMap(e=>e.innerText.split("\n").map((t:string)=>t.trim())).filter(t=>/^(Can be tapped|Wait after the button appears|Button wait|Only after these answers|Matching answers|Show at least|Minimum bars|Redraws? (at once|on change).*)$/.test(t)));
+          await record(errors,6,part+" After",async()=>check("Read After",mixed,"these rows in More",!mixed.length));
         }
         check("Read folds",top,"More before After if both present",!top.includes("After")||!top.includes("More")||top.indexOf("More")<top.indexOf("After"));
-        await design(q,"fold-"+part);
+        await design(q,"fold-"+part,panel,false,false,ownRows[part]);
       });
     }finally{await p?.context().close();}
     result(errors,6);
   },190000);
   it(row(2,width),async()=>{
+    // Offer from lists only an active auction with a member (sources-handler.ts): make one in the stage's own store.
+    const offer=Object.values(room.ids.offers)[0]!;
+    const made=await room.s.send("POST","/auctions",{auction_name:"Sample auction",quote_id:room.s.rowId("leadgen_quotes",room.ids.quote),status:"active"});
+    await room.s.send("PUT",`/dyn/l8/auctions/${made.public_id}/members`,{members:[{offer,share:100}]});
     const p=await room.pick(width,"part-addon-offer","Content");
+    const errors=new Map<number,string[]>();
     try{
       await unfoldAll(p);
       const body=area(p),words=await body.innerText();
       const widths=await visible(p,"[data-l9-compare-at]").evaluateAll((es:any[])=>es.map(e=>Math.round(e.getBoundingClientRect().width)));
-      const bill=await body.getByText("Billing",{exact:true}).first().boundingBox();
+      const bill=await body.getByText("Billing",{exact:true}).filter({visible:true}).last().boundingBox(); // the first is the fold's own name
       const one=await body.getByText("One payment",{exact:true}).first().boundingBox();
-      check("Open Add-on prices",[words,widths],"Billing left, One payment right, plain prices and equal boxes",!!bill&&!!one&&one.x>bill.x&&Math.abs(bill.y-one.y)<5&&!/from the offer|Feature unlock|One of several options/i.test(words)&&widths.length>=2&&new Set(widths).size===1);
+      await record(errors,2,"Prices",async()=>check("Open Add-on prices",[words,widths],"Billing left, One payment right, plain prices and equal boxes",!!bill&&!!one&&one.x>bill.x&&Math.abs(bill.y-one.y)<5&&!/from the offer|Feature unlock|One of several options/i.test(words)&&widths.length>=2&&new Set(widths).size===1));
       const choice=body.locator('[data-insp-control$="/visitor-picks"]');
       const list=choice.locator("select:visible");
-      const offer=body.locator('[data-insp-control$="/offer-from"]');
-      const auction=offer.getByText(/auction/i).filter({visible:true}).first();
-      if(await auction.count()){
-        await auction.click();await settle(p);
+      await record(errors,2,"Offer from → the auction",async()=>{
+        const from=body.locator('[data-insp-control$="/offer-from"] select').filter({visible:true}).first();
+        await from.locator('option[value^="auction:"]').first().waitFor({state:"attached"}); // no auction in the list is red, not a skip
+        const before=await from.inputValue();
+        await from.selectOption("auction:"+made.public_id);await settle(p);
         const auctionText=await body.innerText();
+        await from.selectOption(before);await settle(p);
         check("Pick auction",auctionText,"Set by the auction",auctionText.includes("Set by the auction"));
-        await offer.getByText(/specific|fixed|choose|pick an offer/i).filter({visible:true}).first().click();
-        await settle(p);
-      }
-      if(await list.count())await list.first().selectOption({label:"One of several"});
-      else await choice.getByText("One of several",{exact:true}).click();
-      await settle(p);
-      check("Change Visitor picks",await body.innerText(),"updated price rows immediately",await body.innerText()!==words);
-      await design(p,"addon");
+      });
+      // One of several is picked already: change to This add-on and back.
+      const choose=async(label:string)=>{
+        if(await list.count())await list.first().selectOption({label});
+        else await choice.getByText(label,{exact:true}).click();
+        await settle(p);return (await body.locator('[data-insp-control$="/price-lines"]').first().innerText()).split("\n").filter(t=>/^\$/.test(t.trim())).length; // the price rows, not the compare-at boxes
+      };
+      await record(errors,2,"Visitor picks",async()=>{
+      const several=await choose("One of several"),single=await choose("This add-on"),again=await choose("One of several");
+      check("Change Visitor picks",{several,single,again},"updated price rows immediately",single<several&&again===several);
+      });
+      // One name, two settings? The switch of an option and its Compare-at box: each saved by itself, the other's stored value stays.
+      const twoStores:string[]=[];
+      await record(errors,2,"Options: switch and Compare-at",async()=>{
+        const save=async()=>{
+          const [r]=await Promise.all([p.waitForResponse(r=>r.request().method()==="PATCH"),p.locator("#lg-section-save").click()]);await settle(p);
+          check("Save options",r.status(),"200",r.status()===200);
+          return read();
+        };
+        const read=async()=>{
+          const stored=await room.s.send("GET","/sections/"+new URL(p.url()).pathname.match(/sections\/([^/]+)/)![1]);
+          const find=(x:any):any=>typeof x==="string"?(/^[{[]/.test(x)?find(JSON.parse(x)):undefined):x&&typeof x==="object"?(x.type==="Checkout"?x.props:Object.values(x).map(find).find(Boolean)):undefined;
+          const props=find(stored);check("Read the stored add-on",Object.keys(stored),"a Checkout",!!props);
+          return {products:props.products as string[]|undefined,compare:(key:string)=>props.items?.[key]?.compare_at_cents as number|undefined};
+        };
+        const boxes=await visible(p,"[data-l9-compare-at]").evaluateAll((es:any[])=>es.map(e=>({key:e.dataset.l9CompareAt as string,name:e.closest("label").innerText.trim() as string})));
+        check("Read options",boxes,"two options with a Compare-at box",boxes.length===2);
+        const both=(list?:string[])=>!list||list.length===2&&boxes.every(b=>list.includes(b.key)); // no list = every option of the offer
+        for(const [i,{key,name}] of boxes.entries()){
+          const other=boxes[1-i]!.key,cents=1234+i;
+          const flip=body.locator('[data-insp-control$="/add-on"] label').filter({has:p.getByText(name,{exact:true})}).locator("input[type=checkbox]");
+          check("Find the switch "+name,await flip.count(),"one switch, on",await flip.count()===1&&await flip.isChecked());
+          const box=visible(p,'[data-l9-compare-at="'+key+'"]');
+          await box.fill(String(cents/100));await box.blur();
+          const typed=await save();
+          check("Type Compare-at "+name,[typed.products,typed.compare(key)],cents+" stored, both options still on",typed.compare(key)===cents&&both(typed.products));
+          await flip.click();const off=await save();
+          check("Switch off "+name,[off.products,off.compare(key)],"only the other option listed, its Compare-at price kept",JSON.stringify(off.products)===JSON.stringify([other])&&off.compare(key)===cents);
+          await flip.click();const on=await save();
+          check("Switch on "+name,[on.products,on.compare(key)],"both options again",both(on.products)&&on.compare(key)===cents);
+          twoStores.push(name);
+        }
+      });
+      await record(errors,2,"Design",()=>design(p,"addon",panel,false,false,"",twoStores));
     }finally{await p.context().close();}
+    result(errors,2);
   },time);
 });
