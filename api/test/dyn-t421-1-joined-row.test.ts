@@ -72,7 +72,7 @@ it("finds the knob's gradient on anything but a switch", async () => {
 });
 
 /** The look panel's row as the page draws it: the word in a label inside the tab. */
-const bar = (words: string[], { tab = "", label = "", size = 11 } = {}) => `<div style="display:flex;flex-wrap:wrap">${words.map((word, i) => {
+const bar = (words: string[], { tab = "", label = "", size = 10.5 } = {}) => `<div style="display:flex;flex-wrap:wrap">${words.map((word, i) => {
   const l = i === 0, r = i === words.length - 1;
   return `<section style="display:contents"><button data-look-tab-toggle style="flex:1 1 0;margin:0;padding:5px 2px;background:#fff;color:#6b7486;font:600 ${size}px Inter;border:solid #e1e6ee;` +
     `border-width:1px ${+r}px 1px ${+l}px;border-radius:${l ? 7 : 0}px ${r ? "7px 7px" : "0 0"} ${l ? 7 : 0}px;${tab}"><span data-look-tab-label style="${label}">${word}</span></button></section>`;
@@ -81,7 +81,13 @@ const LONG = ["Size", "Incomprehensibilities", "Motion"];
 
 it("judges a joined row as tabs, not as input boxes", async () => {
   expect(await says(bar(["Size", "Text", "Motion"]))).toEqual([]);
-  expect(await says(bar(["Size", "Text"], { size: 10 }))).toEqual(["tab in 10 px instead of 11 or 12: Size", "tab in 10 px instead of 11 or 12: Text"]);
+});
+it("wants 10.5 / 600 in a joined row, 11 or 12 in a loose tab", async () => {
+  expect(await says(bar(["Size", "Text"], { size: 10.5 }))).toEqual([]);
+  expect(await says(bar(["Size", "Text"], { size: 11 }))).toEqual(["tab in 11 px instead of 10.5: Size", "tab in 11 px instead of 10.5: Text"]);
+  expect(await says(bar(["Size", "Text"], { label: "font-weight:700" }))).toEqual(["tab at 700 instead of 600: Size", "tab at 700 instead of 600: Text"]);
+  for (const size of [11, 12]) expect(await says(bar(["Size"], { size, tab: "padding:3px 8px" }))).toEqual([]);
+  expect(await says(bar(["Size"], { size: 10.5, tab: "padding:3px 8px" }))).toEqual(["tab in 10.5 px instead of 11 or 12: Size"]);
 });
 it("finds a cut word in a joined row, and names the padding", async () => {
   const cut = ["cut off: Incomprehensibilities", "tab padding 5x2"];
@@ -93,13 +99,13 @@ it("finds a cut word in a joined row, and names the padding", async () => {
 it("finds a joined row on two lines, and names the padding", async () => {
   const found = await says(bar(["Size", "Text", "States", "Motion"], { tab: "min-width:90px" }));
   expect(found).toEqual(expect.arrayContaining(["tabs in 2 rows", "tab padding 5x2"]));
-  expect(found.filter(s => s.startsWith("tab inside"))).toEqual([]);
+  expect(found.filter(s => /^tab (inside|in|at) /.test(s))).toEqual([]);
 });
 it("finds tabs of different heights", async () => {
   expect(await says(bar(["Size", "Text"]).replace("padding:5px 2px", "align-self:flex-start;padding:1px 2px"))).toContain("tabs of different heights: Size, Text");
 });
 it("wants 3 x 8 inside a loose tab", async () => {
-  const loose = (padding: string) => bar(["Size"], { tab: `padding:${padding}` });
+  const loose = (padding: string) => bar(["Size"], { size: 11, tab: `padding:${padding}` });
   expect(await says(loose("3px 8px"))).toEqual([]);
   expect(await says(loose("5px 2px"))).toEqual(["tab inside 5px x 2px instead of 3 x 8: Size"]);
 });

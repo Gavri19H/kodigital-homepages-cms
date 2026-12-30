@@ -172,6 +172,12 @@ function measure(o: Region): Finding[] {
     const left = T.some(x => touch(x, e)), right = T.some(x => touch(e, x));
     return left || right ? { left, right } : null;
   };
+  // Part of a joined row: joined itself, or alone on its line while others of its row are joined (the last tab of a broken bar).
+  const inBar = (e: Element) => {
+    if (joined(e)) return true;
+    const T = all.filter(x => x !== e && x.matches(LOOK_TAB) && rowOf(x) === rowOf(e)), b = box(e);
+    return T.some(joined) && T.every(x => box(x).bottom <= b.top + 1 || box(x).top >= b.bottom - 1);
+  };
   // The round knob of the approved switch: one white spot with a hard edge, no wider than the switch is high. Every other gradient is a colour run.
   const knob = (e: Element) => {
     const m = e.matches("input[type=checkbox], [role=switch]") &&
@@ -194,9 +200,11 @@ function measure(o: Region): Finding[] {
       if (s.paddingTop !== "4px" || s.paddingBottom !== "4px" || s.paddingLeft !== "7px" || s.paddingRight !== "7px")
         say("Look", `menu entry inside ${s.padding} instead of 4px 7px: ${name(e)}`);
     }
-    const want = SIZES[k];
+    // A joined row of look tabs is one bar (S0-1042): letters as choices in a bar. Half a pixel counts here: 10.5 in the bar, 11 or 12 loose.
+    const look = k === "tab" ? e.closest(LOOK_TAB) : null;
+    const want = look && inBar(look) ? SIZES.choice : SIZES[k];
     if (want && !mine(e) && (k === "box" || k === "number" ? v : t)) {
-      if (/[\p{L}\p{N}]/u.test(k === "box" || k === "number" ? v : t) && !want[0].some(n => near(px(s.fontSize), n))) say("Look", `${k || "words"} in ${px(s.fontSize)} px instead of ${want[0].join(" or ")}: ${name(e)}`);
+      if (/[\p{L}\p{N}]/u.test(k === "box" || k === "number" ? v : t) && !want[0].some(n => look ? px(s.fontSize) === n : near(px(s.fontSize), n))) say("Look", `${k || "words"} in ${px(s.fontSize)} px instead of ${want[0].join(" or ")}: ${name(e)}`);
       else if (!want[1].includes(Number(s.fontWeight))) say("Look", `${k || "words"} at ${s.fontWeight} instead of ${want[1].join(" or ")}: ${name(e)}`);
     }
     if (!mine(e) && boardPencil(e) && Number(s.fontWeight) !== 600)
@@ -227,8 +235,8 @@ function measure(o: Region): Finding[] {
     }
   }
 
-  // The look panel's tabs: one row, one height, no word cut. A loose tab is 3 x 8 inside; the number of a joined
-  // row is still open (S0), so its padding is named only where a word is cut or the row breaks.
+  // The look panel's tabs: one row, one height, no word cut. A loose tab is 3 x 8 inside; a joined
+  // row keeps its 5 x 2 (S0-1068), so its padding is named only where a word is cut or the row breaks.
   const lookTabs = all.filter(e => e.matches(LOOK_TAB) && !mine(e));
   for (const row of new Set(lookTabs.map(rowOf))) {
     const T = lookTabs.filter(e => rowOf(e) === row), lines: Element[][] = [];
@@ -245,7 +253,7 @@ function measure(o: Region): Finding[] {
     const bar = T.filter(joined);
     if (bar.length && (lines.length > 1 || T.some(e => clipped(e) || spills(e)))) for (const p of new Set(bar.map(e => inside(e).join("x")))) say("Look", `tab padding ${p}`);
     for (const e of T) {
-      if (joined(e) || bar.length && lines.some(line => line.length === 1 && line[0] === e)) continue; // the last tab of a broken bar
+      if (inBar(e)) continue;
       const [y, x] = inside(e);
       if (!near(y, 3) || !near(x, 8)) say("Look", `tab inside ${y}px x ${x}px instead of 3 x 8: ${name(e)}`);
     }
