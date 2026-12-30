@@ -119,6 +119,11 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
     templates: () => db.prepare("SELECT id, public_id, name, is_default FROM leadgen_frame_templates ORDER BY id").all(),
     row: () => { const r = db.prepare("SELECT frame_template_id, frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?").get(funnel); return { template: r.frame_template_id, frame: JSON.parse(r.frame_config_json ?? "null"), theme: JSON.parse(r.theme_json ?? "null") }; },
     async close() { for (const h of w.held.splice(0)) h.go(); await kit.close(); } } as unknown as World;
+  return dress(w, width);
+}
+/** Throwaway: a window of its own over the same store. */
+export async function dress(w: World, width: number): Promise<World> {
+  const { kit } = w;
   const page = w.page = await kit.open(width, width < 800 ? 844 : 900);
   page.removeAllListeners("dialog"); page.on("dialog", d => { w.asked.push(d.type() + ": " + d.message()); (d.type() === "beforeunload" ? d.accept() : d.dismiss()).catch(() => {}); });
   page.on("pageerror", e => { if (!/serviceWorker/.test(e.message)) process.stdout.write("[page error] " + e.message.slice(0, 300) + "\n"); });
