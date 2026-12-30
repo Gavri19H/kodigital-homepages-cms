@@ -1,0 +1,205 @@
+diff --git a/api/test/dyn-r2-map-made.test.ts b/api/test/dyn-r2-map-made.test.ts
+new file mode 100644
+index 000000000..9e659d7eb
+--- /dev/null
++++ b/api/test/dyn-r2-map-made.test.ts
+@@ -0,0 +1,16 @@
++import { existsSync, readFileSync, readdirSync } from "node:fs";
++import { basename, join } from "node:path";
++import { fileURLToPath } from "node:url";
++import { expect, it } from "vitest";
++import { generate } from "../scripts/dyn-look/map-gen/generate";
++
++it("reproduces every visitor map and the whole-funnel role list", () => {
++  const look = fileURLToPath(new URL("../src/public/leadgen/look/", import.meta.url));
++  const map = join(look, "map");
++  const paths = readdirSync(map).filter(f => f.endsWith(".json") && f !== "_template.json").map(f => join(map, f));
++  paths.push(join(look, "funnel-look-roles.json"));
++  const { faults, files } = generate(false);
++  expect([...files.keys()].sort()).toEqual(paths.sort());
++  const changed = paths.filter(path => !existsSync(path) || readFileSync(path, "utf8") !== files.get(path));
++  expect([...faults, ...changed.map(path => basename(path))]).toEqual([]);
++});
+diff --git a/api/test/dyn-r2-named-steps.test.ts b/api/test/dyn-r2-named-steps.test.ts
+new file mode 100644
+index 000000000..299b91049
+--- /dev/null
++++ b/api/test/dyn-r2-named-steps.test.ts
+@@ -0,0 +1,177 @@
++import { createContext, runInContext } from "node:vm";
++import { typedHooks } from "../src/public/leadgen/dynamic/l3/client/count-up";
++import { afterEach, beforeEach, expect, it, vi } from "vitest";
++import admin from "../src/admin/router";
++import { progressWriteBody } from "../src/admin/leadgen/inspector/studio-records";
++import { LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
++import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
++import { progressArea } from "../src/public/leadgen/dynamic/l6/progress-area";
++import { MAP_ROWS } from "../src/public/leadgen/look/map";
++import { todayRenderer } from "./helpers/dyn-look-base";
++import { makePart } from "./helpers/dyn-look-check7-inputs";
++import { ADMIN, FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
++import { miniDocument, MiniNode } from "./helpers/mini-dom";
++import { env, type SqliteDb } from "./helpers/x06-a2-sqlite";
++
++type RecordData = Record<string, any>;
++let db: SqliteDb;
++beforeEach(() => { db = seed(); });
++afterEach(() => { db.close(); vi.unstubAllGlobals(); });
++
++async function save(path: string, body: RecordData, method = "PUT") {
++  const result = await admin.request(`${ADMIN}/api/admin/leadgen/${path}`, {
++    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
++  }, env(db));
++  expect(result.status, (await result.text()).slice(0, 500)).toBe(200);
++}
++
++async function page() {
++  const funnel = db.prepare("SELECT * FROM leadgen_funnels WHERE id = 61").get() as RecordData;
++  const variant = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE id = 61").get();
++  const visitor = await todayRenderer();
++  const input = await visitor.resolve(env(db).DB, { site_id: "offline", settings_overrides_json: null, quote_id: funnel.quote_id },
++    funnel, variant);
++  return visitor.page(input, null);
++}
++
++it("saves Segments on the quote and draws the named steps with their gap, corners and centred label", async () => {
++  await save(`funnels/${FUNNEL}/frame`, { frame_config_json: { version: 1, template: "centered", progress: { style: "dyn_sections" } } });
++  const quote = db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = 61").get() as RecordData;
++  const segments = [{ label: "First", screens: [SEC.a] }, { label: "Second", screens: [SEC.b] }];
++  await save(`dyn/l6/progress?quote=${quote.public_id}`, progressWriteBody({ sections: {
++    segments, look: "segments", gap_px: 13, corner_px: 3, label: "centred",
++  } }));
++  const doc = miniDocument(await page());
++  const config = JSON.parse(doc.getElementById("lg-config")!.textContent);
++  expect(config.dyn.quote.progress.sections.look).toBe("segments");
++  const ctx = createContext({
++    window: new EventTarget(), document: doc, HTMLElement: MiniNode, CustomEvent,
++    getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false }),
++    console: { warn(_lane: string, _hook: string, error: unknown) { throw error; } },
++  });
++  const runtime = runInContext(LG_DYN_ENGINE_JS + "\nwindow.__LG_DYN__", ctx);
++  for (const pack of progressArea.packs) runInContext(LG_DYN_PACKS[pack]!.js, ctx);
++  runtime.c("boot", { config, current: () => 0, answers: () => ({}), sectionEl: () => null });
++  const mount = doc.querySelector('[data-lg-dyn-progress="dyn_sections"]')!;
++  const cells = mount.querySelectorAll("[data-lg-dyn-seg]");
++  expect(cells).toHaveLength(2);
++  expect(cells[0]!.parentNode!.style.gap).toBe("13px");
++  expect(cells.map(c => c.querySelector("[data-lg-progress-track]")!.style.borderRadius)).toEqual(["3px", "3px"]);
++  expect(mount.querySelectorAll("[data-lg-progress-label]").map(n => [n.textContent, n.style.textAlign])).toEqual([["First", "center"]]);
++  expect(MAP_ROWS.filter(r => /^theme-progress\/style\/(step-look|segment-gap|segment-corners|step-labels)$/.test(r.control))
++    .map(r => r.look)).toEqual([[], [], [], []]);
++});
++
++async function edit(entry: string, change: RecordData, props: RecordData = {}) {
++  const node = makePart("part-" + entry, 1) as RecordData;
++  node.props = { ...node.props, ...props };
++  if (entry === "choice") delete node.props.dyn;
++  if (entry === "subheadline") delete node.bind;
++  if (entry === "picture-answers") {
++    for (const choice of node.choices) choice.imageMediaId = "2026/01/01/photo.png";
++  }
++  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 61").run(JSON.stringify({ components: [node] }));
++  if (entry === "picture-answers") {
++    await save(`funnels/${FUNNEL}/theme`, { theme_json: { version: 1, dyn: change } });
++  } else {
++    if (change.height || change.width) node.design_overrides = { size: change };
++    else node.props.dyn = change;
++    await save(`sections/${SEC.a}`, { content_json: { components: [node] } }, "PATCH");
++  }
++  const doc = miniDocument(await page());
++  const part = doc.querySelector("[data-lg-part]")!;
++  const css = doc.querySelectorAll("style").map(s => s.textContent).join("\n");
++  const section = JSON.parse(doc.getElementById("lg-config")!.textContent).sections[0];
++  return { doc, part, css, section };
++}
++
++it.each([["small", 52], ["medium", 68], ["large", 96]] as const)(
++  "Choice %s draws %i px on each answer", async (height, pixels) => {
++    const { css, part } = await edit("choice", { height });
++    expect(part.querySelectorAll("[data-lg-choice]")).toHaveLength(2);
++    expect(css.includes(`[data-question-id="q_check7_1"] > button[data-lg-choice]{box-sizing:border-box;min-height:${pixels}px!important}`)).toBe(true);
++  },
++);
++
++it("Choice Large keeps its 96 px over a theme height of 77", async () => {
++  await save(`funnels/${FUNNEL}/theme`, { theme_json: { button_defaults: { min_height_px: 77 } } });
++  const { css, part } = await edit("choice", { height: "large" });
++  const rules = css.match(/[^{}]*\{[^{}]*min-height:(?:77|96)px[^{}]*\}/g) ?? [];
++  console.log(rules.slice(0,8), part.querySelector("[data-lg-choice]")?.getAttribute("style"));
++  expect(css.includes("min-height:77px")).toBe(true);
++  expect(css.includes('[data-question-id="q_check7_1"] > button[data-lg-choice]{box-sizing:border-box;min-height:96px!important}')).toBe(true);
++});
++
++it.each([["body", "1.25rem"], ["heading", "max(1.25rem,1.5em)"]])(
++  "Large %s keeps the live scale (20 px body, 24 px heading at 16 px)", async (role, size) => {
++    const { part } = await edit("text", { text_look: { size: "large" } }, { role });
++    expect(part.getAttribute("style")).toContain("font-size:" + size);
++  },
++);
++
++it("Typed out reveals one more word each 90 ms on the visitor page", async () => {
++  const { doc, part, section } = await edit("text", { text_motion: { words_appear: "typed_out" } }, { text: "One two three" });
++  const el = Object.assign(part, { dataset: {} }) as unknown as HTMLElement;
++  const text = part.childNodes[0]!;
++  Object.defineProperty(text, "data", { get: () => text.text, set: (v: string) => { text.text = v; } });
++  vi.stubGlobal("NodeFilter", { SHOW_TEXT: 4 });
++  vi.stubGlobal("document", Object.assign(doc, { createTreeWalker(root: MiniNode) {
++    const nodes = root.childNodes.filter(n => n.nodeType === 3).values();
++    return { nextNode: () => nodes.next().value ?? null };
++  } }));
++  let frame: ((time: number) => void) | undefined;
++  vi.stubGlobal("requestAnimationFrame", (draw: typeof frame) => { frame = draw; return 1; });
++  typedHooks.decorateComponent!(section.components[0], el);
++  typedHooks.screenEnter!(0, section, doc.querySelector("[data-lg-section]")! as unknown as HTMLElement);
++  for (const [time, shown] of [[0, "One"], [90, "One two"], [180, "One two three"]] as const) {
++    frame?.(time);
++    expect(text.text).toBe(shown);
++    if (time < 180) expect(part.querySelector("[data-lg-typed-rest]")!.style.opacity).toBe("0");
++  }
++  expect(part.querySelector("[data-lg-typed-rest]")).toBeNull();
++  typedHooks.screenLeave!(0, section);
++});
++
++it.each([["small_caps", "font-variant-caps:all-small-caps"], ["strong", "color:var(--lg-dyn-role-text_primary)"]])(
++  "Subheadline %s keeps its own styling and weight 600", async (look, style) => {
++    const { part } = await edit("subheadline", { text_look: { look } }, { text: "Subtitle" });
++    expect(part.getAttribute("style")).toContain(style);
++    expect(part.getAttribute("style")).toContain("font-weight:600");
++  },
++);
++
++it.each(["slider", "story"])("%s Large sets a minimum on the part and lets it grow", async entry => {
++  const { part } = await edit(entry, { height: "large" });
++  expect(part.getAttribute("style")).toContain("min-height:60px;box-sizing:border-box");
++  expect(part.parentNode!.classList.contains("lg-el")).toBe(false);
++});
++
++it("Get App puts both margins on the outer slot", async () => {
++  const { css, part } = await edit("get-app", { spacing: { space_above_below: "m" } });
++  const slot = part.parentNode!;
++  expect(slot.classList.contains("lg-el")).toBe(true);
++  const selector = `.lg-el[data-lg-look="${slot.getAttribute("data-lg-look")}"]`;
++  const rules = css.split("}").filter(r => r.includes(selector));
++  expect(rules.some(r => r.includes("margin-top:var(--lg-space-md)!important;margin-bottom:var(--lg-space-md)!important")), rules[0]).toBe(true);
++});
++
++it.each([["large", "2rem"], ["extra_large", "2.5rem"], ["huge", "3rem"]])(
++  "Highlight %s scales the number in rem", async (number_size, size) => {
++    const { part } = await edit("highlight", { highlight_style: { number_size } }, { number: { num: 123 } });
++    expect(part.getAttribute("style")).toContain("--lg-dyn-number-size:" + size);
++  },
++);
++
++it("Round pop keeps a separate circular backdrop, contained photo and no resting shadow", async () => {
++  const { part, css } = await edit("picture-answers", { card_look: { picture: "round_pop" } });
++  expect(part.querySelectorAll(".lg-card-img")).toHaveLength(2);
++  expect(css.includes(":has(> .lg-card-img)::before{content:\"\";grid-area:1 / 1;align-self:end;width:100%;aspect-ratio:1;border-radius:50%")).toBe(true);
++  expect(css.includes(".lg-card-img{grid-area:1 / 1;align-self:end;aspect-ratio:1 / 1.1;object-fit:contain!important")).toBe(true);
++  expect(css.includes('{background:none;border:0;box-shadow:none}')).toBe(true);
++});
++
++it("an old Date width still centres the box without stored side margins", async () => {
++  const { css, section } = await edit("date", { width: "s" });
++  expect(section.components[0].look.input).toEqual({ "size.width": "300px" });
++  expect(css.includes(".l1-date-box > .lg-input{margin-inline:auto}")).toBe(true);
++});

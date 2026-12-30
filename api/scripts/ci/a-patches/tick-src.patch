@@ -1,0 +1,78 @@
+diff --git a/api/src/admin/leadgen/look-panel/model.ts b/api/src/admin/leadgen/look-panel/model.ts
+index 4a941d7f9..027d118b3 100644
+--- a/api/src/admin/leadgen/look-panel/model.ts
++++ b/api/src/admin/leadgen/look-panel/model.ts
+@@ -361,6 +361,8 @@ export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS,
+   const presets = presetsOf(role, rows);
+   const tabs = LOOK_TABS.map(({ group, label }) => {
+     const keys = tabKeys(role, group, scope).flatMap((key): LookPanelKey[] => {
++      if (key === "state.picked.tick" && rows !== MAP_ROWS &&
++          !def.elements.some(el => el.tick && rows.some(row => row.entry === el.part))) return [];
+       const hit = RESOLVE(key);
+       const spec = hit && lookSpecOn(hit.spec, role); // v2: a per-role value (enum_per_role) as this role's choices
+       // One element, several parts: each part offers only the drawings its own rows hold (ST-184). Its other settings stay.
+diff --git a/api/src/public/leadgen/look/css.ts b/api/src/public/leadgen/look/css.ts
+index d6b3f6a62..1b23b534c 100644
+--- a/api/src/public/leadgen/look/css.ts
++++ b/api/src/public/leadgen/look/css.ts
+@@ -1276,7 +1276,13 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
+     if (name !== "picked" && def.id !== "answer_card") continue;
+     const tick = c.has(`state.${name}.tick`) ? TICK[String(c.get(`state.${name}.tick`))] : undefined;
+     const labels = tick ? els.flatMap(el => el.tick ? parts.flatMap(p => stateForms(scope, el, p, partScope)).map(s => s + el.tick) : []) : [];
+-    if (tick && labels.length) out.push(rule(labels.map(s => s + "::before"), tick.before) + rule(labels.map(s => s + "::after"), tick.after));
++    if (tick && labels.length && def.id === "answer_tick" && tick === TICK.show) {
++      // Use the same ::after as the styled checkbox and Tick draws. Leave the switch knob's ::before alone.
++      out.push(rule(labels, [["-webkit-appearance", "none"], ["appearance", "none"], ["position", "relative"]]),
++        rule(labels.map(s => s + "::after"), [["content", '"✓" / ""'], ["position", "absolute"], ["inset", "0"],
++          ["display", "grid"], ["place-content", "center"], ["line-height", "1"], ["pointer-events", "none"]]),
++        rule(labels.map(s => s + "[role=switch]::after"), [["inset-inline-end", "50%"]]));
++    } else if (tick && labels.length) out.push(rule(labels.map(s => s + "::before"), tick.before) + rule(labels.map(s => s + "::after"), tick.after));
+   }
+   const motion = PHASES.flatMap(phase => {
+     const decls = MOTION_ENTRIES.flatMap(([value, css]): Decl[] => {
+diff --git a/api/src/public/leadgen/look/roles/answer_tick.ts b/api/src/public/leadgen/look/roles/answer_tick.ts
+index 459e942ae..0b0574dfe 100644
+--- a/api/src/public/leadgen/look/roles/answer_tick.ts
++++ b/api/src/public/leadgen/look/roles/answer_tick.ts
+@@ -54,7 +54,7 @@ export const role: RoleDef = {
+     { part: "part-multi-select", selector: TICK_ROW, pseudo: "::before" },
+     ...on(CHOICE_PARTS, { selector: PLAY_TICK, pseudo: "::after" }),
+     ...on(CHOICE_PARTS, { selector: PLAY_TICK_CIRCLES, pseudo: "::after" }),
+-    { part: "part-tick-box", selector: TICK_BOX, tick: ":where([data-l2-tick]) + span" },
++    { part: "part-tick-box", selector: TICK_BOX, tick: ":where([data-l2-tick])" },
+     { part: "part-tick-box", selector: SWITCH_KNOB, pseudo: "::before" },
+     { part: "part-tick-box", selector: TICK_BOX_PLAY, pseudo: "::after" },
+     ...on(PLAN_PARTS, { selector: PLAN_DOT }),
+diff --git a/api/src/public/leadgen/look/shape.ts b/api/src/public/leadgen/look/shape.ts
+index 8e39bd966..8f779b479 100644
+--- a/api/src/public/leadgen/look/shape.ts
++++ b/api/src/public/leadgen/look/shape.ts
+@@ -368,7 +368,9 @@ export function lookValidator(shape: LookShape): {
+           add(path, `${hit.label} can only be set on the page frame.`);
+           continue;
+         }
+-        if (spec === null) {
++        // Only the picked state gained a tick on these two roles. Keep older roles' stored keys readable.
++        if (spec === null || ((role === "answer_tick" || role === "unit_switch") &&
++            hit.info.base.endsWith(".tick") && hit.info.state !== "picked")) {
+           add(path, `${hit.label} is not offered on the ${words(role)}.`);
+           continue;
+         }
+diff --git a/api/src/public/leadgen/look/shape.v2.json b/api/src/public/leadgen/look/shape.v2.json
+index 49c17b9c1..513c919fa 100644
+--- a/api/src/public/leadgen/look/shape.v2.json
++++ b/api/src/public/leadgen/look/shape.v2.json
+@@ -824,12 +824,10 @@
+           "progress_row",
+           "pinned_bar",
+           "chart_label",
+-          "answer_tick",
+           "chip",
+           "button",
+           "button_text",
+-          "input",
+-          "unit_switch"
++          "input"
+         ],
+         "v2": "X21: not offered where it draws nothing"
+       },

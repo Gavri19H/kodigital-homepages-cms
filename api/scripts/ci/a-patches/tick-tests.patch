@@ -1,0 +1,134 @@
+diff --git a/api/test/dyn-look-picked-tick.test.ts b/api/test/dyn-look-picked-tick.test.ts
+new file mode 100644
+index 000000000..f6fa84995
+--- /dev/null
++++ b/api/test/dyn-look-picked-tick.test.ts
+@@ -0,0 +1,128 @@
++import "../src/admin/router";
++import { parse } from "postcss";
++import { expect, it, vi } from "vitest";
++import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
++import { validateLook } from "../src/public/leadgen/look/shape";
++import { makePart } from "./helpers/dyn-look-check7-inputs";
++import { next } from "./helpers/dyn-look-editor-page";
++import { mark, paint, sample, selected } from "./helpers/dyn-t431-states";
++import { ctxCapture } from "./helpers/leadgen-analytics-harness";
++import { miniDocument, miniWindow, type MiniNode } from "./helpers/mini-dom";
++import { openKit, VISITOR, WIDTHS, type Obj } from "./helpers/t02-nothing-lost";
++
++type Client = { hooks: {
++  boot(engine: { config: Obj; answers(): Obj }): void;
++  decorateComponent(comp: Obj, host: MiniNode): void;
++} };
++
++it.each(["answer_tick", "unit_switch"])("only accepts the picked tick on %s", role => {
++  for (const scope of ["part", "theme", "funnel"] as const) {
++    for (const key of ["state.hover.tick", "state.wrong.tick", "state.wrong.tick@phone"]) {
++      expect(validateLook({ [role]: { [key]: "show" } }, scope)).toHaveLength(1);
++    }
++    expect(validateLook({ [role]: selected }, scope)).toEqual([]);
++  }
++});
++
++// Count generated marks by element and pseudo-element. Two rules styling the same ::after
++// have one owner, but the input and its neighbouring caption are different owners.
++function marks(doc: ReturnType<typeof miniDocument>, width: number) {
++  const sheet = parse(doc.querySelectorAll("style").map(style => style.textContent).join("\n"));
++  sheet.walkAtRules(/^(media|container)$/, at => {
++    for (const [, bound, value, unit] of at.params.matchAll(/(min|max)-width:\s*([\d.]+)(px|rem|em)/g)) {
++      const limit = Number(value) * (unit === "px" ? 1 : 16);
++      if (bound === "min" ? width < limit : width > limit) at.remove();
++    }
++  });
++  return (nodes: MiniNode[]) => {
++    const hits: string[] = [];
++    for (const node of nodes) {
++      const content = new Map<string, string>();
++      let native = node.matches("input[type=checkbox]:checked");
++      sheet.walkRules(rule => {
++        if (!/data-l2-(tick|units)|data-lg-look/.test(rule.selector)) return;
++        rule.walkDecls(/^(appearance|content)$/, decl => {
++          for (const selector of rule.selectors) {
++            const pseudo = selector.match(/::(before|after)$/)?.[0] ?? "";
++            if (!node.matches(selector.slice(0, selector.length - pseudo.length))) continue;
++            if (pseudo) content.set(pseudo, decl.value);
++            else if (decl.prop === "appearance" && decl.value === "none") native = false;
++          }
++        });
++      });
++      if (native) hits.push("native checkbox");
++      for (const [pseudo, value] of content) {
++        for (const _ of value.matchAll(/[✓✔]|\\0*271[34]/g)) hits.push(node.tagName + pseudo);
++      }
++    }
++    return hits;
++  };
++}
++
++it.each([false, true])("Save to visitor, own checkbox colour %s", async ownColour => {
++  const kit = await openKit({ seedOffers: false });
++  try {
++    const box = sample("tick-box"), number = sample("number"), list = makePart("part-multi-select", 951);
++    list.props = { dyn: { choice_look: { look: "list_ticks" } } };
++    const q = await kit.quote("States", [{ headline: "Choose", parts: [box, number, list, next()] }]);
++    const section = q.sections[0]!;
++    const plan = (node: Obj, role: string, changes?: Obj) => kit.send("POST", "/looks/plan", {
++      scope: "part", role, targetId: section, part: { partType: node.type, partIndex: 0 }, funnelId: q.funnel, changes,
++    });
++    const offered = (p: Obj) => p.model.tabs.some((tab: Obj) => tab.keys.some((k: Obj) => k.key === mark));
++    expect(offered(await plan(list, "answer_tick"))).toBe(false);
++    for (const [node, role, changes] of [
++      [box, "answer_tick", ownColour ? { ...selected, "box.fill.colour": paint } : selected],
++      [number, "unit_switch", selected],
++    ] as const) {
++      const save = await plan(node, role, changes);
++      expect(offered(save), role).toBe(true);
++      expect(save.requests).toHaveLength(1);
++      const req = save.requests[0];
++      const res = await kit.ask(req.path ?? req.url, { method: req.method, headers: { "content-type": "application/json", ...req.headers },
++        body: JSON.stringify(req.body) });
++      expect(res.status, role).toBe(200);
++      expect((await plan(node, role)).values).toMatchObject(changes);
++    }
++    kit.live(q);
++    for (const width of WIDTHS) {
++      const { ctx, promises } = ctxCapture();
++      const res = await leadgenPublicRouter.request(new Request(VISITOR + "/lg", {
++        headers: { "cf-connecting-ip": "192.0.2.1", "sec-ch-viewport-width": String(width) },
++      }), undefined, { ...kit.env, EDGE_INNER: "1" }, ctx);
++      expect(res.status).toBe(200);
++      const doc = miniDocument(await res.text());
++      await Promise.all(promises);
++      vi.stubGlobal("document", doc);
++      vi.stubGlobal("window", { ...miniWindow(), __LG_DYN__: { actions: {} } });
++      vi.stubGlobal("CSS", { escape: String });
++      vi.stubGlobal("getComputedStyle", doc.defaultView.getComputedStyle);
++      const config = JSON.parse(doc.getElementById("lg-config")!.textContent);
++      const { hooks: ticks } = await vi.importActual<Client>("../src/public/leadgen/dynamic/l2/client/tick-box");
++      const { hooks: units } = await vi.importActual<Client>("../src/public/leadgen/dynamic/l2/client/units");
++      for (const [node, hooks] of [[box, ticks], [number, units]] as const) {
++        const comp = config.sections.flatMap((s: Obj) => s.components).find((c: Obj) => c.question_id === node.question_id);
++        const host = doc.querySelector('[data-question-id="' + node.question_id + '"]')!;
++        hooks.boot({ config, answers: () => ({}) });
++        hooks.decorateComponent(comp, host);
++      }
++      await Promise.resolve();
++      const count = marks(doc, width);
++      const input = doc.querySelector("[data-l2-tick]")!;
++      const label = doc.querySelector(".l2-tick-label")!;
++      for (const checked of [false, true, false]) {
++        input.checked = checked;
++        expect(count([label, ...label.querySelectorAll("*")]), width + " checkbox").toHaveLength(checked ? 1 : 0);
++      }
++      const buttons = doc.querySelectorAll("[data-l2-units] > button");
++      expect(buttons).toHaveLength(2);
++      for (const pressed of [true, false]) {
++        const button = buttons.find(b => b.getAttribute("aria-pressed") === String(pressed))!;
++        expect(count([button]), width + " unit").toHaveLength(pressed ? 1 : 0);
++      }
++    }
++  } finally {
++    vi.unstubAllGlobals();
++    await kit.close();
++  }
++});

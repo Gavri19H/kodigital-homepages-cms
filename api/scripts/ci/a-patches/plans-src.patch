@@ -1,0 +1,12 @@
+--- a/api/src/public/leadgen/look/css.ts
++++ b/api/src/public/leadgen/look/css.ts
+@@ -1134,7 +1134,8 @@
+     if (partScope && el.sel === PLANS && c.has("place.layout") && c.get("place.layout") === "row") {
+       const start = out.length;
+       const flow = ([p, v]: Decl) => p === "flex-direction" || p === "flex-wrap" || (p === "display" && v !== "none");
+-      const list = decls.filter(flow), cards = `${PLANS}:where(.l9-cards)`;
++      // A responsive row must also keep the list's wrap when the base layout is wrap.
++      const list = decls.filter(d => flow(d) && d[0] !== "flex-wrap"), cards = `${PLANS}:where(.l9-cards)`;
+       decls = decls.filter(d => !flow(d));
+       const inside = (sel: string, own: Decl[]) => out.push(rule(forms(scope, { sel, pseudo: "" }, partScope), own));
+       // The plain list keeps its row: equal columns are too narrow for its lines.

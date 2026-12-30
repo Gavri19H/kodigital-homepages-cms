@@ -1,0 +1,78 @@
+diff --git a/api/test/dyn-r2-plans.test.ts b/api/test/dyn-r2-plans.test.ts
+new file mode 100644
+index 000000000..aee4c956a
+--- /dev/null
++++ b/api/test/dyn-r2-plans.test.ts
+@@ -0,0 +1,29 @@
++import { expect, it } from "vitest";
++import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
++import offers from "./fixtures/prod-config-fixture/leadgen_dyn_product_offers.json";
++import { next, savedPage, title, version } from "./helpers/dyn-r2-css";
++
++it.each([
++  ["list", { "place.layout": "row" }],
++  ["list", { "place.layout@desktop": "row" }],
++  ["list", { "place.layout": "wrap", "place.layout@desktop": "row" }],
++  ["cards", { "place.layout@desktop": "row" }],
++] as const)("saved Checkout %s %j keeps natural list widths and equal card tracks", async (look, layout) => {
++  const checkout = { type: "Checkout", question_id: "plans", props: {
++    mode: "buy", show: { plans: true, summary: false, payment: false, guarantee: false },
++    plans_look: look, source: { offer: offers[0]!.public_id },
++  }, look: { answer_list: layout } };
++  const { html, css, stored, config } = await savedPage([title, checkout, next], async (kit, q) => {
++    await kit.send("PUT", "/funnels/" + q.funnel + "/theme", { theme_json: { engine: "dyn", looks: {} } }, version);
++  });
++  expect(stored[1].look.answer_list).toEqual(layout);
++  expect(config.sections[0].components[1]).toMatchObject({ look: checkout.look, props: { plans_look: look } });
++  const pack = LG_DYN_PACKS["l9-layout"]!;
++  expect(html).toContain(pack.file);
++  expect(pack.js).toContain(".l9-plans{display:flex;flex-wrap:wrap;");
++  const id = html.match(/<div data-lg-dyn="Checkout"[^>]*data-lg-look="([^"]+)"/)![1]!;
++  const rules = (css.match(/[^{}]*\.l9-plans[^{}]*\{[^{}]*\}/g) ?? []).filter(r => r.includes(id)).join("\n");
++  expect(rules).toMatch(/:not\(\.l9-cards\)[^{]*\{[^}]*flex-direction:row/);
++  expect(rules).toContain("grid-auto-flow:column!important;grid-auto-columns:minmax(0,1fr)");
++  expect(rules).not.toMatch(/flex-wrap:nowrap|flex:1 1 0/);
++});
+diff --git a/api/test/helpers/dyn-r2-css.ts b/api/test/helpers/dyn-r2-css.ts
+new file mode 100644
+index 000000000..196bde56b
+--- /dev/null
++++ b/api/test/helpers/dyn-r2-css.ts
+@@ -0,0 +1,37 @@
++import { expect } from "vitest";
++import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
++import { ctxCapture } from "./leadgen-analytics-harness";
++import { openKit, VISITOR, type Obj } from "./t02-nothing-lost";
++
++export const version = { "X-Look-Version": "1" };
++export const title = { type: "QuestionHeadline", question_id: "title", bind: "section_headline" };
++export const next = { type: "ContinueButton", question_id: "next", props: { label: "Continue" } };
++
++// Use the two routers against the same SQLite database. Keep a byte witness for a section
++// that the funnel edits and visitor reads must leave alone.
++export async function savedPage(parts: Obj[], edit: (kit: Awaited<ReturnType<typeof openKit>>,
++  q: { id: string; funnel: string; sections: string[] }) => Promise<void>) {
++  const kit = await openKit({ seedOffers: parts.some(p => p.type === "Checkout") });
++  try {
++    const q = await kit.quote("Looks", [{ headline: "Hello", parts }]);
++    const row = () => kit.database.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?")
++      .get(q.sections[0]).content_json as string;
++    const before = row();
++    await edit(kit, q);
++    kit.live(q);
++    const { ctx, promises } = ctxCapture();
++    Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
++    const response = await leadgenPublicRouter.request(VISITOR + "/lg", {
++      headers: { "cf-connecting-ip": "192.0.2.1", "user-agent": "Mozilla/5.0", accept: "text/html" },
++    }, { ...kit.env, EDGE_INNER: "1" } as never, ctx);
++    const html = await response.text();
++    await Promise.all(promises);
++    expect(response.status).toBe(200);
++    expect(row()).toBe(before);
++    const css = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join("\n");
++    const config = JSON.parse(html.match(/<script[^>]*id="lg-config"[^>]*>([^<]*)<\/script>/)![1]!);
++    return { html, css, config, stored: JSON.parse(before).components };
++  } finally {
++    await kit.close();
++  }
++}
