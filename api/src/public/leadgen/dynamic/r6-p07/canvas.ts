@@ -1,3 +1,4 @@
+import { cornerRoom } from "../l3/corner-room";
 import { rankBarCss, rankBarWidth } from "../l3/rank-bar";
 
 // The Worker embeds this function as source. Its program uses the Workers
@@ -49,7 +50,7 @@ type LayoutPreview = {
 // Written with ES5 tokens (var / function, no const, let or arrows): the inspector's inline script embeds this source
 // (widgets/r6/p07.ts embedFn) and the inspector-engine-client gate refuses those tokens.
 export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], answers: Record<string, unknown> = {},
-  barWidth = rankBarWidth, barRules = rankBarCss, preview: LayoutPreview = {}, visitorParts = false): () => void {
+  barWidth = rankBarWidth, barRules = rankBarCss, preview: LayoutPreview = {}, visitorParts = false, roomFor = cornerRoom): () => void {
   function partId(el: CanvasElement) { return el.getAttribute("data-question-id") || el.getAttribute("data-lg-dyn-id")!; }
   var hosts = new Map(Array.from(doc.querySelectorAll("[data-question-id],[data-lg-dyn-id]"), function (el) { return [partId(el), el] as [string, CanvasElement]; }));
   var selectors = new Map<CanvasElement, string>();
@@ -59,7 +60,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
   var rankVariables = new Set<CanvasElement>();
   var barRows: CanvasElement[] = [];
   var sampleWidths = new Map<CanvasElement, string>();
-  var corners: { slot: CanvasElement; above: CanvasElement; edge: string; side: string; pad: string; base: string; full: boolean; host: CanvasElement; fit: boolean }[] = [];
+  var corners: { slot: CanvasElement; above: CanvasElement; edge: string; side: string; pad: string; base: string; full: boolean; host: CanvasElement; fit: boolean; row: CanvasElement }[] = [];
   if (preview.css) rules.push(preview.css);
   function selector(el: CanvasElement) {
     var id = selectors.get(el);
@@ -220,6 +221,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     if (!above || slot.getAttribute("data-lg-corner") !== null) return;
     var under = corners.find(function (one) { return one.slot === above; });
     if (under) above = under.above;
+    var row = under ? under.row : above;
     // The first corner part decides how the page frames the part above.
     var fit = full && (!under || under.fit);
     while (fit && !under && (/(^|\s)lg-el(\s|$)/.test(above.getAttribute("class") || "") || above.getAttribute("data-selection-wrap") !== null)) {
@@ -230,7 +232,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     var view = doc.defaultView;
     var pad = above.querySelector("img,svg,video,canvas,picture") || !(above.textContent || "").trim() ? "" : "padding-" + place[2];
     var base = pad && view && view.getComputedStyle ? view.getComputedStyle(above).getPropertyValue(pad) : "";
-    corners.push({ slot: slot, above: above, edge: place[1]!, side: place[2]!, pad: pad, base: base || "0px", full: full, host: host, fit: fit });
+    corners.push({ slot: slot, above: above, edge: place[1]!, side: place[2]!, pad: pad, base: base || "0px", full: full, host: host, fit: fit, row: row });
   }
   type Corner = (typeof corners)[number];
   // The same steps as place.ts fitOnCorner. The returned step puts each part on its corner, once everything has its size.
@@ -258,13 +260,21 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
           set(cap.el, "max-width:" + (cap.own && cap.own !== "none" ? "min(" + cap.own + "," + most + "px)" : most + "px") + "!important");
         });
       });
-      if (!text) return;
-      var room = ["left", "right"].map(function (side) {
-        return on(side).length ? "padding-" + side + ":calc(" + (read(above, "padding-" + side) || "0px") + " + " +
-          Math.max.apply(null, on(side).map(function (one) { return wide(one.slot); })) + "px + 12px)!important;" : "";
-      }).join("");
-      set(above, room + "box-sizing:border-box!important;overflow-wrap:anywhere!important");
-      if (Math.abs(wide(above) - full) > .5) set(above, "max-width:none!important;width:" + full + "px!important");
+      if (text) {
+        var room = ["left", "right"].map(function (side) {
+          return on(side).length ? "padding-" + side + ":calc(" + (read(above, "padding-" + side) || "0px") + " + " +
+            Math.max.apply(null, on(side).map(function (one) { return wide(one.slot); })) + "px + 12px)!important;" : "";
+        }).join("");
+        set(above, room + "box-sizing:border-box!important;overflow-wrap:anywhere!important");
+        if (Math.abs(wide(above) - full) > .5) set(above, "max-width:none!important;width:" + full + "px!important");
+      }
+      // A corner part that is taller: its height goes around a text, or inside any other part, as on the page.
+      var host = text ? group[0]!.row : above, tall = above.getBoundingClientRect().height;
+      var more = roomFor(group.map(function (one) { return { edge: one.edge, height: one.slot.getBoundingClientRect().height }; }), tall, host === above);
+      if (!more.top && !more.bottom) return;
+      set(host, (more.top ? "padding-top:calc(" + (read(host, "padding-top") || "0px") + " + " + more.top + "px)!important;" : "") +
+        (more.bottom ? "padding-bottom:calc(" + (read(host, "padding-bottom") || "0px") + " + " + more.bottom + "px)!important;" : "") +
+        (host === above && read(host, "box-sizing") === "border-box" ? "min-height:" + (tall + more.top + more.bottom) + "px!important" : ""));
     });
     return function () {
       put(fits.map(function (one) {
