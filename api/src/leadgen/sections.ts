@@ -39,6 +39,7 @@ import {
 import type { Problem } from "../public/leadgen/designs/theme";
 import { providerNodeType } from "./answers";
 import { olderMissingIds } from "./older-missing-ids";
+import { refusedAnew } from "./older-refusals";
 import type { FieldErrors } from "./validation";
 import type { LeadgenAnswerSendAs, LeadgenPayloadNodeType, LeadgenTransformStep } from "./payload";
 // F18 Vehicle database "Source" (pure).
@@ -425,7 +426,10 @@ export function validateSection(raw: unknown, stored?: unknown): LeadgenSectionV
     // an auto_advance composition the engine could never advance (stuck funnel).
     const verdict = validateSectionContent(parsedContent.content, continueMode);
     const older = olderMissingIds(parsedContent.content, stored);
-    const refused = verdict.errors.filter((err) => !older(err.path));
+    const issues = verdict.errors.filter((err) => !older(err.path));
+    const olderLooks = isRecord(stored) && issues.some((err) => err.code === "invalid_look")
+      ? validateSectionContent(stored).errors.filter((err) => err.code === "invalid_look") : [];
+    const refused = refusedAnew(issues, parsedContent.content, olderLooks, stored);
     if (refused.length > 0) {
       // Surface each content error under its field path so the editor can pin
       // it to the offending component.
@@ -440,7 +444,7 @@ export function validateSection(raw: unknown, stored?: unknown): LeadgenSectionV
       for (const warning of verdict.warnings) {
         problems.push(contentWarningToProblem(warning));
       }
-      for (const err of verdict.errors) {
+      for (const err of verdict.errors.filter((err) => older(err.path))) {
         problems.push(contentWarningToProblem({ ...err, message: "Analytics ID is missing." }));
       }
     }

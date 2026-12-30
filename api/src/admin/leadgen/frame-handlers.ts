@@ -737,7 +737,7 @@ async function prepareThemeBody(c: AdminContext, funnel: LeadgenFunnelRow, body:
   if (themeJsonKind(validation.theme) !== "ref") {
     if (raw["dyn"] !== undefined) {
       const errors: Record<string, string> = {};
-      mergeThemeDyn(raw["dyn"], undefined, errors);
+      mergeThemeDyn(raw["dyn"], undefined, errors, storedTheme?.["dyn"]);
       if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
     } else {
       // C-34: an inline theme saved without the dyn group keeps the funnel's own style settings (editors that do not
@@ -767,7 +767,7 @@ async function prepareThemeBody(c: AdminContext, funnel: LeadgenFunnelRow, body:
   }
   if (rawBody["looks"] !== undefined) {
     const errors: Record<string, string> = {};
-    const looks = mergeLooks(rawBody["looks"], undefined, "funnel", errors);
+    const looks = mergeLooks(rawBody["looks"], undefined, "funnel", errors, storedTheme?.["looks"]);
     if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
     raw = { ...raw };
     if (looks === undefined) delete raw["looks"];
@@ -805,7 +805,7 @@ async function prepareThemeBody(c: AdminContext, funnel: LeadgenFunnelRow, body:
     const own = funnelOwnThemeValues(raw);
     const record = own === null ? null : await getThemeRecord(c.env.CACHE, validation.theme.theme_id);
     if (own !== null && record !== null) {
-      const { errors } = validateThemeBody(own, record);
+      const { errors } = validateThemeBody(own, withFunnelOwnValues(record, storedTheme));
       if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
     }
   }
