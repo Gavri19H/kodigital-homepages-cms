@@ -874,6 +874,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         panel.arrange(home, tabs, { ...data, values, own, partType,
           // Is it the text's own element? (timingElement leaves the Helper out on purpose.)
           kind: !!text && role === (text.kinds[props.role || "heading"] || text.role),
+          // What the answers draw from the card's own text size: a list's mark, a button's padding, the tick or glow after a pick.
+          mark: ((dyn: any) => /^list_(circles|ticks)$/.test(dyn?.choice_look?.look) || !!dyn?.multi_style?.buttons ||
+            /^(tick_draws|glow)$/.test(dyn?.answer_motion?.picked))(partOf(qid).node?.props?.dyn),
           // The older field has made the Undo step: what follows in the same press goes into it.
           oneStep: studio.oneStep,
           join() { step = true; win.setTimeout(() => { step = false; }, 0); },
