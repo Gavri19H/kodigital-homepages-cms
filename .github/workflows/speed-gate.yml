@@ -15,6 +15,12 @@ jobs:
       fail-fast: false
       matrix:
         set: [1, 2]
+    env:
+      ORDER: ${{ matrix.set }}
+      LIVE_FILE: LIVE.json
+      SEARCH_FILE: search.json
+      SET_FILE: SET.json
+      NODE_OPTIONS: --max-old-space-size=3072
     defaults:
       run:
         working-directory: api
@@ -29,4 +35,16 @@ jobs:
           cache-dependency-path: api/package-lock.json
       - run: npm ci
       - run: bash scripts/ci/install-browser.sh
-      - run: SEEN_AS=release ORDER=${{ matrix.set }} npx vitest run --maxWorkers=1 --reporter=verbose test/zz-one-rule.test.ts 2>&1
+      - run: git rm -rq --cached src && rm -rf src && git checkout a79bca325 -- src
+      - run: SEEN_AS=live npx vitest run --maxWorkers=1 --reporter=verbose test/zz-one-rule.test.ts
+        id: ruler
+      - run: git rm -rq --cached src && rm -rf src && git checkout HEAD -- src
+      - run: SEEN_AS=release PHASE=search npx vitest run --maxWorkers=1 --reporter=verbose test/zz-one-rule.test.ts
+      - run: SEEN_AS=release PHASE=cross npx vitest run --maxWorkers=1 --reporter=verbose test/zz-one-rule.test.ts
+      - run: SEEN_AS=release PHASE=report npx vitest run --maxWorkers=1 --reporter=verbose test/zz-one-rule.test.ts
+      - run: SEEN_AS=release SWITCHES=SET npx vitest run --maxWorkers=1 --reporter=verbose test/zz-h-why.test.ts
+      - run: git rm -rq --cached src && rm -rf src && git checkout a79bca325 -- src
+        id: live_press_src
+        if: ${{ !cancelled() && steps.ruler.outcome == 'success' }}
+      - run: SEEN_AS=live npx vitest run --maxWorkers=1 --reporter=verbose test/zz-h-why.test.ts
+        if: ${{ !cancelled() && steps.live_press_src.outcome == 'success' }}

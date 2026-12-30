@@ -31,8 +31,8 @@ type Subset = WakeMode | ABCMode;
 const abcModes = Object.keys(abcSets) as ABCMode[];
 const subsets: Subset[] = [...wakeModes,...abcModes];
 type Search = "HALVE" | "HALVE-AB";
-type Mode = typeof defaults[number] | Subset | Search;
-const allowed: readonly Mode[] = [...defaults,...subsets,"HALVE","HALVE-AB"];
+type Mode = typeof defaults[number] | Subset | Search | "SET";
+const allowed: readonly Mode[] = [...defaults,...subsets,"HALVE","HALVE-AB","SET"];
 const selected = process.env.SWITCHES?.split(",").map(s => s.trim()).filter(Boolean).map(name => {
   if (!allowed.includes(name as Mode) || name === "BASE") throw new Error("Invalid SWITCHES entry " + name);
   return name as Mode;
@@ -41,9 +41,16 @@ const isSearch = (mode: Mode): mode is Search => mode === "HALVE" || mode === "H
 const halve = selected?.find(isSearch);
 if (halve && selected?.length !== 1) throw new Error("Run SWITCHES="+halve+" on its own");
 const isSubset = (mode: Mode): mode is Subset => subsets.some(m => m === mode);
-const modes: readonly Mode[] = !selected?.length ? defaults : halve || selected.some(isSubset)
-  ? ["BASE","H",...selected.filter(m=>m!=="H"),"H","BASE"] : ["BASE",...selected,"BASE"];
 const prefix = process.env.SEEN_AS ?? "local";
+const live = prefix === "live";
+const border = live ? '[data-insp-control$="/style/border-colour"]' : '[data-look-key="box.border.colour"]';
+const setRun = !!selected?.includes("SET");
+if (setRun && selected?.some(m=>m!=="SET")) throw new Error("Run SWITCHES=SET on its own");
+const modes: readonly Mode[] = live ? ["BASE","BASE"]
+  : setRun ? ["BASE","H","SET","SET","H","BASE"]
+  : !selected?.length ? defaults : halve || selected.some(isSubset)
+  ? ["BASE","H",...selected.filter(m=>m!=="H"),"H","BASE"] : ["BASE",...selected,"BASE"];
+const pairOnly = live || setRun || !!halve;
 function log(kind: string, ...fields: unknown[]) {
   process.stdout.write([prefix + " " + kind, ...fields].map(x => String(x).replace(/[\r\n]+/g, " ")).join(" | ") + "\n");
 }
@@ -383,6 +390,19 @@ const abc = readFileSync(new URL("./zz-has-abc.md",import.meta.url),"utf8")
     return letter;
   });
 if (abc.length!==catalog.length) throw new Error("Incomplete ABC inventory");
+function parseSet(text:string):Arm[] {
+  const {order,count,rules} = JSON.parse(text);
+  if (order!==(process.env.ORDER ?? "1") || !Array.isArray(rules) || rules.length!==count)
+    throw new Error("Invalid SET.json order or count");
+  const seen = new Set<number>();
+  return rules.map(({id,source,letter})=>{
+    const arm = catalog[id-1];
+    if (!arm || arm.id!==id || seen.has(id) || arm.source!==source || abc[id-1]!==letter)
+      throw new Error("Invalid SET.json rule "+id);
+    seen.add(id);
+    return arm;
+  });
+}
 const isABC = (mode: Subset): mode is ABCMode => mode in abcSets;
 function replacement(mode: Subset) {
   if (isABC(mode)) return catalog.filter(a=>abcSets[mode].includes(abc[a.id-1]!));
@@ -474,7 +494,7 @@ function plan(selectors: string[], mode: Mode, frozen?: readonly Arm[], index?:M
       const which = mode.split("+")[0];
       const match = source?.(arm);
       if (source && !match) unmatched.push(arm);
-      const replace = ids ? !match || ids.has(match.id)
+      const replace = ids ? (match ? ids.has(match.id) : mode!=="SET")
         : which === "H" || which === group || (which === "H115" && old) || (which === "HREST" && !old);
       if (!replace) return arm;
       let result = arm;
@@ -557,7 +577,7 @@ function memoryPage(selectors:string[]) {
   return {sheet,marks};
 }
 
-it("checks all emitted section styles and C2 without Chromium", async () => {
+it.skipIf(live)("checks all emitted section styles and C2 without Chromium", async () => {
   const db = createDb();
   try {
     const bindings = {...env(db),CACHE:makeKvStub().kv};
@@ -657,6 +677,10 @@ it("checks all emitted section styles and C2 without Chromium", async () => {
         expect(variant.changed).toBe(frozen.reduce((n,a)=>n+inspect(a.selector).found.length,0));
       }
     }
+    const planted = [3,39,111,143,234,381,438].map(id=>({...catalog[id-1]!,letter:abc[id-1]}));
+    const sample = {order:process.env.ORDER ?? "1",count:planted.length,rules:planted};
+    rewrite("SET",parseSet(JSON.stringify(sample)));
+    expect(()=>parseSet(JSON.stringify({...sample,rules:planted.map(()=>planted[0])}))).toThrow();
     for (const mode of new Set(defaults)) rewrite(mode);
     for (const mode of subsets) rewrite(mode,replacement(mode));
     for (const search of ["HALVE","HALVE-AB"] as const) {
@@ -773,15 +797,17 @@ async function open(mode: Mode) {
     try {
       const s = section(editor, mode);
       await limit((async () => {
-        await page.addInitScript(name => {
+        if (!live) await page.addInitScript(name => {
           const w = globalThis as any;
           if (w.top === w) w.__TIDY_SWITCH__ = name;
         }, mode.endsWith("+C2") ? "C" : "BASE");
         await page.setViewportSize({ width: 1280, height: 1000 });
         const path = `/admin/leadgen/sections/${ids.sections[email]}/edit?quote_id=${ids.quote}`;
-        s.index = await withEmission(path,mode,() => page.goto("https://studio.test"+path, {
+        const navigate = () => page.goto("https://studio.test"+path, {
           waitUntil: route === "outline" ? "load" : "domcontentloaded",
-        }));
+        });
+        if (live) await navigate();
+        else s.index = await withEmission(path,mode,navigate);
         await page.waitForFunction(id => {
           const studio = (globalThis as any).__LG_INSPECTOR__?.studio;
           return !!studio?.select && studio.state().public_id === id;
@@ -800,6 +826,10 @@ async function open(mode: Mode) {
         } while (answered < pending.length);
         await style.waitFor();
       })(), end - Date.now());
+      if (live) {
+        log("OPENED", mode, size, route, s.count + " parts", "1280x1000");
+        return { editor, s };
+      }
       const probe = await page.evaluate(() => {
         const w = globalThis as any, p = w.__TIDY_PROBE__;
         const closed = Array.from<any>(w.document.querySelectorAll("[data-builder-studio] [data-insp-root] [data-insp-entry][hidden]"));
@@ -890,7 +920,6 @@ async function reveal(tab: Locator, selectors: string[], expectedRole?: string) 
 type Press = 1 | 2 | 3;
 type Action = { entry: string; label: string; value?: string; event: "pointerdown" | "keydown"; run(): Promise<void> };
 const colours = ["#C2185B", "#27836A", "#5731AD"];
-const merged = '[data-look-key="box.border.colour"]';
 async function prepare(s: Screen, press: Press, i: number): Promise<Action> {
   const { page } = s;
   const entry = press <= 2 ? email : choice;
@@ -921,14 +950,34 @@ async function prepare(s: Screen, press: Press, i: number): Promise<Action> {
   }
   const input = await picker(style).locator('option[value="input"]').count() ? "input" : undefined;
   if (input) await role(style, input);
-  const { row, selector } = await reveal(style, [merged], input);
+  const { row, selector } = await reveal(style, [border], input);
   if (press === 1) {
     const box = row.locator("input[type=text]:visible").first();
     const more = row.locator("details[data-insp-own]:not([open]) > summary:visible").first();
     if (!await box.isVisible() && await more.isVisible()) await more.click();
     return type(box, colours[i]!, selector);
   }
-  return click(row.locator(":scope > button[data-look-reset]:visible"), "Border colour Reset");
+  if (!live) return click(row.locator(":scope > button[data-look-reset]:visible"), "Border colour Reset");
+  // The original border control returns to its inherited value via Theme.
+  const bar = row.locator("[data-choice-bar]:visible").first();
+  if (await bar.isVisible()) return click(bar.getByRole("button", { name: /^Theme$/i }), "Border colour Theme");
+  const list = row.locator("select:visible").first();
+  const { from, to } = await list.evaluate((el: any) => ({
+    from: Number(el.selectedIndex),
+    to: Array.from<any>(el.options).findIndex(o => !o.hidden && !o.disabled && /^Theme$/i.test(o.label.trim())),
+  }));
+  if (to < 0) throw new Error("no Theme in Border colour");
+  // A closed native menu commits an adjacent option on a single arrow.
+  if (Math.abs(to - from) === 1) {
+    await list.click();
+    await page.keyboard.press("Escape");
+    return { entry, label: "Border colour Theme", event: "keydown", run: () => list.press(to < from ? "ArrowUp" : "ArrowDown") };
+  }
+  return { entry, label: "Border colour Theme" + (to === from ? " (already selected)" : ""), event: "pointerdown", async run() {
+    await list.click();
+    for (let n = 0; n < Math.abs(from - to); n++) await page.keyboard.press(to < from ? "ArrowUp" : "ArrowDown");
+    await page.keyboard.press("Enter");
+  } };
 }
 
 type Result = {
@@ -1313,7 +1362,10 @@ function verifyRewrite(selectors:string[],actual:string[],errors:string[]) {
 async function freeze({page,mode,index:source}: Screen, frozen?: readonly Arm[]) {
   let summary = "";
   if (!await ready(page)) throw new Error("Page did not settle before freeze");
-  for (const [index,frame] of page.frames().entries()) {
+  if (live) return "live source, unchanged";
+  // SET IDs refer only to the main document. Leave all other frames untouched.
+  const frames = mode==="SET" ? [page.mainFrame()] : page.frames();
+  for (const [index,frame] of frames.entries()) {
     const handle = await frame.evaluateHandle(sheets);
     try {
       const selectors = await handle.evaluate(x=>x.selectors);
@@ -1323,6 +1375,9 @@ async function freeze({page,mode,index:source}: Screen, frozen?: readonly Arm[])
       if (!index) summary = totals(p);
       inventory(mode+" frame="+index,p);
       if (!index && !p.arms) throw new Error("No main document :has selectors");
+      if (mode==="SET" && (!frozen || p.unmatched.length || p.arms!==catalog.length ||
+          p.changed!==frozen.reduce((n,a)=>n+inspect(a.selector).found.length,0)))
+        throw new Error("SET did not match the release inventory");
       if (!p.changed) continue;
       const errors = await handle.evaluate((x,args)=>x.apply(args),{output:p.output,marks:p.marks});
       const actual = await handle.evaluate(x=>x.read());
@@ -1407,7 +1462,7 @@ type Visit = { mode:string; rows:Record<Press,Trial[]>; valid:boolean; rewrites:
 function medians(v: Pick<Visit,"rows"|"valid">) {
   return pair.flatMap(p => {
     const rows = v.rows[p];
-    if (!v.valid || rows.length !== 3 || !rows.every(t=>t.panelSame)) return [NaN,NaN];
+    if (!v.valid || rows.length !== 3 || !rows.every(t=>t.panelSame && t.pageSame)) return [NaN,NaN];
     return [median(rows.map(t=>t.result.gap1)),median(rows.map(t=>t.result.sum))];
   });
 }
@@ -1467,14 +1522,16 @@ function printRemaining(step:number, decision:string, frozen:Arm[]) {
       ...frozen.slice(i,i+16).map(a=>"#"+a.id+" "+a.source));
 }
 
-it("gates on all four medians and identical panel starts", () => {
-  const rows = [100,1000,110].map(gap1=>({panelSame:true,result:{gap1,sum:gap1*2}} as Trial));
+it("gates on all four medians and identical panel and page starts", () => {
+  const rows = [100,1000,110].map(gap1=>({panelSame:true,pageSame:true,result:{gap1,sum:gap1*2}} as Trial));
   const v = {mode:"H",valid:true,rows:{1:rows,2:rows.slice(),3:[]}};
   const h = medians(v);
   expect(h).toEqual([110,220,110,220]);
   expect(withinH([115,85,85,115],[100,100,100,100])).toBe(true);
   for (let i=0;i<4;i++) expect(withinH(h.map((x,j)=>i===j ? x*1.16 : x),h)).toBe(false);
   v.rows[2][1] = {...rows[1]!,panelSame:false};
+  expect(withinH(medians(v),h)).toBe(false);
+  v.rows[2][1] = {...rows[1]!,pageSame:false};
   expect(withinH(medians(v),h)).toBe(false);
   v.rows[2].pop();
   expect(withinH(medians(v),h)).toBe(false);
@@ -1496,7 +1553,9 @@ it("keeps independent blockers in different halves and reports the last good set
 });
 
 it("partitions all arms and gives back exactly one letter", () => {
-  if (halve || selected?.some(isSubset)) {
+  if (live) expect(modes).toEqual(["BASE","BASE"]);
+  else if (setRun) expect(modes).toEqual(["BASE","H","SET","SET","H","BASE"]);
+  else if (halve || selected?.some(isSubset)) {
     expect(modes.slice(0,2)).toEqual(["BASE","H"]);
     expect(modes.slice(-2)).toEqual(["H","BASE"]);
   }
@@ -1539,6 +1598,8 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
   const deadline = Date.now()+whole-15_000;
   const failures = new Set<string>(), references = new Map<string,Shot>();
   const visits:Visit[] = [];
+  const set = setRun && !live ? parseSet(readFileSync(process.env.SET_FILE ?? "SET.json","utf8")) : undefined;
+  if (set) log("SET","rules="+set.length,set.map(a=>a.id));
   log("UNITS","5s from trusted input","medians of 3","% of mean of first and last BASE medians");
   async function visit(mode:Mode, frozen?:Arm[], label:string=mode, until=deadline) {
     const remaining = () => Math.max(0,until-Date.now());
@@ -1553,7 +1614,7 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
     log("VISIT",index+1,label);
     // Fresh SMALL and one freeze per try. Reset inherits the colour press's
     // original marks. Never refresh marks on mutation, even on a redraw.
-    const groups = halve ? [pair] : [pair,[3] as const];
+    const groups = pairOnly ? [pair] : [pair,[3] as const];
     trials: for (let i=0; i<3; i++) for (const group of groups) {
       if (remaining()<10_000) { reject("time limit"); break trials; }
       const opening = open(mode);
@@ -1611,7 +1672,7 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
 
   for (const mode of modes) {
     if (!isSearch(mode)) {
-      await visit(mode,isSubset(mode) ? replacement(mode) : undefined);
+      await visit(mode,mode==="SET" ? set : isSubset(mode) ? replacement(mode) : undefined);
       continue;
     }
     const h = medians(visits[1]!);
@@ -1636,14 +1697,14 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
     log(mode+" END","steps="+step,"elapsed ms="+(Date.now()-started),"remaining="+kept.length,...accepted);
     if (!visits.slice(2).some(v=>v.valid)) failures.add("No valid "+mode+" measurements");
   }
-  if (halve || selected?.some(isSubset)) {
+  if (!live && (setRun || halve || selected?.some(isSubset))) {
     const first = medians(visits[1]!), last = medians(visits.at(-2)!);
     log("H CHECK","press 1 gap/sum, press 2 gap/sum",...first.map(round),"closing",...last.map(round),
       withinH(last,first) ? "within 15%" : "DRIFT or invalid");
   }
-  for (const press of halve ? pair : presses) {
+  for (const press of pairOnly ? pair : presses) {
     log("TABLE","SMALL press "+press);
-    log("TABLE","switch","gap ms","SUM long tasks ms","rounds","ms per round","panel at start","page at start","main document :has calls and unmatched arms");
+    log("TABLE","switch","gap ms","SUM long tasks ms","rounds","ms per round","panel at trial start","page at trial start","main document :has calls and unmatched arms");
     const columns = [(t:Trial)=>t.result.gap1,(t:Trial)=>t.result.sum,(t:Trial)=>t.rounds,(t:Trial)=>t.per];
     const values = visits.map(({rows,valid})=>columns.map(f=>valid && rows[press].length === 3 ? median(rows[press].map(f)) : NaN));
     const means = values[0]!.map((v,j)=>(v+values.at(-1)![j]!)/2);
