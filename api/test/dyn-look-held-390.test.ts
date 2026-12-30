@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import "../src/admin/router";
 import { picture } from "./helpers/cms-design";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
+import { settle } from "./helpers/dyn-t239-pieces";
 import { chooseElement } from "./helpers/part-style";
 import { editSection } from "./helpers/t39-stage";
 import { canvas, editor, go_on, openStage, text, type Frame, type Locator, type Obj, type Page, type Stage } from "./helpers/t41-stage";
@@ -67,12 +68,16 @@ const samples = parts.map((part, index) => {
   return { ...part, entry, node, qid: String(node.question_id) };
 });
 type Sample = typeof samples[number];
+const roundedFreeText: Obj = makePart("part-free-text", samples.length + 1);
+roundedFreeText.props = { ...roundedFreeText.props, dyn: { field_appearance: { box_radius: 8 } } };
+const radiusInput = '[data-insp-control="part-free-text/style/box-corner-radius"] input[type="number"]';
 
 let stage: Stage, section: string, plain: string, held: string;
 beforeAll(async () => {
-  stage = await openStage({ seedOffers: false });
+  // Serve Studio's Inter files from /lg/runtime/lgfonts/ through the public router.
+  stage = await openStage({ seedOffers: false, usVisitor: true, runtimeAssets: true, ordinaryBrowser: true });
   const first = await stage.section("Welcome", [text("welcome", "Welcome"), go_on("start")]);
-  section = await stage.section("Style samples", [...samples.map(s => s.node), go_on()]);
+  section = await stage.section("Style samples", [...samples.map(s => s.node), roundedFreeText, go_on()]);
   plain = (await stage.funnel("Without looks", first, [section])).id;
   const withLooks = await stage.funnel("With looks", first, [section]);
   held = withLooks.id;
@@ -97,14 +102,15 @@ async function unfold(style: Locator) {
   });
 }
 
-async function openStyle(page: Page, quote: string, sample: Sample) {
+async function openStyle(page: Page, quote: string, sample: Sample, qid = sample.qid) {
   await page.goto(editSection(section, quote), { timeout: 10_000 });
   const panel = page.locator(`.studio-cell-inspector [data-insp-entry="${sample.entry}"]:visible`);
-  // As in the Studio harness, Layers can be behind its own tab at 390.
-  const layer = page.locator(`[data-outline-qid="${sample.qid}"] [data-outline-row]`).first();
+  // Both Free text parts use the same inspector. Layers can be behind its own tab at 390.
+  const layer = `[data-outline-qid="${qid}"]`;
+  const selected = async () => await panel.isVisible() && await page.locator(layer + "[data-outline-selected]").count() > 0;
   await expect.poll(async () => {
-    if (!await panel.isVisible()) await layer.evaluate((e: any) => e.click());
-    return panel.isVisible();
+    if (!await selected()) await page.locator(layer + " [data-outline-row]").first().evaluate((e: any) => e.click());
+    return selected();
   }, { timeout: 5_000, message: sample.name + " inspector" }).toBe(true);
   await panel.locator('[data-insp-tab-btn="Style"]').click();
   const style = panel.locator('[data-insp-tab="Style"]');
@@ -211,7 +217,22 @@ for (const width of [390, 1280]) for (const sample of samples) {
     try {
       if (ids.length) await check(names + " without looks", async () => {
         const style = await openStyle(page, plain, sample);
-        for (const id of ids) await original(style, sample.entry, id, true, "without funnel looks");
+        for (const id of ids) {
+          const emptyRadius = sample.entry === "part-free-text" && id === "box-corner-radius";
+          await original(style, sample.entry, id, !emptyRadius, "without funnel looks");
+          if (emptyRadius) {
+            // An empty shortcut gives its place to the look panel's own number field.
+            expect.soft(await style.locator(radiusInput).inputValue()).toBe("");
+            const corners = style.locator('[data-look-key="box.corners.all"]');
+            expect.soft(await corners.locator(":scope > [data-part-caption]:visible").innerText()).toBe("All corners");
+            await corners.locator(':scope > [data-look-input] input[type="number"]').waitFor({ state: "visible" });
+          }
+        }
+      });
+      if (sample.entry === "part-free-text") await check("stored box corner radius without looks", async () => {
+        const style = await openStyle(page, plain, sample, roundedFreeText.question_id);
+        await original(style, sample.entry, "box-corner-radius", true, "with 8 stored and without funnel looks");
+        expect.soft(await style.locator(radiusInput + ":visible").inputValue()).toBe("8");
       });
       await check(names + " with looks", async () => {
         const style = await openStyle(page, held, sample);
@@ -221,6 +242,7 @@ for (const width of [390, 1280]) for (const sample of samples) {
         for (const id of keep) await original(style, sample.entry, id, true, "with funnel looks");
         await check(names + " Style picture", async () => {
           await style.evaluate((el: any) => el.closest("[data-insp-entry]").scrollIntoView({ block: "start" }));
+          await settle(page);
           await picture(page, "held-style-" + sample.entry);
         });
         for (const [id, twin] of Object.entries(sample.rows)) {
