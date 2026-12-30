@@ -62,7 +62,7 @@ function panel(quoteId: number | null = null, settings?: Record<string, unknown>
     return child;
   } });
   const location = new URL("http://127.0.0.1:9114/admin/leadgen/sections/" + row.public_id + "/edit?inspector=2");
-  const window = { location, confirm: () => true, __LG_INSPECTOR__: undefined as any };
+  const window = { addEventListener() {}, location, confirm: () => true, __LG_INSPECTOR__: undefined as any };
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     if (path.endsWith("/check-form")) return Response.json({ valid: true });
     // FULL-FD (C-18): saved looks are the M01 component-presets list; the funnel look is M02's part_looks.

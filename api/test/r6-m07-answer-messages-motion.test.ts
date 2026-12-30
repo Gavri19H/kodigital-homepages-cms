@@ -663,7 +663,7 @@ function open(entry: string, part: Node) {
     Object.defineProperty(proto, "dispatchEvent", { value(this: Field, event: { type: string }) { this.fire(event.type); return true; } });
   }
   class Event { constructor(readonly type: string) {} }
-  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, Event }) as Inspector;
+  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} }, Event }) as Inspector;
   inspector.select(part);
   const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`) as unknown as Field;
   const pressed = (id: string) => field(id).querySelectorAll('[data-insp-option][aria-pressed="true"]').map(b => b.getAttribute("data-insp-option"));

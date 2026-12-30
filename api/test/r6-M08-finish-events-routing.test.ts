@@ -138,7 +138,7 @@ function open(node: LeadgenComponentNode, section: Section, opts: { routes?: Rec
   const document = miniDocument((opts.quote === false ? htmlNoQuote : html));
   const requests: string[] = [];
   const inspector: Inspector = script.runInNewContext({
-    document, window: {}, selectedNode: () => node, fetch: fetchStub(opts.routes ?? {}, requests),
+    document, window: { addEventListener() {} }, selectedNode: () => node, fetch: fetchStub(opts.routes ?? {}, requests),
     location: { pathname: opts.path ?? "/admin/leadgen/sections/" + section.public_id + "/edit", search: "" },
     walkTree(nodes: LeadgenComponentNode[], _d: number, visit: (part: LeadgenComponentNode) => void) { flattenComponents(nodes).forEach(visit); },
   });
@@ -353,7 +353,7 @@ describe.skipIf(!hasSnapshot)("fn-routing › Redirect and eligibility follows t
     expect(page).not.toContain("Not available yet");
     const requests: string[] = [];
     const inspector = script.runInNewContext({
-      document, window: {}, location: { pathname: "/admin/leadgen/quotes/" + quote.public_id + "/edit", search: "" },
+      document, window: { addEventListener() {} }, location: { pathname: "/admin/leadgen/quotes/" + quote.public_id + "/edit", search: "" },
       fetch: fetchStub({
         ["/api/admin/leadgen/quotes/" + quote.id]: { ...quote, funnels: [{ ...funnel, variants: [variant] }] },
         ["/api/admin/leadgen/auctions/" + auction.id]: auction,
@@ -375,7 +375,7 @@ describe.skipIf(!hasSnapshot)("fn-routing › Redirect and eligibility follows t
     const page = renderInspectorV2({ sectionPublicId: null, quoteId: quote.id, live: true }, { entries: ["fn-routing"] });
     const document = miniDocument(page);
     const inspector = script.runInNewContext({
-      document, window: {}, location: { pathname: "/x", search: "" },
+      document, window: { addEventListener() {} }, location: { pathname: "/x", search: "" },
       fetch: fetchStub({ ["/api/admin/leadgen/quotes/" + quote.id]: { ...quote, funnels: [{ ...funnel, variants: [{ ...variant, auction_id: null }] }] } }, []),
     }) as { m08: { followLinks(): Promise<unknown> } };
     await inspector.m08.followLinks();

@@ -51,7 +51,7 @@ function open(node: Part, options: { sectionsList?: boolean; fetch?: (url: strin
   content.components.splice(3, 0, node);
   const document = miniDocument(options.sectionsList ? fromSections : withFunnel);
   const groups: Record<string, object> = {};
-  const window = { __LG_STUDIO_DYN__: { _groups: groups, group(name: string, group: object) { groups[name] = group; } } };
+  const window = { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group(name: string, group: object) { groups[name] = group; } } };
   let next = 0;
   function findRef(qid: string, list = content.components, parent: Part | null = null, depth = 1): any {
     for (const [index, item] of list.entries()) {
