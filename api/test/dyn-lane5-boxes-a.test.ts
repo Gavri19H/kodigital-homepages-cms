@@ -101,19 +101,44 @@ const app = (links: Obj) => ({ id: "q", question_id: "q", type: "GetApp", props:
 const ios = box("part-get-app/content/iphone-link"), other = box("part-get-app/content/other-devices-link");
 const value = (css: string) => (w: W) => w.one(css).value;
 const all = { ios: A, android: B, other: C }, whole = "Enter the whole link", one = "Add at least one store link.";
+const said = word({ dyn: { after_answer: { message_valid: { text: "Good" } } } }), after = "props.dyn.after_answer", then = '[data-l2="after-then"]';
+const goTo = (w: W, mode: string) => w.type(w.one(then), mode), target = box("part-free-text/action/then-go-to", "[data-m06-pick]");
+const timer = { id: "q", question_id: "q", type: "Timer", props: { timer_id: "t1", dyn: { timer_end: { action: "restart" } } } }, end = "props.dyn.timer_end", zero = "part-timer/action/at-zero";
+const pressed = (id: string) => (w: W) => w.one(box(id, '[data-insp-option][aria-pressed="true"]')).getAttribute("data-insp-option");
+const ruled = word({ pattern_preset: "custom", pattern: "^[a-z]+$" }), rule = box("part-free-text/content/custom-rule");
+const age = { id: "age", question_id: "age", question_key: "age", internal_field: "age", type: "NumberRangeQuestion", answer_type: "number", props: { label: "Age", min: 0, max: 99 } };
+const choice = { id: "q", question_id: "q", question_key: "c", internal_field: "c", type: "ButtonAnswerGroup", answer_type: "enum", props: { label: "Choose" }, choices: ["a", "b"].map(v => ({ value: v, label: v, analytics_id: v })), design_overrides: { buttonBackground: "#123456" } };
+const hex = '[data-inspector-override-hex="buttonBackground"]';
 const half: Case = { name: "Get App: a half host", node: app(all), act: w => w.type(w.one(ios), "https://e", "https://ex"), path: act, shown: value(ios), typed: "https://ex", says: whole };
 const refusals: Case[] = [
   half,
   { name: "Get App: a half host at Other devices", node: app(all), act: w => w.type(w.one(other), "https://ex"), path: act, shown: value(other), typed: "https://ex", says: whole },
   { name: "Get App: the only link emptied", node: app({ other: C }), act: w => w.type(w.one(other), ""), path: act, shown: value(other), typed: "", says: one },
   { name: "Get App: the only iPhone link emptied", node: app({ ios: A }), act: w => w.type(w.one(ios), ""), path: act, shown: value(ios), typed: "", says: one },
+  { name: "Go to without a screen", node: said, act: w => goTo(w, "go_to"), path: after, shown: value(then), typed: "go_to", says: "Pick the screen to go to first." },
+  { name: "Timer: Go to a screen without a screen", node: timer, act: w => pick(w, zero, "Go to a screen"), path: end, shown: pressed(zero), typed: "Go to a screen", says: "Pick the screen to go to first." },
+  { name: "Timer: Show a message without a message", node: timer, act: w => pick(w, zero, "Show a message"), path: end, shown: pressed(zero), typed: "Show a message", says: "Write the message first." },
+  { name: "Custom rule picked without a rule", node: word({ pattern_preset: "digits" }), act: w => w.one('[data-insp-option="Custom rule"]').click(), path: "props", shown: w => w.one('[data-insp-option="Custom rule"]').getAttribute("aria-pressed"), typed: "true", says: "Enter the custom rule first." },
+  { name: "Custom rule emptied", node: ruled, act: w => w.type(w.one(rule), ""), path: "props", shown: value(rule), typed: "", says: "Enter the custom rule first." },
 ];
 const stores: Case[] = [
   { name: "Get App: a whole link", node: app(all), act: w => w.type(w.one(ios), "https://ex", "https://example.org/new"), path: act, now: { do: "link", links: { ...all, ios: "https://example.org/new" } } },
   { name: "Get App: a site path", node: app(all), act: w => w.type(w.one(ios), "/app"), path: act, now: { do: "link", links: { ...all, ios: "/app" } } },
   { name: "Get App: one of several emptied", node: app(all), act: w => w.type(w.one(ios), ""), path: act, now: { do: "link", links: { android: B, other: C } } },
+  { name: "Go to, then its screen", node: said, act: w => { goTo(w, "go_to"); choose(w, target, SEC.b); }, path: after, now: { message_valid: { text: "Good" }, then: "go_to", go_to: { "*": SEC.b } } },
+  { name: "Go to and back", node: said, act: w => { goTo(w, "go_to"); goTo(w, ""); }, path: after, now: { message_valid: { text: "Good" } } },
+  { name: "Timer: Hide the timer", node: timer, act: w => pick(w, zero, "Hide the timer"), path: end + ".action", now: undefined },
+  { name: "Timer: Go to a screen, then the screen", node: timer, act: w => { pick(w, zero, "Go to a screen"); choose(w, box("part-timer/action/screen", "select"), SEC.b); }, path: end, now: { action: "go_screen", screen: SEC.b } },
+  { name: "Timer: Show a message, then the message", node: timer, act: w => { pick(w, zero, "Show a message"); w.type(w.one(box("part-timer/action/message-at-zero")), "Time is up"); }, path: end, now: { action: "message", message: "Time is up" } },
+  { name: "Timer: Go to a screen and back", node: timer, act: w => { pick(w, zero, "Go to a screen"); pick(w, zero, "Start again"); }, path: end, now: { action: "restart" } },
+  { name: "Custom rule, then the rule", node: word({ pattern_preset: "digits" }), act: w => { w.one('[data-insp-option="Custom rule"]').click(); w.type(w.one(rule), "^[a-z]+$"); }, path: "props", now: { label: "Word", pattern_preset: "custom", pattern: "^[a-z]+$" } },
+  { name: "Required when, a whole range", node: word({ requiredWhen: { when: "age", op: "range", from: 13, to: 38 } }), act: w => w.type(w.one('[data-inspector-reqcond="to"]'), "1", "14"), path: "props.requiredWhen", now: { when: "age", op: "range", from: 13, to: 14 }, before: [age] },
+  { name: "Button colour, a whole hex", node: { id: "q", question_id: "q", type: "ContinueButton", props: { label: "Go" }, design_overrides: { buttonBackground: "#123456" } }, act: w => w.type(w.one(hex), "#abcdee"), path: "design_overrides" },
+  { name: "Answer colour, a whole hex", node: choice, act: w => w.type(w.one(hex), "#abcdef"), path: "design_overrides" },
 ];
 it.each(refusals)("$name: refused", refused, 60_000);
 it.each(stores)("$name: stored", c => saved(c), 60_000);
 it("planted fault: without its check the half host is stored", () => saved({ ...half, now: { do: "link", links: { ...all, ios: "https://ex" } } },
   [["if (half) throw saveError(", "if (false) throw saveError("]]), 60_000);
+it("planted fault: without the binder's check the timer's half choice is stored", () => saved({ name: "", node: timer, act: w => pick(w, zero, "Go to a screen"), path: end, now: { action: "go_screen" } },
+  [["if (missing)", "if (false)"]]), 60_000);

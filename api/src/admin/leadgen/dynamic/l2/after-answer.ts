@@ -351,10 +351,21 @@ ${v2 ? "    atOnceAvailability(root, typed || multi);\n" : ""}    root.l2AfterFi
     return result;
   }
 
-  function collect(node, root) {
+${v2 ? `  // The destinations stand in their own rows of the panel (inspector/widgets/r6/m06.ts), collected after this one.
+  function destinationPicked(root) {
+    var panel = root.closest && root.closest('[data-insp-entry]');
+    return !!panel && Array.from(panel.querySelectorAll('[data-insp-control$="/then-go-to"] [data-m06-pick], ' +
+      '[data-insp-control$="/next-screen-per-answer"] [data-m06-key]')).some(function (select) { return !!select.value; });
+  }
+` : ""}  function collect(node, root) {
     var then = control(root, 'then');
     var mode = then.value;
-    if (mode !== then.getAttribute('data-previous-mode')) {
+${v2 ? `    // Go to waits, unsaved, until its screen is picked. Nothing is touched before that.
+    var opened = node.props && node.props.dyn && node.props.dyn.after_answer;
+    if (mode === 'go_to' && root.l2AfterFields.then !== 'go_to' && !Object.keys(opened && opened.go_to || {}).length && !destinationPicked(root)) {
+      throw new Error('Pick the screen to go to first.');
+    }
+` : ""}    if (mode !== then.getAttribute('data-previous-mode')) {
       if (timed(mode) || mode === 'at_once') {
         setContinueMode('auto_advance');
         if (mode === 'at_once' && state.continue_mode !== 'auto_advance') { mode = then.value = ''; }

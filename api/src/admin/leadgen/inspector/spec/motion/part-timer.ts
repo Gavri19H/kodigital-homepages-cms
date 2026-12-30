@@ -41,6 +41,10 @@ export const part: EntrySpecPart = {
     [entry + "/style/background"]: face("background", { colour: "theme-role", absentOption: "Theme: Cards and pop-ups" }),
     [entry + "/action/at-zero"]: partScalar("Timer", "props.dyn.timer_end.action", {
       ...choices("Hide the timer", { "Go to a screen": "go_screen", "Hide the timer": "hide", "Show a message": "message", "Start again": "restart" }),
+      needs: [
+        { stored: "go_screen", path: "props.dyn.timer_end.screen", word: "Pick the screen to go to first." },
+        { stored: "message", path: "props.dyn.timer_end.message", word: "Write the message first." },
+      ],
       // "Start again" asks the Values clock to restart this one timer (r6-p12/client/pack.ts -> restart_timer).
     }),
     [entry + "/action/message-at-zero"]: partScalar("Timer", "props.dyn.timer_end.message", { absentOption: "" }),

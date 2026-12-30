@@ -20,6 +20,17 @@ export interface PendingChange {
   after: unknown;
 }
 
+declare module "./types" {
+  interface ScalarBinding {
+    /** Options that say nothing without a second setting: while `path` is empty, neither is stored and Save says `word`. */
+    needs?: readonly { stored: unknown; path: string; word: string }[];
+  }
+}
+// The Studio's own error marks (adapter.ts), in scope where collect is embedded; absent for direct callers.
+declare const fields: Record<ControlId, unknown> | undefined;
+declare const saveError: ((slot: unknown, title: string, reason: string) => Error) | undefined;
+declare const collectedField: ((slot: unknown) => void) | undefined;
+
 type Bindings = Readonly<Record<ControlId, Binding>>;
 type ReadControl = (id: ControlId) => unknown;
 type RunWidget = (id: WidgetId, scratch: unknown) => void;
@@ -270,6 +281,20 @@ function collectEdits(
       });
     }
     if (value !== undefined) stored.edit(id, destination, value);
+  });
+
+  // A choice that needs a second setting waits until that is there too, in whichever order they were edited.
+  Object.keys(bindings).forEach(function (id) {
+    var binding = bindings[id]!;
+    if (binding.kind !== "scalar" || !binding.needs) return;
+    var path = binding.path;
+    var field = typeof fields !== "undefined" && fields ? fields[id] : undefined;
+    var missing = binding.needs.find(function (need) {
+      return (edited.has(path) || edited.has(need.path)) && stored.read(working, path) === need.stored &&
+        !String(stored.read(working, need.path) ?? "").trim();
+    });
+    if (missing) throw field && typeof saveError === "function" ? saveError(field, id, missing.word) : new Error(missing.word);
+    if (field && typeof collectedField === "function") collectedField(field);
   });
 
   // Apply only the net edits to the snapshot. A key cleared and then restored

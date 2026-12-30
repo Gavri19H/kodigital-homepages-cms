@@ -228,6 +228,7 @@ const fieldScript = `
     tester.querySelector('output').textContent = '';
     paint();
     slot.saveField = function (scratch) {
+      if (preset === 'custom' && !pattern.value && (preset !== original || props.pattern)) throw Error('Enter the custom rule first.');
       if (preset !== original) writePath(scratch,'props.pattern_preset',preset === 'none' ? undefined : preset);
       if (preset === 'custom') {
         if (pattern.value !== (props.pattern || '')) {
