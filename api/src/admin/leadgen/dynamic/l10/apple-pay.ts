@@ -82,7 +82,12 @@ const scripts = (builder: boolean) => String.raw`
   var savedSites = JSON.stringify(selection());` : ""}
   var save = form.querySelector('button');
   var status = form.querySelector('[role="status"]');
-  var failed = 'The file could not be saved. Try again.';
+  var failed = 'The file could not be saved. Try again.';${builder ? String.raw`
+  function clearSaved() {
+    var unsaved = text.value !== savedBody.replace(/\r\n?/g, '\n') || JSON.stringify(selection()) !== savedSites;
+    if (!save.disabled && unsaved && status.textContent === 'Saved') { status.textContent = ''; }
+  }
+  form.addEventListener('input', clearSaved);` : ""}
   form.addEventListener('submit', function (event) {
     event.preventDefault();
     if (save.disabled) return;
@@ -111,7 +116,7 @@ const scripts = (builder: boolean) => String.raw`
       });
     }).catch(function () {
       ${builder ? "status.setAttribute('role', 'alert'); " : ""}status.textContent = failed;
-    }).then(function () { save.disabled = false; });
+    }).then(function () { save.disabled = false;${builder ? " clearSaved();" : ""} });
   });
 })();
 `;
