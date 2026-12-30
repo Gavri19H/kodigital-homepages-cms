@@ -4935,10 +4935,29 @@ ${ENGINE_WAY_SCRIPT}
     var status = document.querySelector('[data-insp-save-status]');
     if (status) { status.setAttribute('role', 'status'); status.textContent = message; status.hidden = !message; }
   }
+  // A Save that wasn't taken: its line comes into sight once. The wait of 0 puts it behind window-focus.ts, which gives the
+  // focus back in the same way after a question closed and may move the page. Who went on typing after the press
+  // keeps the page where it is, as they keep the focus. A refusal that brought its own field into sight since then
+  // (studio.fieldShown: workspace.ts, looks-copy/part-panel.ts) shows that field, not the line.
+  var typedSince = false;
+  if (document.addEventListener) document.addEventListener('input', function (event) { if (event.isTrusted) typedSince = true; }, true);
+  function showRefused(line) {
+    line.hidden = false;
+    var studio = window.__studio || {};
+    studio.fieldShown = false;
+    if (typeof setTimeout !== 'function') return;
+    setTimeout(function () {
+      var now = document.activeElement;
+      // A text open on the canvas is in another document: its letters don't reach this page, so open counts as typing.
+      var types = typeof inlineEditing !== 'undefined' && inlineEditing ||
+        typedSince && now && now.matches && now.matches('input,textarea,[contenteditable]');
+      if (!line.hidden && !types && !studio.fieldShown && line.scrollIntoView) { line.scrollIntoView({ block: 'nearest' }); }
+    }, 0);
+  }
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
-      if (!saveGoesOn) saveHeld = document.activeElement;
+      if (!saveGoesOn) { saveHeld = document.activeElement; typedSince = false; }
       if (inspectorApi.failed || saveRunning || archiving) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -4949,7 +4968,7 @@ ${ENGINE_WAY_SCRIPT}
       if (replayConflict) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (alert) { alert.textContent = refusedLine(true); alert.hidden = false; }
+        if (alert) { alert.textContent = refusedLine(true); showRefused(alert); }
         return;
       }
       if (alert) alert.hidden = true;
@@ -4957,7 +4976,7 @@ ${ENGINE_WAY_SCRIPT}
         event.preventDefault();
         event.stopImmediatePropagation();
         name.setAttribute('aria-invalid', 'true');
-        if (alert) { alert.textContent = 'Section name missing. Enter a name.'; alert.hidden = false; }
+        if (alert) { alert.textContent = 'Section name missing. Enter a name.'; showRefused(alert); }
         emitStudioEvent('name-validation');
         name.focus({ preventScroll: true });
         return;
@@ -4966,7 +4985,7 @@ ${ENGINE_WAY_SCRIPT}
         event.preventDefault();
         event.stopImmediatePropagation();
         var error = document.getElementById('lg-section-error');
-        if (error && message) { error.textContent = message; error.hidden = false; }
+        if (error && message) { error.textContent = message; showRefused(error); }
         sayWaiting('');
       }, wait: function (work, message) {
         // Something is still on its way into the section: this Save goes on by itself when it is there.
@@ -6776,7 +6795,7 @@ ${ENGINE_WAY_SCRIPT}
         });
         error.textContent = flowFailure ? flowFailure.message : result.unconfirmed ? 'Section saved. Other changes not confirmed. Try again.'
           : 'Section saved. Other changes not saved. Try again.';
-        error.hidden = false;
+        showRefused(error);
       }
       markDirty();
       return false;
@@ -23581,7 +23600,8 @@ ${inspector ? `          var refused = res.status >= 400 && res.status < 500;
           var way = refused && !changed && engineWay(res.body, offerEngineCopy);
           var fields = refused && !changed && !way ? refusedFields(res.body) : {};
 ` : ""}          if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "refusedLine(changed, refused, way, fields)" : "(res.body && res.body.error) || 'Save failed'"};${inspector ? `
-            if (way) { errEl.appendChild(way); }` : ""} }
+            if (way) { errEl.appendChild(way); }
+            showRefused(errEl);` : ""} }
 ${inspector ? `          Object.keys(fields).forEach(function (path) {
             var key = path.split('.').pop();
             if (/^[a-zA-Z0-9_]+$/.test(key)) markSaveFieldControl(key);
@@ -23654,7 +23674,7 @@ ${inspector ? `        saveRunning = false;
         }
       }).catch(function (${inspector ? "error" : ""}) {
         saveBtn.disabled = false;
-        if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Save not confirmed. Try again.'" : "'Save request failed'"}; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Save not confirmed. Try again.'; showRefused(errEl)" : "'Save request failed'"}; }
       })${inspector ? `.then(function (res) {
         saveRunning = false;
         // The focus ends on Save, also when the press itself didn't move it there (Safari), unless the hand went on or types.

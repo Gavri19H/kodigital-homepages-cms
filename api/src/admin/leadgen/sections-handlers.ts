@@ -18,7 +18,8 @@ import { servedFirstSql } from "../../leadgen/served-version";
 import { getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
 import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types";
 import { funnelColourCss } from "../../public/leadgen/designs/colour";
-import type { PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
+import { isPopupShape, type PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
+import { popupThemeValues } from "../../public/leadgen/dynamic/l7/theme-popups";
 import { sheetFontCss } from "../../public/leadgen/dynamic/l7/sheet";
 import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
 import { screenBackgroundCss, screenHiddenCss, withScreenLook } from "./studio/screen-background";
@@ -3210,6 +3211,18 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const eventsCheckout = hasCheckout && body.studio_play !== true;
   const studio = studioRequest || eventsCheckout ? await import("./studio/dynamic-preview") : null;
   const pageFrame = frame ?? themeFrame;
+  // Whether this drawing is a pop-up, decided once. The draft's "Show as" counts: display_mode, or from the edit canvas
+  // canvas_screen.popup or a popup_sheet (it sends both for a pop-up only). The saved one only where the request says nothing.
+  const drawnSheet = previewObject(body.dyn)?.["popup_sheet"];
+  let drawsPopup = body.display_mode === "popup";
+  if (body.display_mode === undefined) {
+    drawsPopup = canvasScreen?.popup === true || (body.picture_editor === true && !!drawnSheet);
+    if (!drawsPopup && !canvasScreen && typeof body.section_public_id === "string") {
+      const saved = pageFrame?.liveConfig?.sections.find(section => section.section_public_id === body.section_public_id) ??
+        (body.picture_editor === true ? drawnRow ?? await resolveSectionRow(c.env.DB, body.section_public_id) : undefined);
+      drawsPopup = saved?.display_mode === "popup";
+    }
+  }
   const drawing = studio && await studio.studioDrawing(c.env.DB, nodes, body,
     frame?.funnelPublicId ?? body.studio_funnel, frame?.variantPublicId ?? body.studio_variant, pageFrame?.stored?.pages);
   if (drawing) {
@@ -3232,12 +3245,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const headerDraft = editingHeader || body.display_mode === "header";
   const dynPage = framePageDyn || (!headerDraft && draftUsesDynamic(body, nodes, pageEngine));
   if (frame?.composition && inspector && dynPage && hasMultipleContinueButtons(nodes)) {
-    // The full canvas sends the section id even when it leaves the mode out of the draft.
-    let mode = body.display_mode;
-    if (mode === undefined && body.picture_editor === true && typeof body.section_public_id === "string") {
-      mode = (drawnRow ?? await resolveSectionRow(c.env.DB, body.section_public_id))?.display_mode;
-    }
-    if (mode === "popup") sectionCtx.continue_placement = "inside_unit";
+    if (drawsPopup) sectionCtx.continue_placement = "inside_unit";
   }
   // S2-B2: keep old part fields at part precedence in the sheet and in the drawing.
   const theme = pickedThemeRecord ?? pageFrame?.themeRecord;
@@ -3381,14 +3389,26 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }));
   }
 
-  // The canvas draws the pop-up's own sheet font from the draft, with the visitor page's rule. The edit canvas names no
-  // display mode: it sends popup_sheet for a pop-up only (ui-section-studio.ts).
+  // The canvas draws the pop-up's own sheet font from the draft, with the visitor page's rule. Without one
+  // it draws the theme's, if the pop-up opens as a sheet. The canvas has no sheet around the section, so that font is
+  // written as the pop-up's own; the shape is the visitor's (l7/client/popup.ts): the pop-up's rule, else the theme.
   const drawsDraft = body.studio_preview === true || body.picture_editor === true;
-  const sheet = drawsDraft && (body.display_mode === "popup" || (body.display_mode === undefined && body.picture_editor === true))
-    ? previewObject(body.dyn)?.["popup_sheet"] : undefined;
   const sheetId = typeof body["section_public_id"] === "string" && body["section_public_id"] !== "" ? body["section_public_id"] : "lgs_preview";
-  const sheetCss = sheet ? sheetFontCss([{ section_public_id: sheetId, display_mode: "popup",
-    dyn: { popup_sheet: sheet } } as unknown as LeadgenPublicConfig["sections"][number]]) : "";
+  let sheetCss = "";
+  if (drawsDraft && drawsPopup) {
+    const fontCss = (popup_sheet: unknown) => sheetFontCss([{ section_public_id: sheetId, display_mode: "popup",
+      dyn: { popup_sheet } } as unknown as LeadgenPublicConfig["sections"][number]]);
+    sheetCss = fontCss(drawnSheet);
+    if (!sheetCss) {
+      const popups = effectiveThemeDyn(theme, pickedFunnelDyn ?? pageFrame?.funnelDyn)?.popups;
+      const own = (pageFrame?.liveConfig?.dyn?.quote?.popups as PopupsSettings | undefined)?.rules.find(row => row.popup === sheetId)?.shape;
+      const shape = isPopupShape(own) ? own : popupThemeValues(popups).shape;
+      if (shape === "sheet" || shape === "sheet_card") sheetCss = fontCss({ font: popups?.font });
+      if (sheetCss && shape === "sheet_card") {
+        sheetCss = `@media not all and (min-width:${renderDesign.breakpoints.desktopMin}){${sheetCss}}`;
+      }
+    }
+  }
 
   // --- v2.5 13 §13.4 frame_context render (composed early-return) -----------
   // The CURRENT unit — sim/dependency markup included — rides ONE §3.2 section
@@ -3422,7 +3442,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // Use real funnel and quote IDs. Use the resolved variant's ID and content
     // version when pinned, otherwise the same preview placeholder as the events doc.
     const composition = frame.composition;
-    const headerScreen = headerScreenFor(frame.liveConfig ?? null, sectionPublicId);
+    // A pop-up has no screen of its own; one the draft turned back into a screen has it again.
+    const headerScreen = drawsPopup || !frame.liveConfig ? undefined : headerScreenFor({ ...frame.liveConfig,
+      sections: frame.liveConfig.sections.map(section => section.section_public_id === sectionPublicId
+        ? { ...section, display_mode: undefined } : section) }, sectionPublicId);
     const composed = withPlainMediaUrls(() =>
       composition === null || !renderFrame
         ? renderLegacyShell({
@@ -3512,9 +3535,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         (dynPage ? partLookSheet(LOOK_SCOPE, drawnParts(draftInHeader ? headerNodes : headerNodes.concat(renderNodes)),
           renderDesign.breakpoints, { design: renderDesign, levels, ...at }) : "") +
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
-        (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
+        (inspector && !drawsPopup && (composition === null || renderFrame)
           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
-        (canvasScreen && body.display_mode !== "popup" && canvasScreen.popup !== true ? screenHiddenCss(headerScreen) : "") +
+        (canvasScreen && !drawsPopup ? screenHiddenCss(headerScreen) : "") +
         (inspector && frame.composition !== null ? logoHintCss : "") + (at.place === "canvas" ? "" : tabletColumnsCss(drawn)),
       desktop: drawn,
       mobile: drawn,
