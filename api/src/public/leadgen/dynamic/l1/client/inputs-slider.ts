@@ -27,6 +27,7 @@ const sliderCss = `
 }`;
 const wiredSliders = new WeakSet<HTMLElement>();
 const numericAnswers = new Set<(key: string) => void>();
+const sliderKeys = new Set<string>();
 
 const rulerCss = `
 .l1-slider-ruler{position:absolute;top:calc(100% + var(--lg-space-xs,.25rem));left:0;right:0;height:.5rem;pointer-events:none;color:var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,currentColor))}
@@ -309,6 +310,7 @@ function decorateSlider(part: InputPart, el: HTMLElement) {
   const labels = el.querySelectorAll<HTMLElement>(".lg-range-value,.lg-range-handle-value");
   const prefix = el.getAttribute("data-currency") ?? "";
   const keys = rails.map(rail => part.question_key || rail.closest("[data-lg-field]")?.getAttribute("data-lg-field") || "");
+  keys.forEach(key => sliderKeys.add(key));
   const repaints: Array<() => void> = [];
   if (track && display) {
     const sync = decorateSliderValues(el, track, display, rails, labels, formatter?.format);
@@ -340,6 +342,8 @@ function decorateSlider(part: InputPart, el: HTMLElement) {
 export const hooks: Partial<LgDynHooks> = {
   boot(api) { inputEngine = api; },
   answer(key) { for (const repaint of numericAnswers) repaint(key); },
+  // The engine has just drawn the stored answers (engine.ts paint).
+  screenEnter() { for (const repaint of numericAnswers) sliderKeys.forEach(repaint); },
   takenBack(keys) { for (const repaint of numericAnswers) keys.forEach(repaint); },
   decorateComponent(part: InputPart, el) {
     if (part.type === "NumberRangeQuestion") decorateSlider(part, el);
