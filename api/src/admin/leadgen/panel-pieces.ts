@@ -56,6 +56,10 @@ const switches = [
   ":is([data-insp-entry=theme-progress],[data-insp-entry*=offer],[data-insp-entry=part-checkout]) [data-insp-type=toggle]:has(>.form-label+[data-insp-widget-slot] input[role=switch])",
 ];
 const sw = `[data-builder] :is(${switches.join(",")}):not([hidden])`;
+// Boxes fill the width, so what follows a box, or a box after a button, stands under it: 6px above. Buttons stand beside
+// each other: nothing above; the space of a bar shows only between its lines, when one wraps.
+const box = ".form-control:not(button,[hidden])";
+const boxUnder = `${box}+:is(.form-control,.btn):not([hidden],[data-insp-option],[aria-pressed]),:is(.btn,button):not([hidden])+${box}`;
 export const panelPieces = `
 ${entry}{margin:0;padding:0;border:0;border-bottom:1px solid #EEF1F6}
 ${entry}>summary{display:flex;align-items:center;gap:7px;box-sizing:border-box;height:32px!important;padding:0!important;list-style:none;cursor:pointer;font:600 11.5px/1.45 var(--a-font);color:var(--a-ink)}
@@ -99,6 +103,7 @@ ${fold}:not(.lg-el-fold,${inRow})[open]>summary{padding-bottom:0;margin-bottom:0
 ${fold}:not(.lg-el-fold,${inRow})[open]>:is([data-first-setting],.lg-insp-control,[data-colour-control],summary+*:not([hidden])){margin-block:9px 0}
 ${fold}:not(.lg-el-fold,${inRow})[open]>:is(.lg-insp-control,[data-colour-control])>.form-label:first-child{margin-top:0}
 ${fold}:not(${inRow})[open]>[data-first-setting]>.form-label:first-child{margin-top:0}
-${fold}:not(${inRow})[open] :is(.form-control,.btn,button):not([hidden])+:is(.form-control,.btn):not([hidden],[data-insp-option],[aria-pressed]){margin-top:6px}
+${fold}:not(${inRow})[open] :is(${boxUnder}){margin-top:6px}
+${fold}:not(${inRow})[open] :has(>.btn:first-child+.btn:not([aria-pressed])){row-gap:10px}
 ${fold}:is([data-after-setting],:not(.lg-insp-group,.lg-el-fold,[data-insp-developer],${inRow},:first-child,summary+*,details:not([open])+*)){margin-top:6px}
 `;

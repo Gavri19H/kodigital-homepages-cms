@@ -365,7 +365,12 @@ export function offerFieldsScript(): string {
     function sourceOnly(slot) {
       var source = slot.querySelector('#l9-source');
       var group = source.closest('.form-group');
-      Array.prototype.forEach.call(slot.children, function (child) { if (child !== group) child.hidden = true; });
+      Array.prototype.forEach.call(slot.children, function (child) {
+        if (child === group) return;
+        child.hidden = true;
+        // These rows have their own place in the panel: a change of the offer must not show them here by mode.
+        child.removeAttribute('data-l9-mode-only');
+      });
       source.setAttribute('aria-label', 'Offer from');
       source.setAttribute('data-entry-list', '');
       source.setAttribute('data-insp-input', '');
