@@ -606,7 +606,7 @@ ${studioPanel} [data-insp-form=joined]>label:has(>input[type=radio]:checked) :is
 ${studioPanel} [data-fold-items] table>caption,${studioPanel} [data-address-fieldset-block] [data-address-preset-plain]{display:none!important}
 ${studioPartRoot} [data-insp-entry=part-contact] .studio-rules-always-row{background-color:#F7F9FC!important}
 
-[data-builder-studio] .studio-cell-inspector:has([data-insp-entry]:not([hidden])){padding-block:10px}
+[data-builder-studio] .studio-cell-inspector.studio-cell-inspector:not([data-no-entry]){padding-block:10px}
 ${studioPanel} [data-insp-lock]:not([hidden]){display:block;margin-top:4px!important}
 ${studioPartRoot} [data-insp-entry=part-checkout] [data-insp-lock]>span+button{margin-left:6px!important}
 ${studioPanel} [data-insp-tab] input[type=number]{width:55px!important;min-width:0!important;min-height:0!important;max-width:100%;padding:2px 4px!important;border-radius:5px!important;font-weight:700!important}
@@ -996,7 +996,10 @@ export const sectionViewScript = String.raw`
   function panelChanged() {
     var open = !panel.hidden;
     if (!open) fullTiming(false);
-    if (notice && root && root.firstChild !== notice) root.insertBefore(notice, root.firstChild);
+    if (notice && root && root.firstChild !== notice) {
+      root.insertBefore(notice, root.firstChild);
+      if (studio.syncLiveNotice) studio.syncLiveNotice();
+    }
     refresh();
   }
   if (inspectorApi.on) inspectorApi.on('populate', panelChanged);

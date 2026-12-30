@@ -542,8 +542,8 @@ export const module: StudioModule = {
     [data-insp-control$="/advanced/part-id"],[data-insp-control$="/advanced/raw-part-data"],
     [data-insp-control^="fn-preview/play/"]:not([data-insp-control$="/jump-to-screen"]),[data-insp-control^="fn-preview/test-tools/"],
     [data-insp-entry="fn-preview"] [data-insp-tab-btn="Test tools"]){display:none!important}
-    [data-insp-root]:has([data-insp-entry]:not([hidden]) [data-developer-link])>[data-insp-developer],
-    [data-insp-root]:has([data-insp-entry]:not([hidden]) [data-insp-tab]:not([hidden],[data-insp-tab="Content"]))>[data-insp-developer]{display:none}
+    [data-insp-root]>[data-insp-entry][data-entry-developer]:not([hidden])~[data-insp-developer],
+    [data-insp-root]>[data-insp-entry][data-other-tab][data-other-tab]:not([hidden])~[data-insp-developer]{display:none}
     [data-developer-link]{display:inline-block;margin:8px 0;font-size:12px}
     [data-play-controls]{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
     [data-play-answers]{display:flex;align-items:center;flex-wrap:wrap;gap:4px}

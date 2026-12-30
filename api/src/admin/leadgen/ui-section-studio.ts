@@ -99,6 +99,7 @@ import { checkPanelScript, renderCheckPanel } from "./dynamic/check/panel";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
 import { CATALOGUE } from "./inspector/catalogue.generated";
+import { fixedMarkScript } from "./inspector/fixed-mark";
 import { studioPanel, studioPanelScript } from "./inspector/studio-panel";
 import { SECTION_REVISION_PARTS } from "./section-revision";
 import { renderOfferPageLinks, renderScreenNav, screenHostScript } from "./inspector/screen-host";
@@ -4136,13 +4137,14 @@ export function renderSectionStudio(
       `<div data-studio-module-region="${mod.region}" data-studio-module="${mod.key}"${hidden ? " hidden" : ""}>${html}</div>`;
     // CR-S6-1 / CR-S9-7: an empty looks module writes no mount.
     const looksTool = (mod: LooksStudioModule, hidden = false) => mod.script || mod.html(inspector) ? tool(mod, hidden) : "";
+    const here = looksTool(differentHereModule);
     const themeHref = "/admin/leadgen/themes" + (view.public_id ? "?from=" + encodeURIComponent(view.public_id) : "");
     const canvas = renderStudioCanvas(view.content, design, {
       picture_branding: view.picture_branding ?? null, design_overrides: view.design_overrides,
       headline_text: view.headline_text, subheadline_text: view.subheadline_text,
       ...(editsButtons ? { studio_hidden_buttons: true } : {}),
     }, canvasTheme, false, true);
-    return builderContent(`<div class="studio-root" data-builder data-builder-studio>
+    return builderContent(`<div class="studio-root" data-builder${here ? " data-here-open" : ""} data-builder-studio>
 ${workspaceHeader(view, summary, inspector)}
 ${timingBar}
 <div class="builder-grid">
@@ -4158,12 +4160,12 @@ ${timingBar}
   </div>
   <div class="studio-cell-canvas">${canvas}</div>
   <span data-toolbar-problems role="status" hidden></span>${tool(play, false, "")}</main>
-  <aside class="studio-cell-inspector" aria-label="Component inspector">
+  <aside class="studio-cell-inspector" aria-label="Component inspector" data-no-entry>
     ${studioPanel}
     <div data-bind-banner hidden role="status"></div>
     <div data-studio-maps-banner data-maps-key-configured="${mapsKeyConfigured}" hidden role="status"></div>
     <div data-studio-maps-job-risk-banner hidden role="status"></div>
-    ${inspectorHtml}${frameElementPanel}${looksTool(differentHereModule)}${headerHtml && tool(headerPartModule, true, headerHtml)}
+    ${inspectorHtml}${frameElementPanel}${here}${headerHtml && tool(headerPartModule, true, headerHtml)}
   </aside>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
@@ -5191,6 +5193,17 @@ ${ENGINE_WAY_SCRIPT}
     };
     var notice = document.querySelector('[data-insp-live-notice]');
     var liveText = notice.querySelector('[data-insp-live-text]');
+    var noticeShell = notice.closest('[data-builder-studio]'), strip;
+    // A populate can reinsert the original while its placeholder is still mounted.
+    function syncLiveNotice() {
+      function shown(node) { return node && !node.hidden && noticeShell.contains(node); }
+      if (noticeShell) setFixedMark(noticeShell, 'data-live-notice', !!(shown(notice) || shown(strip)));
+    }
+    inspectorApi.studio.syncLiveNotice = syncLiveNotice;
+    function setNoticeHidden(hidden) {
+      notice.hidden = hidden;
+      syncLiveNotice();
+    }
     var findings = document.createElement('div');
     findings.setAttribute('data-insp-save-findings', '');
     findings.hidden = true;
@@ -5345,7 +5358,7 @@ ${ENGINE_WAY_SCRIPT}
         // Where the original is used says nothing about the copy: loadUsage reads it anew.
         usageRead++;
         liveCount = usageRequest = null; while (choices.firstChild) { choices.removeChild(choices.firstChild); }
-        notice.hidden = true;
+        setNoticeHidden(true);
         function finishCopy() {
           // Usage includes a quote-wide row when its settings reference the original.
           if (!uses.some(function (used) { return !used.variant_public_id; })) { return openCopy(); }
@@ -5398,7 +5411,8 @@ ${ENGINE_WAY_SCRIPT}
       while (choices.firstChild) { choices.removeChild(choices.firstChild); }
       rows.forEach(addCopyChoice);
       error.hidden = true;
-      notice.hidden = picker.hidden = cancel.hidden = false;
+      picker.hidden = cancel.hidden = false;
+      setNoticeHidden(false);
       if (rows.length === 1) { editCopy(rows[0]); } else { choices.firstChild.focus(); }
     };
     // Replace the classic usage reader in V2 so the scope header and Save
@@ -5422,7 +5436,7 @@ ${ENGINE_WAY_SCRIPT}
           renderFramePreviewEmpty();
           choices.textContent = '';
           liveCount = body.live_funnels;
-          notice.hidden = !liveCount;
+          setNoticeHidden(!liveCount);
           if (liveCount) {
             var names = new Map();
             // The server copies only a section on a version's own page; on a quote's shared first page there is no such button.
@@ -5475,7 +5489,7 @@ ${ENGINE_WAY_SCRIPT}
     var asking = false, liveNames = [];
     function askForAll() {
       asking = true;
-      var strip = notice.cloneNode(false);
+      strip = notice.cloneNode(false);
       strip.style.boxSizing = 'border-box';
       strip.style.height = notice.offsetHeight + 'px';
       strip.style.visibility = 'hidden';
@@ -5495,11 +5509,14 @@ ${ENGINE_WAY_SCRIPT}
       [used, names, findings].forEach(function (el) { place.appendChild(el); });
       var toCopy = false;
       notice.replaceWith(strip);
+      syncLiveNotice();
       function openQuestions() { return Array.from(document.querySelectorAll('body>dialog.studio-confirm[open]')); }
       var others = openQuestions();
       window.__studio.messages.confirmStep({ title: 'Save for every funnel?', body: '', cancel: 'Cancel', confirm: 'Save for all' }).then(function (yes) {
         asking = false;
         strip.replaceWith(notice);
+        strip = null;
+        syncLiveNotice();
         clearFindings();
         if (yes) { saveForAll(); }
         else if (toCopy) { copy.click(); placeLivePrompt(); }
@@ -6428,6 +6445,7 @@ ${ENGINE_WAY_SCRIPT}
   var hereWaiting = [];
   var switchedOff = {};
   inspectorApi.studio = {
+    setFixedMark: setFixedMark,
     sectionSaveBusy: function () { return saveWaits || saveInFlight || saveBusy(); },
     state: function () {
       var open = studioSectionState();
@@ -6667,6 +6685,7 @@ ${ENGINE_WAY_SCRIPT}
       studioListeners[event].push(fn);
     }
   };
+  ${fixedMarkScript}
   // R5-REV-D: Edit on canvas draws what the inspector holds. A pick waiting to save (Background, Box shape, ...) is
   // drawn like the Preview draws it (draftSection), and the canvas uses the Preview theme (the funnel's theme when
   // opened from one). Drawing the draft collects the selected part, which can emit 'change' again: skip that one.
