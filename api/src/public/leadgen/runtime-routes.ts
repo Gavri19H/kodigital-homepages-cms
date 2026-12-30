@@ -52,11 +52,9 @@ import { readVehicleSource, vehicleSnapshotFieldOf } from "../../leadgen/vehicle
 import {
   resolveActivatedFunnelByVariant,
   parseUtmFromLandingUrl,
-  loadQuoteRoutingRules,
   evaluateQuoteEntryRouting,
-  evaluateQuoteCheckpointRouting,
   entryMatchImpliesFunnel,
-  resolveFunnelEntryVariant,
+  resolveAnswerSwitch,
   computeResumeSection,
   expandWithGridChildren,
   resolveEffectiveFrameOnly,
@@ -319,7 +317,7 @@ async function serveLeadgenAttemptV2(c: PublicContext, siteId: string): Promise<
 // Build the request's ENTRY-KNOWN attributes: CF geo state + UA device + the
 // VERIFIED landing-URL UTM + server UTC clock. The SAME primitives serve.ts /
 // serve-auction already read (04 §4.2 "bridged, not duplicated").
-function requestEntryCtx(c: PublicContext, landingUrl: string, now: number): EntryKnownContext {
+export function requestEntryCtx(c: PublicContext, landingUrl: string, now: number): EntryKnownContext {
   const geo = geoFromCf(readCfSignals(c.req.raw));
   const userAgent = c.req.header("User-Agent");
   const ua = parseClientUa(userAgent);
@@ -358,7 +356,7 @@ function requestEntryCtx(c: PublicContext, landingUrl: string, now: number): Ent
 // `${internal_field}_snapshot` (spec L4), so that one extra key is known here
 // too. Deliberately ONLY that key: other sub-fields (Address, Name, sliders)
 // keep today's checkpoint behaviour.
-export function checkpointKnownFields(current: ResolvedActivatedFunnel): ReadonlySet<string> {
+export function checkpointKnownFields(current: Pick<ResolvedActivatedFunnel, "sections">): ReadonlySet<string> {
   const known = new Set<string>();
   for (const s of current.sections) {
     for (const node of parseSectionComponents(s.section.content_json ?? "")) {
@@ -385,7 +383,7 @@ export function checkpointKnownFields(current: ResolvedActivatedFunnel): Readonl
 // section field, so it can never ride through as a spoofed "answer" again;
 // a genuine, unknown/renamed field is dropped rather than trusted, which is
 // the safe direction (it can only suppress a match, never fabricate one).
-function normalizeCheckpointAnswers(raw: unknown, knownFields: ReadonlySet<string>): Record<string, unknown> {
+export function normalizeCheckpointAnswers(raw: unknown, knownFields: ReadonlySet<string>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (raw === null || typeof raw !== "object") return out;
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
@@ -556,36 +554,12 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
     }
   }
 
-  // (3b) evaluate the QUOTE's CHECKPOINT-plane routing rules (shared-page or
-  // in-funnel, §4.3-3b/c) over entry ctx UNION the re-normalized answers.
-  const match = evaluateQuoteCheckpointRouting(
-    await loadQuoteRoutingRules(db, current.quote.id),
-    entryCtx,
-    answers,
-    { quote_public_id: current.quote.public_id, session_id: sessionId },
-  );
-  // S6.2: QuoteRoutingMatch.target_funnel_id widened to `number | null` (the
-  // ENTRY evaluator now returns action-only winners too) — but
-  // evaluateQuoteCheckpointRouting's OWN filter is UNCHANGED (still requires
-  // target_funnel_id !== null to be a checkpoint-plane candidate at all), so
-  // this narrow is a pure type-safety statement, never reachable at runtime.
-  // The checkpoint-plane analogue (a feed/redirect-only winner pre-empting a
-  // lower-priority funnel-carrying checkpoint rule) is a real, structurally
-  // identical latent gap but is OUT OF SCOPE for this fix round — see the
-  // S6.2 follow-up report's open concern (no defined "matched, no switch, but
-  // still record" outcome shape for /lg/ck today).
-  const targetFunnelId = match?.target_funnel_id ?? null;
-  if (targetFunnelId === null && prior === null) return noSwitch();
-
-  // §4.3-8: resolve the target FUNNEL's entry variant (A/B applies at funnel
-  // entry), then its full bundle (shared page + variant pages). Same-quote
-  // guard: a quote rule may only route within its own quote's funnels. A changed
-  // answer that no rule names brings the visitor's first variant back.
-  if (prior !== null && targetFunnelId === current.funnel.id) return noSwitch();
-  const targetVariantId = targetFunnelId === null
-    ? prior!.routed_from_variant
-    : (await resolveFunnelEntryVariant(db, targetFunnelId, sessionId))?.public_id ?? null;
-  if (targetVariantId === null) return noSwitch();
+  // (3b) the rule the answers match and the variant it leads to; the target's
+  // full bundle (shared page + variant pages) follows. Same-quote guard: a
+  // quote rule may only route within its own quote's funnels.
+  const next = await resolveAnswerSwitch(db, current, prior?.routed_from_variant, entryCtx, answers, sessionId);
+  if (next === null) return noSwitch();
+  const { match, targetFunnelId, variantId: targetVariantId } = next;
   const target = await resolveActivatedFunnelByVariant(c.env, siteContext.siteId, targetVariantId);
   if (target === null || target.quote.id !== current.quote.id) return noSwitch();
 

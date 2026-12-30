@@ -122,9 +122,14 @@ const pinnedPage = parseHtml(readFileSync(new URL("./fixtures/leadgen-legacy-pin
 const tapStub = pinnedPage.querySelectorAll("body script").find(script => script.textContent.includes("__LG_PREHYDRATE_QUEUE__"))!.textContent;
 
 function installTapStub(h: ReturnType<typeof setup>, onFrameRequest?: () => void) {
-  const document = Object.assign(new EventTarget(), { getElementById: (id: string) => id === h.root.id ? h.root : null });
+  const document = Object.assign(new EventTarget(), {
+    getElementById: (id: string) => id === h.root.id ? h.root : null,
+    querySelector: (selector: string) => h.root.querySelector(selector), readyState: "loading",
+  });
   const frames: (() => void)[] = [];
   const timers: (() => void)[] = [];
+  const ticks = new Map<number, () => void>();
+  let lastTick = 0;
   const CSS = { supports: () => false };
   const requestAnimationFrame = (fn: () => void) => {
     onFrameRequest?.();
@@ -133,6 +138,9 @@ function installTapStub(h: ReturnType<typeof setup>, onFrameRequest?: () => void
   runInNewContext(tapStub, {
     document, window: Object.assign(h.win, { CSS, requestAnimationFrame }), CSS, requestAnimationFrame,
     setTimeout(fn: () => void, delay: number) { expect(delay).toBe(0); timers.push(fn); },
+    setInterval(fn: () => void, delay: number) { expect(delay).toBe(100); ticks.set(++lastTick, fn); return lastTick; },
+    clearInterval(id: number) { ticks.delete(id); },
+    performance,
   });
 
   // Node delivers the actual document capture listeners in order. Any click
@@ -145,7 +153,8 @@ function installTapStub(h: ReturnType<typeof setup>, onFrameRequest?: () => void
   });
   function click(target: MiniNode, isTrusted: boolean) {
     const event = new Event("click");
-    Object.defineProperties(event, { target: { value: target }, isTrusted: { value: isTrusted } });
+    // The event's own time runs on the test's clock, as performance does.
+    Object.defineProperties(event, { target: { value: target }, isTrusted: { value: isTrusted }, timeStamp: { value: performance.now() } });
     document.dispatchEvent(event);
   }
   const elements = h.root.all();
@@ -172,7 +181,9 @@ function installTapStub(h: ReturnType<typeof setup>, onFrameRequest?: () => void
       },
     });
   }
-  return { tap: (el: MiniNode) => click(el, true), frames, timers, delivered };
+  // One look of the early script at whether a waiting Continue was carried out.
+  const tick = () => { for (const fn of [...ticks.values()]) fn(); };
+  return { document, tap: (el: MiniNode) => click(el, true), frames, timers, ticks, tick, delivered };
 }
 
 function returningVisit(savedQuestion = zip) {
@@ -194,7 +205,7 @@ function returningVisit(savedQuestion = zip) {
 describe("quote input while /lg/attempt is in flight", () => {
   const choice: LgComponentConfig = { type: "TwoButtonYesNo", question_id: "own", internal_field: "own", props: {} };
 
-  it("shows the Continue spinner in the tap frame and leaves the served card style alone", () => {
+  it("shows the Continue spinner with the tap until the press is carried out and leaves the served card style alone", () => {
     const h = setup([section(0), section(1)]);
     const source = pinnedPage.querySelector("#lg-funnel-root")!;
     h.root.setAttribute("data-funnel-design", source.getAttribute("data-funnel-design")!);
@@ -220,33 +231,45 @@ describe("quote input while /lg/attempt is in flight", () => {
     expect(style("lg-btn-label", "visibility")?.value).not.toBe("hidden");
     const next = step.querySelector("[data-lg-continue]")!;
     shell.tap(next);
-    // A pending Continue replay must also let a second trusted answer through.
+    // T455: before hydration the spinner needs no frame, and it stays.
+    expect(shell.frames).toHaveLength(0);
+    expect(style("lg-btn-spinner", "display")?.value).toBe("inline-block");
+    expect(style("lg-btn-label", "visibility")?.value).toBe("hidden");
+    // A waiting Continue must also let a second trusted answer through.
     shell.tap(card);
-    expect(shell.delivered).toEqual([true, true]);
-    expect(shell.frames).toHaveLength(1);
-    shell.frames.shift()!();
+    expect(shell.delivered).toEqual([true, true, true]);
+    expect(shell.frames).toHaveLength(0);
+    shell.tick();
     expect(style("lg-card", "border-color")).toEqual(border);
     expect(style("lg-btn-spinner", "display")?.value).toBe("inline-block");
     expect(style("lg-btn-label", "visibility")?.value).toBe("hidden");
-    shell.timers.shift()!();
+    h.root.setAttribute("data-lg-ready", "1");
+    step.hidden = true;
+    shell.tick();
     expect(style("lg-btn-spinner", "display")?.value).toBe("none");
     expect(style("lg-btn-label", "visibility")?.value).not.toBe("hidden");
-    expect(h.win.__LG_PREHYDRATE_QUEUE__?.map(item => item.el)).toEqual([card, card, next]);
+    expect(h.win.__LG_PREHYDRATE_QUEUE__?.map(item => item.el)).toEqual([card, next, card]);
   });
 
-  it.each([
+  // T455: only a ready engine's Continue waits for a frame. Before that the press goes to the queue at once, once,
+  // and the served button (loading "false") shows its spinner until the press is carried out.
+  it.each(([
     ["lg-btn lg-continue", null, false], ["lg-btn lg-continue", "false", true], ["lg-btn lg-continue", "", false],
     ["lg-btn lg-continue", "pending", false], ["lg-btn lg-continue", "true", false],
     ["lg-card", "pending", false], ["lg-card", null, true],
     ["lg-btn lg-btn-answer", null, false], ["lg-btn lg-btn-answer", "true", true],
-  ] as const)("preserves %s state on delivery and defers only trusted Continue taps (loading %j, selected %s)", (baseClass, loading, selected) => {
+  ] as const).flatMap(state => [[...state, true], [...state, false]] as const))("preserves %s state on delivery and defers only trusted Continue taps (loading %j, selected %s, already hydrated %s)", (baseClass, loading, selected, ready) => {
     const h = setup([section(0, [choice]), section(1)]);
+    if (ready) h.root.setAttribute("data-lg-ready", "1");
     const isContinue = baseClass === "lg-btn lg-continue";
     const button = h.root.querySelector(isContinue ? "[data-lg-continue]" : "[data-lg-choice]")!;
     button.className = baseClass + (selected ? " lg-selected" : "");
     if (loading !== null) button.setAttribute("data-loading", loading);
     const feedback = () => ({ loading: button.getAttribute("data-loading"), classes: button.className });
     const initial = feedback();
+    const spinner = { ...initial, loading: "true" };
+    const waits = isContinue && !ready && loading === "false";
+    const waiting = waits ? spinner : initial;
     const atFrameRequest = vi.fn(feedback);
     const shell = installTapStub(h, atFrameRequest);
     const classes = button.classList;
@@ -259,7 +282,8 @@ describe("quote input while /lg/attempt is in flight", () => {
     button.click();
     expect(shell.delivered).toEqual([false]);
     expect(atFrameRequest).not.toHaveBeenCalled();
-    expect(setAttribute).not.toHaveBeenCalled();
+    expect(feedback()).toEqual(waiting);
+    expect(setAttribute).toHaveBeenCalledTimes(waits ? 1 : 0);
     expect(removeAttribute).not.toHaveBeenCalled();
     expect(addClass).not.toHaveBeenCalled();
     expect(removeClass).not.toHaveBeenCalled();
@@ -271,8 +295,7 @@ describe("quote input while /lg/attempt is in flight", () => {
       return click();
     });
     shell.tap(button);
-    if (isContinue) {
-      const spinner = { ...initial, loading: "true" };
+    if (isContinue && ready) {
       expect(atFrameRequest).toHaveReturnedWith(spinner);
       shell.frames.shift()!();
       expect(feedback()).toEqual(spinner);
@@ -282,25 +305,64 @@ describe("quote input while /lg/attempt is in flight", () => {
       expect(shell.delivered).toEqual([false, false]);
     } else {
       expect(shell.delivered).toEqual([false, true]);
-      expect(feedback()).toEqual(initial);
-      expect(setAttribute).not.toHaveBeenCalled();
+      expect(feedback()).toEqual(waiting);
+      expect(setAttribute).toHaveBeenCalledTimes(waits ? 1 : 0);
       expect(atFrameRequest).not.toHaveBeenCalled();
       expect(shell.frames).toHaveLength(0);
       expect(shell.timers).toHaveLength(0);
       expect(atReplay).not.toHaveBeenCalled();
     }
-    expect(h.win.__LG_PREHYDRATE_QUEUE__).toEqual([
-      { el: button, t: expect.any(Number) }, { el: button, t: expect.any(Number) },
-    ]);
+    const queued = { el: button, t: expect.any(Number) };
+    expect(h.win.__LG_PREHYDRATE_QUEUE__).toEqual(ready ? [] : isContinue ? [queued] : [queued, queued]);
+    expect(shell.ticks.size).toBe(waits ? 1 : 0);
+    if (waits) {
+      shell.tick();
+      expect(feedback()).toEqual(spinner);
+      h.root.setAttribute("data-lg-ready", "1");
+      button.closest("section")!.hidden = true;
+      shell.tick();
+      expect(shell.ticks.size).toBe(0);
+    }
+    expect(feedback()).toEqual(initial);
     expect(addClass).not.toHaveBeenCalled();
     expect(removeClass).not.toHaveBeenCalled();
     const loadingWrites = setAttribute.mock.calls.filter(([key]) => key === "data-loading").map(([, value]) => value);
-    if (isContinue && loading !== "true") {
+    if (waits || isContinue && ready && loading !== "true") {
       expect(loadingWrites).toEqual(loading === null ? ["true"] : ["true", loading]);
     } else {
       expect(loadingWrites).toEqual([]);
     }
-    expect(removeAttribute.mock.calls).toEqual(isContinue && loading === null ? [["data-loading"]] : []);
+    expect(removeAttribute.mock.calls).toEqual(isContinue && ready && loading === null ? [["data-loading"]] : []);
+  });
+
+  // T455: the ring of an early Continue has two emergency ends, and the press outlives both. Without an engine it ends
+  // at the 31st look (one each 100 ms) after the page has loaded; in any case at the first look past 30,000 ms.
+  it.each([
+    ["3.1 s after the page has loaded without an engine", 2000, 2000 + 3000],
+    ["30.1 s after the press while the page still loads", null, 30_000],
+  ] as const)("ends the ring of an early Continue %s and keeps the press queued once", (_end, loadedAt, lastRing) => {
+    const h = setup([section(0), section(1)]);
+    const button = h.root.querySelector("[data-lg-continue]")!;
+    button.setAttribute("data-loading", "false"); // as served
+    const shell = installTapStub(h);
+    const pressedAt = performance.now();
+    shell.tap(button);
+    const seen = () => ({
+      ms: performance.now() - pressedAt, ring: button.getAttribute("data-loading"), looks: shell.ticks.size,
+      queue: h.win.__LG_PREHYDRATE_QUEUE__,
+    });
+    const queue = [{ el: button, t: pressedAt }];
+    expect(seen()).toEqual({ ms: 0, ring: "true", looks: 1, queue });
+    while (performance.now() - pressedAt < lastRing) {
+      if (performance.now() - pressedAt === loadedAt) shell.document.readyState = "complete";
+      vi.advanceTimersByTime(100);
+      shell.tick();
+      expect(seen()).toEqual({ ms: expect.any(Number), ring: "true", looks: 1, queue });
+    }
+    expect(seen().ms).toBe(lastRing);
+    vi.advanceTimersByTime(100);
+    shell.tick();
+    expect(seen()).toEqual({ ms: lastRing + 100, ring: "false", looks: 0, queue });
   });
 
   it.each([
@@ -311,40 +373,62 @@ describe("quote input while /lg/attempt is in flight", () => {
   ] as const)("keeps trusted clicks in the pre-hydration queue with %s", (_feature, globals) => {
     const document = Object.assign(new EventTarget(), { getElementById: () => null });
     const window = { ...globals, __LG_PREHYDRATE_QUEUE__: [] as { el: MiniNode }[] };
-    runInNewContext(tapStub, { document, window, ...globals });
-    const button = new MiniNode("button");
+    const setInterval = vi.fn();
+    runInNewContext(tapStub, { document, window, setInterval, ...globals });
+    const dataset = { lgContinue: "", loading: "false" };
+    const button = Object.assign(new MiniNode("button"), { dataset });
     const event = new Event("click");
     Object.defineProperties(event, { target: { value: { closest: () => button } }, isTrusted: { value: true } });
     const stop = vi.spyOn(event, "stopImmediatePropagation");
     document.dispatchEvent(event);
     expect(stop).not.toHaveBeenCalled();
     expect(window.__LG_PREHYDRATE_QUEUE__.map(item => item.el)).toEqual([button]);
+    // T455: the waiting Continue shows its spinner in these browsers too.
+    expect(dataset.loading).toBe("true");
+    expect(setInterval).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 100);
   });
 
-  it.each(["before the tap", "after the timer", "between tap and timer"])("delivers a double Continue tap once when the engine hydrates %s", async hydration => {
+  // T455: before hydration the queue takes a Continue at once and once. A tap on a Continue that still waits does nothing.
+  it.each(["before the tap", "after both taps", "between the taps"])("delivers a double Continue tap once when the engine hydrates %s", async hydration => {
     const h = setup([section(0), section(1), section(2)]);
     const button = h.root.querySelector("[data-lg-continue]")!;
     button.innerHTML = "<span>Next</span>";
+    button.setAttribute("data-loading", "false"); // as served
     const shell = installTapStub(h);
     h.attempt.resolve(Response.json({ ...identity, page_plan: [winner(0), winner(1), winner(2)] }));
     if (hydration === "before the tap") await boot();
 
-    shell.tap(button.querySelector("span")!);
-    shell.tap(button);
-    expect(shell.delivered).toEqual([]);
-    expect(h.win.__LG_PREHYDRATE_QUEUE__).toEqual([]);
-    expect(shell.frames).toHaveLength(1);
-    expect(shell.timers).toHaveLength(0);
-    shell.frames.shift()!();
-    expect(shell.delivered).toEqual([]);
-    expect(shell.timers).toHaveLength(1);
-    if (hydration === "between tap and timer") await boot();
-    shell.timers.shift()!();
-    expect(shell.delivered).toEqual([false]);
-    if (hydration === "after the timer") {
+    const waitsInQueue = (taps: true[]) => {
+      expect(shell.delivered).toEqual(taps);
       expect(h.win.__LG_PREHYDRATE_QUEUE__?.map(item => item.el)).toEqual([button]);
+      expect(button.getAttribute("data-loading")).toBe("true");
+      expect(shell.frames).toHaveLength(0);
+      expect(shell.timers).toHaveLength(0);
+    };
+    shell.tap(button.querySelector("span")!);
+    if (hydration === "between the taps") {
+      waitsInQueue([true]);
       await boot();
     }
+    shell.tap(button);
+    if (hydration === "after both taps") {
+      waitsInQueue([true, true]);
+      await boot();
+    } else {
+      const before = hydration === "before the tap" ? [] : [true];
+      expect(shell.delivered).toEqual(before);
+      expect(h.win.__LG_PREHYDRATE_QUEUE__).toEqual([]);
+      expect(shell.frames).toHaveLength(1);
+      expect(shell.timers).toHaveLength(0);
+      shell.frames.shift()!();
+      expect(shell.delivered).toEqual(before);
+      expect(shell.timers).toHaveLength(1);
+      shell.timers.shift()!();
+      expect(shell.delivered).toEqual(hydration === "before the tap" ? [false] : [true]);
+    }
+    shell.tick();
+    expect(shell.ticks.size).toBe(0);
+    expect(button.getAttribute("data-loading")).toBe("false");
     expect(h.win.__LG_PREHYDRATE_QUEUE__).toEqual([]);
     expect(h.api().getState()).toMatchObject({ section_index: 1, back_stack: [0] });
     await vi.advanceTimersByTimeAsync(1000);
@@ -384,22 +468,26 @@ describe("quote input while /lg/attempt is in flight", () => {
     expect(h.events.filter(e => e.event_type === "section_continue")).toHaveLength(1);
   });
 
-  it.each([
+  // The focus target counts only for a ready engine. T455: before that the spinner also shows ahead of a text input.
+  it.each(([
     ["text", true], ["email", true], ["tel", true], ["number", true], ["search", true],
     ["url", true], ["password", true], ["textarea", true], ["select", false], ["range", false], ["date", false],
-  ] as const)(
-    "checks the first focus target in the following section (%s)", (type, keyboard) => {
+  ] as const).flatMap(target => [[...target, true], [...target, false]] as const))(
+    "checks the first focus target in the following section (%s, keyboard %s, already hydrated %s)", (type, keyboard, ready) => {
       const h = setup([section(0), section(1)]);
       const following = h.root.querySelector('[data-lg-index="1"]')!;
       following.innerHTML = (type === "textarea" || type === "select"
         ? `<${type} data-lg-input></${type}>` : `<input type="${type}" data-lg-input>`) + "<input data-lg-input>";
       const shell = installTapStub(h);
       const button = h.root.querySelector("[data-lg-continue]")!;
+      button.setAttribute("data-loading", "false"); // as served
+      if (ready) h.root.setAttribute("data-lg-ready", "1");
       shell.tap(button);
-      expect(shell.delivered).toEqual(keyboard ? [true] : []);
-      expect(h.win.__LG_PREHYDRATE_QUEUE__?.map(item => item.el)).toEqual(keyboard ? [button] : []);
-      expect(shell.frames).toHaveLength(keyboard ? 0 : 1);
-      expect(button.getAttribute("data-loading")).toBe(keyboard ? null : "true");
+      const deferred = ready && !keyboard;
+      expect(shell.delivered).toEqual(deferred ? [] : [true]);
+      expect(h.win.__LG_PREHYDRATE_QUEUE__?.map(item => item.el)).toEqual(ready ? [] : [button]);
+      expect(shell.frames).toHaveLength(deferred ? 1 : 0);
+      expect(button.getAttribute("data-loading")).toBe(ready && keyboard ? "false" : "true");
     },
   );
 
