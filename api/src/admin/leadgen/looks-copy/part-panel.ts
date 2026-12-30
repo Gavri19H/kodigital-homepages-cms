@@ -239,6 +239,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     const desktop = row.querySelector("[data-look-desktop]");
     if (desktop && key.endsWith("@desktop") !== (desktop.getAttribute("aria-pressed") === "true")) desktop.click();
     row.scrollIntoView?.({ block: "nearest" });
+    const studio = row.ownerDocument?.defaultView?.__studio;
+    if (studio) studio.fieldShown = true;
   }
   // A weight, for example, is mapped as a number but also has named
   // shortcuts. Let the shell draw and update both from that same number.
