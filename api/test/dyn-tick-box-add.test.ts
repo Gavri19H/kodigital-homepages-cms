@@ -3,6 +3,7 @@
 import type { Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { exactly, sight, until, WIDTHS } from "./helpers/dyn-r2-sight";
 import { next, setUp, type Made, type SetUp } from "./helpers/t37-set-up";
 
@@ -27,12 +28,13 @@ describe.each(WIDTHS)("Add, then Save without a change, at %s", (_, width) => {
     await tile.waitFor(); await tile.click();
     await expect.poll(() => page.locator("[data-outline-row=part]").count(), { message: `${name} stands in the section` }).toBe(2);
   }
-  /** Save in the top bar: "" when the server took it, else its answer. */
+  /** Save in the top bar: "" when the server took it and the editor, loaded anew, says 'Saved.'; else what came instead. */
   async function save(): Promise<string> {
     const answer = page.waitForResponse(r => r.request().method() === "PATCH" && /\/sections\/lgs_\w+$/.test(r.url()));
+    const back = waitForSectionSaved(page, 15_000, true).then(() => "", e => String(e));
     await page.locator("#lg-section-save").click();
     const all = page.locator("[data-insp-save-all]:visible"); await all.waitFor({ timeout: 1500 }).then(() => all.click(), () => {});
-    const r = await answer; return r.ok() ? "" : `${r.status()} ${await r.text()}`;
+    const r = await answer; return r.ok() ? await back : `${r.status()} ${await r.text()}`;
   }
 
   it("1. Tick box: saved, there after a reload, and the visitor can tick it", async () => {
@@ -86,21 +88,25 @@ describe("Add, every tile, at 1280px", () => {
     "part-timer": "Pick a timer from Funnel › Values.", "part-plan-cards": PICK_OFFER, "part-checkout": PICK_OFFER, "part-addon-offer": PICK_OFFER,
     "part-answer-toast": ELSEWHERE, "part-popup": ELSEWHERE, "part-exit-offer": ELSEWHERE,
   };
-  let t: SetUp, page: Page, editor: string, api: string, tiles: string[];
+  let t: SetUp, page: Page, editor: string, api: string, tiles: string[], empty: () => void;
   beforeAll(async () => {
     t = await setUp(); page = t.page; const own = await t.screen("Only a button", [next]), q = await t.funnel("Add", own, [await t.plain("After")]);
     await t.op.go(`/sections/${own.public_id}/edit?quote_id=${q.id}&funnel=${q.funnel}`); editor = page.url(); api = "/api/admin/leadgen/sections/" + own.public_id;
+    const { content_json } = t.kit.database.prepare("SELECT content_json FROM leadgen_sections WHERE public_id=?").get(own.public_id) as { content_json: string };
+    empty = () => { t.kit.database.prepare("UPDATE leadgen_sections SET content_json=? WHERE public_id=?").run(content_json, own.public_id); };
     tiles = await page.locator("[data-part-id]").evaluateAll((all: any[]) => [...new Set(all.map(e => e.getAttribute("data-part-id") as string))]);
   }, 60_000);
   afterAll(async () => { await t?.close(); }, 30_000);
 
-  /** Presses one tile in a freshly opened editor and sends the section to Save's address: "" when it is taken, else the reasons. */
+  /** Presses one tile in a freshly opened editor and sends the section to Save's address: "" when it is taken, else the reasons.
+   *  A taken section is stored, so each press starts from the button alone again: else the plant lands on a tile saved earlier. */
   async function refusal(tile: string, plant: Obj = {}): Promise<string> {
-    await page.goto("about:blank"); await page.goto(editor, { waitUntil: "domcontentloaded" });
+    await page.goto("about:blank"); empty(); await page.goto(editor, { waitUntil: "domcontentloaded" });
     return page.evaluate(async ([tile, plant, api, button, elsewhere]) => {
       const w = globalThis as any, all = () => JSON.parse(JSON.stringify(w.__LG_INSPECTOR__.studio.state().content));
-      w.document.querySelector(`[data-part-id="${tile}"]`).click(); let content = all();
-      const mine = () => content.components.filter((c: any) => c.question_id !== button);
+      let content = all(); const mine = () => content.components.filter((c: any) => c.question_id !== button);
+      if (mine().length) return "the section held a part before the press";
+      w.document.querySelector(`[data-part-id="${tile}"]`).click(); content = all();
       for (let i = 0; i < 10 && !mine().length; i++) { await new Promise(r => setTimeout(r, 50)); content = all(); }
       if (!mine().length) return elsewhere as string;
       const node = mine()[0], { dyn, ...rest } = plant as any; Object.assign(node, rest); if (dyn) node.props = { ...node.props, dyn: { ...node.props?.dyn, ...dyn } };
@@ -121,6 +127,7 @@ describe("Add, every tile, at 1280px", () => {
   }, 240_000);
 
   it("3. planted: the settings of Yes / No on a tick box are refused, and so is a tile that lost its type", async () => {
+    expect(await refusal("part-tick-box"), "as it comes").toBe("");
     expect(await refusal("part-tick-box", { dyn: { choice_look: { order: "no_first" }, answer_motion: { picked: "pop" } } })).toContain("tick box");
     expect(await refusal("part-email"), "as it comes").toBe("");
     expect(await refusal("part-email", { type: "NoSuchPart" })).not.toBe("");
