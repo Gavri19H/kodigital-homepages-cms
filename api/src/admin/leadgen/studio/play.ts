@@ -415,6 +415,38 @@ export function installPlayOffers(offers: Record<string, unknown>): void {
   };
 }
 
+type PlayRoute = { page_plan: { section_public_id: string; page_id: string; slot_id: string; assignment_reason: string }[]; cps: string[] };
+/** Play's preview engine asks no server for its attempt and has no connection. This gives it the plan and the screens where an answer
+ *  can open another funnel, and carries its question about the answer (/lg/ck) to the editor, so the engine moves as on the visitor's page. */
+export function installPlayRoute(route: PlayRoute): void {
+  // This function is serialized into Play's sandbox, never installed on the admin page.
+  type Said = { source: unknown; data?: { type?: string; id?: number; answer?: unknown } };
+  const page = globalThis as unknown as { fetch: typeof fetch; parent: { postMessage(data: object, to: string): void };
+    addEventListener(name: string, run: (event: Said) => void): void; removeEventListener(name: string, run: (event: Said) => void): void };
+  // The engine makes its preview attempt itself. The first time it reads one of these two from it, the attempt gets it as its own.
+  (["page_plan", "cps"] as const).forEach(name => Object.defineProperty(Object.prototype, name, { configurable: true, get(this: Record<string, unknown>) {
+    if (!Object.prototype.hasOwnProperty.call(this, "funnel_attempt_id")) return undefined;
+    delete (Object.prototype as unknown as Record<string, unknown>)[name];
+    return this[name] = route[name];
+  } }));
+  const other = page.fetch;
+  let asked = 0;
+  page.fetch = (async (resource: string, options?: { body?: unknown }) => {
+    if (resource !== "/lg/ck") return other(resource, options as never);
+    const { v, a } = JSON.parse(String(options!.body)) as { v: string; a: unknown };
+    const id = ++asked;
+    return new Promise<Response>(resolve => {
+      const hear = (event: Said) => {
+        if (event.source !== page.parent || !event.data || event.data.type !== "lg-play-route" || event.data.id !== id) return;
+        page.removeEventListener("message", hear);
+        resolve(Response.json(event.data.answer));
+      };
+      page.addEventListener("message", hear);
+      page.parent.postMessage({ type: "lg-play-answer", id, v, a }, "*");
+    });
+  }) as unknown as typeof fetch;
+}
+
 export function studioOffersScript(offers: Record<string, unknown>): string {
   return `<script>(${embedFn(installPlayOffers)})(${jsonForScriptTag(offers)});</script>`;
 }
@@ -468,11 +500,11 @@ window.addEventListener('message', function (event) {
       screenFrame.contentWindow.postMessage(data, '*');
     } else if (data && data.type === 'lg-play-document' && !screenFrame.hasAttribute('srcdoc')) {
       screenFrame.setAttribute('srcdoc', data.html);
-    }
+    } else if (data && data.type === 'lg-play-route') screenFrame.contentWindow.postMessage(data, '*');
     return;
   }
   if (event.source !== screenFrame.contentWindow || !data) return;
-  if (!paused && (data.type === 'lg-preview-event' || data.type === 'lg-play-running')) {
+  if (!paused && (data.type === 'lg-preview-event' || data.type === 'lg-play-running' || data.type === 'lg-play-answer')) {
     window.parent.postMessage(data, '*');
   } else if (paused && data.type === 'lg-play-frozen') {
     var still = document.createElement('iframe');
@@ -575,7 +607,7 @@ export const module: StudioModule = {
     var status = root.querySelector('[data-play-status]');
     var surface = document.createElement('div');
     surface.className = 'studio-play-surface';
-    var frame, request, pendingHtml, width;
+    var frame, request, pendingHtml, width, playRoute;
     ${sampleTable}
 
     var modeKey = 'lg-studio-play-answers';
@@ -612,6 +644,7 @@ export const module: StudioModule = {
       if (request) request.abort();
       request = null;
       frame = null;
+      playRoute = null;
       pendingHtml = null;
       surface.textContent = '';
       if (surface.parentNode) surface.parentNode.removeChild(surface);
@@ -715,13 +748,15 @@ export const module: StudioModule = {
       body.runtime = true;
       if (/"(conditional|continue_visible_when|requiredWhen)"/.test(body.content_json)) body.play_screen = true;
       // P15 A1: the picked funnel's theme (and its saved dyn styles) themes Play like the visitor page.
-      if (themeFrom && !chosenTheme && chosenTheme !== null) body.theme_from = themeFrom;
+      if (themeFrom && !chosenTheme && chosenTheme !== null) body.theme_from = { funnel_public_id: themeFrom.funnel_public_id, variant_public_id: themeFrom.variant_public_id };
       if (/"(Checkout|Visual|Rating|button_look|button_action|stick|conditional|units)"/.test(body.content_json)) {
         body.studio_play = true;
         if (sampleScreen) body.studio_answers = answers || {};
         if (themeFrom) {
-          body.studio_funnel = themeFrom.funnel_public_id;
-          body.studio_variant = themeFrom.variant_public_id;
+          // A screen of a funnel that an answer opens sells that funnel's offers.
+          var owner = themeFrom.opened && themeFrom.opened[id];
+          body.studio_funnel = owner ? owner.funnel : themeFrom.funnel_public_id;
+          body.studio_variant = owner ? owner.variant : themeFrom.variant_public_id;
         }
       }
       if (answers) body.sim = { answers: answers };
@@ -859,7 +894,7 @@ export const module: StudioModule = {
     });
     // dyn_engine: the server's engine answer (decideEngine) for the funnel played; a screen played alone has none, so
     // only its own preview's engine script (also decideEngine) loads the dyn engine. Fix round 1 (R-f, §6 rule 4).
-    function assemble(units, quote, openPopup, answers, others, before, framePreview, dyn_engine, after, screenCss, prefill, pageMargin) {
+    function assemble(units, quote, openPopup, answers, others, before, framePreview, dyn_engine, after, screenCss, prefill, pageMargin, route) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
       // The outer sandbox and the played document each have their own body.
       doc.head.appendChild(doc.createElement('style')).textContent = 'body{margin:' + (pageMargin ? '8px' : '0') + ';overflow-wrap:anywhere}' + (screenCss || '');
@@ -995,6 +1030,12 @@ export const module: StudioModule = {
         bridge.textContent += '\\n(' + ${jsonForScriptTag(embedFn(installPlayOffers))} + ')(' +
           JSON.stringify(offers).replace(/</g, '\\\\u003c') + ');';
       }
+      if (route) {
+        first.config.funnel_variant_id = route.variant;
+        doc.getElementById('lg-config').textContent = JSON.stringify(first.config).replace(/</g, '\\\\u003c');
+        bridge.textContent += '\\n(' + ${jsonForScriptTag(embedFn(installPlayRoute))} + ')(' +
+          JSON.stringify({ page_plan: route.page_plan, cps: route.cps }).replace(/</g, '\\\\u003c') + ');';
+      }
       if (openPopup) {
         bridge.textContent += '\\ndocument.addEventListener("DOMContentLoaded", function () { window.__LG_DYN__.actions.' +
           ${JSON.stringify(ACTION_OPEN_POPUP)} + '({section:' + JSON.stringify(openPopup).replace(/</g, '\\\\u003c') + ',via:"preview"}); });';
@@ -1112,6 +1153,7 @@ export const module: StudioModule = {
     function buildPage(options) {
       var fromStart = options.fromStart, funnel = options.funnel, device = options.device, signal = options.signal;
       var theme = options.theme;
+      var session = options.session || 'play_' + Date.now() + String(Math.random()).slice(2), without = options.without || [];
       var editedId = studio.state().public_id;
       var draft = studio.draftSection();
       var answers = answersForPlay();
@@ -1147,12 +1189,28 @@ export const module: StudioModule = {
           var site = preview && preview.querySelector('[data-preview-site]');
           var toggle = preview && preview.querySelector('[data-preview-frame]');
           var body = { mode: 'frame', play_header: !toggle || toggle.checked };
+          // One visitor for the whole play: a funnel that an answer opens shows one of its versions and stays with it.
+          if (!options.alone) Object.assign(body, { play_session: session, play_device: device });
           if (site && site.value && picker && funnel === picker.value) body.site_id = site.value;
           if (theme || theme === null) {
             body.draft_theme = theme ? { theme_id: theme } : null;
             if (options.overrides) body.draft_frame_overrides = Object.assign({}, options.overrides, { theme: undefined, theme_id: undefined });
           }
-          return read('/variants/' + encodeURIComponent(variant) + '/preview', signal, body);
+          return read('/variants/' + encodeURIComponent(variant) + '/preview', signal, body).then(function (reply) {
+            var route = reply.play_route;
+            if (!route) return reply;
+            Object.assign(route, { variant: variant, session: body.play_session, device: device });
+            var opened = themeFrom.opened = Object.create(null);
+            // The screens of the funnels its answers open. One that can't be read is left out: its answer then stays in this funnel.
+            route.variants = route.variants.filter(function (id) { return without.indexOf(id) === -1; });
+            return Promise.all(route.variants.map(function (id) {
+              return read('/variants/' + encodeURIComponent(id) + '/preview', signal, { mode: 'frame', play_header: false })
+                .then(function (other) {
+                  other.config.sections.forEach(function (s) { opened[s.section_public_id] = opened[s.section_public_id] || { funnel: other.config.funnel_id, variant: id }; });
+                  return other.config.sections;
+                }, function () { return []; });
+            })).then(function (lists) { route.lists = lists; route.sections = [].concat.apply([], lists); return reply; });
+          });
         }).then(function (reply) {
           var sections = reply.config.sections;
           var ids = sections.filter(function (s) {
@@ -1166,6 +1224,30 @@ export const module: StudioModule = {
             ids = at < 0 || options.alone ? [editedId] : ids.slice(at);
           }
           if (!ids.length) throw new Error('This funnel has no screens to play.');
+          var route = reply.play_route;
+          if (route) {
+            // The plan and the asking screens, for the screens that are played. A screen its version leaves out is played where Play starts with it.
+            var stops = route.page_plan.filter(function (row) { return route.cps.indexOf(row.section_public_id) !== -1; }).map(function (row) { return row.page_id; });
+            route.page_plan = route.page_plan.filter(function (row) { return ids.indexOf(row.section_public_id) !== -1; });
+            if (!fromStart && !route.page_plan.some(function (row) { return row.section_public_id === ids[0]; }))
+              route.page_plan.unshift({ section_public_id: ids[0], page_id: 'played', slot_id: '', assignment_reason: '' });
+            route.cps = stops.map(function (page) { return route.page_plan.find(function (row) { return row.page_id === page; }); })
+              .filter(Boolean).map(function (row) { return row.section_public_id; });
+            if (!route.cps.length) route = null;
+          }
+          if (!route) delete themeFrom.opened;
+          else {
+            sections.forEach(function (s) { delete themeFrom.opened[s.section_public_id]; });
+            route.before = before;
+            sections = sections.concat(route.sections.filter(function (s, at) {
+              return !sections.concat(route.sections.slice(0, at)).some(function (row) { return row.section_public_id === s.section_public_id; });
+            }));
+            route.sections.forEach(function (s) {
+              var id = s.section_public_id;
+              if (s.display_mode !== 'popup' && ids.indexOf(id) === -1 && before.indexOf(id) === -1) ids.push(id);
+            });
+            route.ids = ids.slice();
+          }
           var quoteId = encodeURIComponent(reply.config.quote_id);
           return Promise.all([read('/dyn/l7/settings?quote=' + quoteId, signal),
             read('/dyn/l1/variables?quote_id=' + quoteId, signal),
@@ -1267,21 +1349,32 @@ export const module: StudioModule = {
                 return unit(ids[index]).then(function (loaded) {
                   units[index] = loaded;
                   return loadNext();
+                }, function (error) {
+                  cursor = ids.length;
+                  if (themeFrom.opened && themeFrom.opened[ids[index]]) error.without = route.variants.filter(function (id, at) {
+                    return route.lists[at].some(function (s) { return s.section_public_id === ids[index]; });
+                  });
+                  throw error;
                 });
               }
               return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
                 if (signal.aborted) return;
+                if (route) playRoute = route;
                 // Preview lets presses through on such a page only (preview-overlay.ts).
                 if (opens) units[0].doc.documentElement.setAttribute('data-preview-opens', '');
                 return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, before,
                   reply.play_frame && (!frameToggle || frameToggle.checked) && reply.preview, reply.dyn_engine, after, reply.screen_css, mode === 'sample' && !options.alone,
-                  reply.page_margin && (!frameToggle || frameToggle.checked));
+                  reply.page_margin && (!frameToggle || frameToggle.checked), route);
               });
             });
           });
         });
       }
-      return result;
+      return result.catch(function (error) {
+        // A screen of a funnel that an answer opens can't be loaded: the page is built as if that funnel weren't there.
+        if (!error || !error.without || signal.aborted) throw error;
+        return buildPage(Object.assign({}, options, { session: session, without: without.concat(error.without) }));
+      });
     }
     window.__LG_INSPECTOR__.visitorPage = buildPage;
     window.addEventListener('message', function (event) {
@@ -1293,6 +1386,15 @@ export const module: StudioModule = {
       } else if (data.type === 'lg-play-running') {
         pause.disabled = false;
         status.textContent = 'Playing';
+      } else if (data.type === 'lg-play-answer' && playRoute) {
+        // The visitor page's question to /lg/ck. Without an answer, or with screens that aren't here, the visit stays in its funnel.
+        var asking = frame, route = playRoute;
+        read('/variants/' + encodeURIComponent(data.v) + '/preview', request && request.signal, { play_answer: {
+          session: route.session, from: route.variant, before: route.before, device: route.device, answers: data.a } }).then(function (answer) {
+          return (answer.pp || []).every(function (row) { return route.ids.indexOf(row.section_public_id) !== -1; }) ? answer : {};
+        }, function () { return {}; }).then(function (answer) {
+          if (frame === asking) asking.contentWindow.postMessage({ type: 'lg-play-route', id: data.id, answer: answer }, '*');
+        });
       } else if (data.type === 'lg-play-paused') {
         status.textContent = 'Paused';
       } else if (data.type === 'lg-preview-event' && Array.isArray(data.events)) {

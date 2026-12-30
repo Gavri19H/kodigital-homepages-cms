@@ -1,0 +1,7 @@
+--- a/api/src/public/leadgen/dynamic/r6-p14/client/success.ts	2026-12-30 16:04:32.150502967 +0200
++++ b/api/src/public/leadgen/dynamic/r6-p14/client/success.ts	2026-12-30 16:04:32.238502669 +0200
+@@ -87,3 +87,3 @@
+       ?.querySelector("[data-lg-error-for]") ?? root.querySelector("[data-lg-error-for]");
+-    say(detail.message, `color:${slot ? getComputedStyle(slot).color : "var(--lg-error)"};`);
++    say(detail.message, "color:var(--lg-error);");
+   };

@@ -179,6 +179,8 @@ export interface FrameRootIdentity {
   contentVersion: number | string;
 }
 
+export type ScreenLinks = { remembers: boolean; by: Record<string, 0 | 1> };
+
 export interface RenderQuoteFrameInput {
   effectiveTokens: EffectiveTokens; // resolveTokens(design, theme, overrides) (09 §9.2)
   frame: EffectiveFrameConfig; // effectiveFrame(template ⊕ funnel ⊕ variant) (13 §13.2)
@@ -191,6 +193,12 @@ export interface RenderQuoteFrameInput {
   progressCounter?: ProgressSettings["counter"];
   headerScreen?: HeaderScreen & { step: number; hasAlignment?: boolean; staticPreview?: boolean; barHiddenOn?: string[] };
   root: FrameRootIdentity;
+  // The page the engine runs on, opening on the first screen. The previews without a script leave it out and keep Back.
+  visitorPage?: boolean;
+  // The funnel remembers its visitors: the section_order_hash their saved visit is found by.
+  remembered?: string;
+  // Its links that open a screen (?lg_screen=), by screen: 1 = for anyone, 0 = for returning visitors.
+  screenLinks?: ScreenLinks;
   // Admin previews show the missing-logo chip even on frames that follow the theme.
   adminPreview?: boolean;
   // An admin preview can supply the site's settings URL alongside the chip.
@@ -828,12 +836,38 @@ const BACK_ROUND_CHEVRON_SVG =
   '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M11 4L6 9L11 14" ' +
   'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+// Only the browser knows whether the page opens with Back. This line stands right behind the button and decides before
+// the first paint as the engine does (engine.ts historyFallbackArmed and setBackVisible): this funnel's saved visit has
+// a screen to go back to, or, with history_fallback, the visitor came from a page of this site. Then it takes itself
+// off the page. STATIC (no interpolation) so nothing here needs escaping.
+// A funnel that remembers its visitors adds BACK_REMEMBERED: in a tab without a visit of its own the visit is restored
+// from this browser's saved one (l12/client/progress.ts restoreBeforeBoot), found by the order of screens on the tag.
+const BACK_FIRST_PAINT = "<script>" +
+  '(function(s){var v=false;try{var r=document.referrer;v=s.parentNode.dataset.historyFallback=="true"&&r!==""&&new URL(r).origin===location.origin}catch(_){}' +
+  'try{v=v||Object.values(sessionStorage).some(function(x){return x.includes(\'"funnel_variant_id":"\'+' +
+  's.closest("#lg-funnel-root").dataset.funnelVariantId+\'"\')&&/"back_stack":\\[\\d/.test(x)})}catch(_){}' +
+  's.previousElementSibling.hidden=!v;s.remove()})(document.currentScript)</script>';
+const BACK_REMEMBERED =
+  'try{var d=s.closest("#lg-funnel-root").dataset,o=\'"section_order_hash":"\'+s.dataset.order+\'"\',e=localStorage.getItem("lgd:p:"+d.quoteId);' +
+  'v=v||!Object.values(sessionStorage).some(function(x){return x.includes(o)})&&e.includes(o)&&(e=JSON.parse(e)).exp>Date.now()&&' +
+  'e.v.tuple.content_version==d.contentVersion&&e.v.back_stack.length>0}catch(_){}';
+// A funnel with links to a screen has backLinked in its place: such a link gives the visit it opens a screen to go back to.
+// If it doesn't remember its visitors, only such a link brings a saved visit back.
+const backLinked = (remembers: boolean): string =>
+  'try{var d=s.closest("#lg-funnel-root").dataset,o=\'"section_order_hash":"\'+s.dataset.order+\'"\',e,' +
+  'k=JSON.parse(s.dataset.links)[new URLSearchParams(location.search).get("lg_screen")];' +
+  'v=v||!Object.values(sessionStorage).some(function(x){return x.includes(o)})&&(k===1||(e=localStorage.getItem("lgd:p:"+d.quoteId)).includes(o)&&' +
+  '(e=JSON.parse(e)).exp>Date.now()&&e.v.tuple.content_version==d.contentVersion&&' + (remembers ? "(k===0||e.v.back_stack.length>0)" : "k===0") + ')}catch(_){}';
+const backFirstPaint = (remembered?: string, links?: ScreenLinks): string => remembered === undefined ? BACK_FIRST_PAINT
+  : BACK_FIRST_PAINT.replace("<script>", () => `<script data-order="${escapeHtml(remembered)}"${links ? ` data-links="${escapeHtml(JSON.stringify(links.by))}"` : ""}>`)
+    .replace("s.previousElementSibling", () => (links ? backLinked(links.remembers) : BACK_REMEMBERED) + "s.previousElementSibling");
+
 // 11 §11.2 back — one affordance per frame_config.back; the BackButton preset
-// emits the engine's [data-lg-back] hook. Initial visibility is engine-owned
-// (setBackVisible hides it while back_stack is empty ⇒ hidden on the first
-// Section — unchanged engine behavior, proven in the integration slice).
+// emits the engine's [data-lg-back] hook. On the visitor's page BACK_FIRST_PAINT
+// opens it in the state setBackVisible will give it, so nothing moves when the
+// engine starts.
 // history_fallback rides as a data attribute for the engine's additive tweak.
-function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens): string {
+function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens, visitorPage = false, remembered?: string, links?: ScreenLinks): string {
   const { back, background, footer, progress } = frame;
   if (back.style === "hidden") return "";
   const { design } = tokens;
@@ -859,6 +893,7 @@ function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens):
   const round = back.style === "round_icon" && !back.label.trim() && registeredFrameProgressStyle(progress.style);
   let btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface, round ? "round" : arrowOnly);
   if (back.style === "round_icon") btn = btn.replace(/<\/button>$/, `${BACK_ROUND_CHEVRON_SVG}</button>`);
+  if (visitorPage) btn += backFirstPaint(remembered, links);
   const classes = `lg-frame-back lg-frame-back--${back.style} lg-frame-back--pos-${back.position}`;
   return region("back", classes, btn, ` data-history-fallback="${back.history_fallback ? "true" : "false"}"`);
 }
@@ -1791,7 +1826,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
   const backFrame: EffectiveFrameConfig = input.headerScreen?.staticPreview &&
     input.headerScreen.back_button === "arrow_only" && frame.back.style !== "hidden"
     ? { ...frame, back: { ...frame.back, style: "arrow_only" } } : frame;
-  const backHtml = renderBackRegion(backFrame, effectiveTokens);
+  const backHtml = renderBackRegion(backFrame, effectiveTokens, input.visitorPage, input.remembered, input.screenLinks);
   // Gap-fix G row 1: "Beside the progress bar" puts the back region at the
   // start of the progress row. With no progress bar shown there is no row, so
   // the button keeps the nearest standalone place: under the header.
