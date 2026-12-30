@@ -31,8 +31,11 @@ type Subset = WakeMode | ABCMode;
 const abcModes = Object.keys(abcSets) as ABCMode[];
 const subsets: Subset[] = [...wakeModes,...abcModes];
 type Search = "HALVE" | "HALVE-AB";
-type Mode = typeof defaults[number] | Subset | Search | "SET";
-const allowed: readonly Mode[] = [...defaults,...subsets,"HALVE","HALVE-AB","SET"];
+const pointNames = ["P62","P62-A","P100","P160","P240"] as const;
+type Point = typeof pointNames[number];
+type Mode = typeof defaults[number] | Subset | Search | "SET" | Point;
+const isPoint = (mode:Mode):mode is Point=>pointNames.some(p=>p===mode);
+const allowed: readonly Mode[] = [...defaults,...subsets,"HALVE","HALVE-AB","SET",...pointNames];
 const selected = process.env.SWITCHES?.split(",").map(s => s.trim()).filter(Boolean).map(name => {
   if (!allowed.includes(name as Mode) || name === "BASE") throw new Error("Invalid SWITCHES entry " + name);
   return name as Mode;
@@ -44,13 +47,15 @@ const isSubset = (mode: Mode): mode is Subset => subsets.some(m => m === mode);
 const prefix = process.env.SEEN_AS ?? "local";
 const live = prefix === "live";
 const border = live ? '[data-insp-control$="/style/border-colour"]' : '[data-look-key="box.border.colour"]';
+const curveRun = !!selected?.some(isPoint);
+if (curveRun && !selected?.every(isPoint)) throw new Error("Run curve points together only");
 const setRun = !!selected?.includes("SET");
 if (setRun && selected?.some(m=>m!=="SET")) throw new Error("Run SWITCHES=SET on its own");
 const modes: readonly Mode[] = live ? ["BASE","BASE"]
   : setRun ? ["BASE","H","SET","SET","H","BASE"]
-  : !selected?.length ? defaults : halve || selected.some(isSubset)
+  : !selected?.length ? defaults : curveRun || halve || selected.some(isSubset)
   ? ["BASE","H",...selected.filter(m=>m!=="H"),"H","BASE"] : ["BASE",...selected,"BASE"];
-const pairOnly = live || setRun || !!halve;
+const pairOnly = live || curveRun || setRun || !!halve;
 function log(kind: string, ...fields: unknown[]) {
   process.stdout.write([prefix + " " + kind, ...fields].map(x => String(x).replace(/[\r\n]+/g, " ")).join(" | ") + "\n");
 }
@@ -375,7 +380,7 @@ const catalog = readFileSync(new URL("./zz-has-back.md",import.meta.url),"utf8")
       return {id:Number(id),source:source!,selector:selector!,group};
     });
   }).sort((a,b)=>a.id-b.id);
-type Arm = typeof catalog[number];
+type Arm = typeof catalog[number] & {questions?:Question[]};
 const wakeSets: Record<WakeMode,number[]> = {
   "H-W1":[2,3,4,5], "H-W2":[1,3,4,5], "H-W3":[1,2,4,5], "H-W4":[1,2,3,5], "H-W5":[1,2,3,4],
   "H-only-W1W2":[1,2], "H-only-W1W2W3":[1,2,3], "H-only-W1toW4":[1,2,3,4],
@@ -403,6 +408,53 @@ function parseSet(text:string):Arm[] {
     return arm;
   });
 }
+type Question = {index:number; anchor:string; question:string};
+type CurvePoint = {
+  count:number; calls:number; differentQuestions:number; byLetter:Record<string,number>;
+  attribute:number; children:number;
+  rules:{id:number; source:string; selector:string; letter:string; questions:Question[]}[];
+};
+function parseCurve(text:string) {
+  const {points}:{points:Record<string,CurvePoint>} = JSON.parse(text);
+  const sets = new Map<string,Arm[]>();
+  const expected = {"BASE":0,"P62-A":51,P62:62,P100:100,P160:160,P240:240,H:477};
+  const previous = new Map<string,string>();
+  for (const [name,n] of Object.entries(expected)) {
+    const point = points[name];
+    if (!point || point.calls!==n || !Array.isArray(point.rules) || point.rules.length!==point.count)
+      throw new Error("Invalid CURVE.json point "+name);
+    const seen = new Set<number>(), distinct = new Set<string>();
+    const calls = new Map<string,string>();
+    const letters:Record<string,number> = {A:0,B:0,C:0};
+    sets.set(name,point.rules.map(({id,source,selector,letter,questions})=>{
+      const arm = catalog[id-1];
+      if (!arm || arm.id!==id || seen.has(id) || arm.source!==source || arm.selector!==selector ||
+          abc[id-1]!==letter || !Array.isArray(questions) || !questions.length)
+        throw new Error("Invalid CURVE.json rule "+name+" #"+id);
+      seen.add(id);
+      letters[letter] = letters[letter]!+1;
+      const {found} = inspect(arm.selector);
+      for (const {index,anchor,question} of questions) {
+        const key = id+"."+index, part = found[index];
+        if (!part || !Number.isInteger(index) || !anchor || calls.has(key) ||
+            sourceKey(question)!==sourceKey(selector.slice(part.start,part.end)) ||
+            (name==="P62-A" && (anchor!=="body" || index!==0 || !selector.startsWith("body:has("))))
+          throw new Error("Invalid CURVE.json call "+name+" #"+key);
+        const pair = JSON.stringify([anchor,question]);
+        distinct.add(pair);
+        calls.set(key,pair);
+      }
+      return {...arm,questions};
+    }));
+    if (calls.size!==n || distinct.size!==point.differentQuestions ||
+        Object.keys(letters).some(k=>letters[k]!==point.byLetter[k]) ||
+        [...previous].some(([k,v])=>calls.get(k)!==v))
+      throw new Error("Inconsistent counts or noncumulative calls in "+name);
+    for (const [k,v] of calls) previous.set(k,v);
+  }
+  return {points,sets};
+}
+const callCount = (arms:readonly Arm[])=>arms.reduce((n,a)=>n+(a.questions?.length ?? inspect(a.selector).found.length),0);
 const isABC = (mode: Subset): mode is ABCMode => mode in abcSets;
 function replacement(mode: Subset) {
   if (isABC(mode)) return catalog.filter(a=>abcSets[mode].includes(abc[a.id-1]!));
@@ -475,7 +527,8 @@ function matchSource(index:Map<string,Arm[]>) {
 }
 
 function plan(selectors: string[], mode: Mode, frozen?: readonly Arm[], index?:Map<string,Arm[]>) {
-  const ids = frozen && new Set(frozen.map(a=>a.id));
+  const ids = frozen && new Map(frozen.map(a=>[a.id,a]));
+  const pageMark = mode==="P62-A";
   const source = index ? matchSource(index) : ids ? matchSource(sourceIndex([])) : undefined;
   const unmatched:string[] = [];
   const args = new Map<string,string>(), kept = new Set<string>();
@@ -494,21 +547,25 @@ function plan(selectors: string[], mode: Mode, frozen?: readonly Arm[], index?:M
       const which = mode.split("+")[0];
       const match = source?.(arm);
       if (source && !match) unmatched.push(arm);
-      const replace = ids ? (match ? ids.has(match.id) : mode!=="SET")
+      const replace = ids ? (match ? ids.has(match.id) : mode!=="SET" && !isPoint(mode))
         : which === "H" || which === group || (which === "H115" && old) || (which === "HREST" && !old);
       if (!replace) return arm;
+      const questions = match && ids?.get(match.id)?.questions;
+      const parts = questions ? found.filter((_,i)=>questions.some(q=>q.index===i)) : found;
       let result = arm;
-      for (const part of found.reverse()) {
+      for (const part of parts.reverse()) {
         if (!args.has(part.arg)) args.set(part.arg,"data-h-"+args.size);
-        result = result.slice(0,part.start)+marker(args.get(part.arg)!,part.weight)+result.slice(part.end);
+        const attr = args.get(part.arg)!;
+        const test = pageMark ? 'data-h-page~="'+attr+'"' : attr;
+        result = result.slice(0,part.start)+marker(test,part.weight)+result.slice(part.end);
       }
       const after = inspect(result);
-      if (after.found.length || String(after.weight) !== String(weight)) throw new Error("specificity changed: "+result);
-      changed += found.length;
+      if (after.found.length!==found.length-parts.length || String(after.weight) !== String(weight)) throw new Error("specificity changed: "+result);
+      changed += parts.length;
       return result;
     } catch (e) { errors.push(arm+" => "+String(e)); return arm; }
   }).join(", "));
-  return { unmatched, output, marks:[...args], errors, counts, arms, occurrences, changed, t115, distinct:kept.size };
+  return { unmatched, output, pageMark, marks:[...args], errors, counts, arms, occurrences, changed, t115, distinct:kept.size };
 }
 function totals(p:ReturnType<typeof plan>) {
   return ["replaced="+p.changed,"gaveBack="+(p.occurrences-p.changed),"total="+p.occurrences,
@@ -569,6 +626,7 @@ function memoryPage(selectors:string[]) {
   const marks = new Set<string>();
   const document = {
     styleSheets:[{cssRules:selectors.map(s=>new CSSStyleRule(s))}],adoptedStyleSheets:[],
+    body:{matches:()=>true,setAttribute:(name:string)=>marks.add(name)},
     querySelector:(attr:string)=>marks.has(attr.slice(1,-1)) ? {} : null,
     querySelectorAll:()=>[{setAttribute:(name:string)=>marks.add(name)}],
   };
@@ -668,14 +726,26 @@ it.skipIf(live)("checks all emitted section styles and C2 without Chromium", asy
       const actual = sheet.read();
       verifyRewrite(sheet.selectors,actual,errors);
       expect(errors,mode).toEqual([]);
-      expect([...marks]).toEqual(variant.marks.map(([,attr])=>attr));
+      expect([...marks]).toEqual(variant.pageMark ? ["data-h-page"] : variant.marks.map(([,attr])=>attr));
       const live = actual.join("\n").match(/:has\(/gi)?.length ?? 0;
       expect(variant.changed+live,mode).toBe(477);
       if (frozen) {
-        const out = actual.flatMap(s=>list.comma(s)).filter(s=>/:has\(|\[data-h-\d+\]/.test(s));
-        expect(out.map(s=>s.includes("[data-h-")),mode).toEqual(catalog.map(a=>frozen.includes(a)));
-        expect(variant.changed).toBe(frozen.reduce((n,a)=>n+inspect(a.selector).found.length,0));
+        const out = actual.flatMap(s=>list.comma(s)).filter(s=>/:has\(|\[data-h-/.test(s));
+        expect(out.map(s=>s.includes("[data-h-")),mode).toEqual(catalog.map(a=>frozen.some(f=>f.id===a.id)));
+        expect(variant.changed).toBe(callCount(frozen));
+        if (isPoint(mode)) for (const {id,questions} of frozen) {
+          const keep = inspect(arms[id-1]!).found.filter((_,i)=>!questions!.some(q=>q.index===i));
+          expect(inspect(out[id-1]!).found.map(c=>c.arg)).toEqual(keep.map(c=>c.arg));
+        }
       }
+    }
+    if (curveRun) {
+      const text = readFileSync(process.env.CURVE_FILE ?? "CURVE.json","utf8");
+      const {sets} = parseCurve(text);
+      for (const name of pointNames) rewrite(name,sets.get(name));
+      const bad = JSON.parse(text);
+      bad.points.P62.rules[0].questions[0].index = 99;
+      expect(()=>parseCurve(JSON.stringify(bad))).toThrow();
     }
     const planted = [3,39,111,143,234,381,438].map(id=>({...catalog[id-1]!,letter:abc[id-1]}));
     const sample = {order:process.env.ORDER ?? "1",count:planted.length,rules:planted};
@@ -1299,9 +1369,16 @@ function sheets() {
   return {
     selectors:entries.map(e=>e.original),
     read:()=>entries.map(e=>String(e.rule.selectorText)),
-    apply({output,marks}: Pick<ReturnType<typeof plan>,"output"|"marks">) {
+    apply({output,marks,pageMark}: Pick<ReturnType<typeof plan>,"output"|"marks"|"pageMark">) {
       const errors: string[] = [];
-      const sets = marks.map(([arg,attr]) => {
+      // Simulate one server attribute on body. Query all page facts before
+      // the first write and retain their tokens across the entire press pair.
+      if (pageMark) {
+        if (doc.querySelector("[data-h-page]")) throw new Error("existing data-h-page");
+        const tokens = marks.filter(([arg])=>doc.body.matches(":has("+arg+")")).map(([,attr])=>attr);
+        doc.body.setAttribute("data-h-page",tokens.join(" "));
+      }
+      const sets = pageMark ? [] : marks.map(([arg,attr]) => {
         try {
           if (doc.querySelector("["+attr+"]")) throw new Error("existing "+attr);
           return Array.from<any>(doc.querySelectorAll(":has("+arg+")"));
@@ -1363,8 +1440,8 @@ async function freeze({page,mode,index:source}: Screen, frozen?: readonly Arm[])
   let summary = "";
   if (!await ready(page)) throw new Error("Page did not settle before freeze");
   if (live) return "live source, unchanged";
-  // SET IDs refer only to the main document. Leave all other frames untouched.
-  const frames = mode==="SET" ? [page.mainFrame()] : page.frames();
+  // Curve calls refer exclusively to the main document.
+  const frames = mode==="SET" || isPoint(mode) ? [page.mainFrame()] : page.frames();
   for (const [index,frame] of frames.entries()) {
     const handle = await frame.evaluateHandle(sheets);
     try {
@@ -1375,11 +1452,11 @@ async function freeze({page,mode,index:source}: Screen, frozen?: readonly Arm[])
       if (!index) summary = totals(p);
       inventory(mode+" frame="+index,p);
       if (!index && !p.arms) throw new Error("No main document :has selectors");
-      if (mode==="SET" && (!frozen || p.unmatched.length || p.arms!==catalog.length ||
-          p.changed!==frozen.reduce((n,a)=>n+inspect(a.selector).found.length,0)))
-        throw new Error("SET did not match the release inventory");
+      if ((mode==="SET" || isPoint(mode)) && (!frozen || p.unmatched.length || p.arms!==catalog.length ||
+          p.occurrences!==477 || p.changed!==callCount(frozen)))
+        throw new Error(mode+" did not match the release inventory");
       if (!p.changed) continue;
-      const errors = await handle.evaluate((x,args)=>x.apply(args),{output:p.output,marks:p.marks});
+      const errors = await handle.evaluate((x,args)=>x.apply(args),{output:p.output,marks:p.marks,pageMark:p.pageMark});
       const actual = await handle.evaluate(x=>x.read());
       verifyRewrite(selectors,actual,errors);
       for (const error of errors) log("UNPARSABLE",mode,index,error);
@@ -1555,7 +1632,7 @@ it("keeps independent blockers in different halves and reports the last good set
 it("partitions all arms and gives back exactly one letter", () => {
   if (live) expect(modes).toEqual(["BASE","BASE"]);
   else if (setRun) expect(modes).toEqual(["BASE","H","SET","SET","H","BASE"]);
-  else if (halve || selected?.some(isSubset)) {
+  else if (curveRun || halve || selected?.some(isSubset)) {
     expect(modes.slice(0,2)).toEqual(["BASE","H"]);
     expect(modes.slice(-2)).toEqual(["H","BASE"]);
   }
@@ -1598,6 +1675,7 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
   const deadline = Date.now()+whole-15_000;
   const failures = new Set<string>(), references = new Map<string,Shot>();
   const visits:Visit[] = [];
+  const curve = curveRun && !live ? parseCurve(readFileSync(process.env.CURVE_FILE ?? "CURVE.json","utf8")) : undefined;
   const set = setRun && !live ? parseSet(readFileSync(process.env.SET_FILE ?? "SET.json","utf8")) : undefined;
   if (set) log("SET","rules="+set.length,set.map(a=>a.id));
   log("UNITS","5s from trusted input","medians of 3","% of mean of first and last BASE medians");
@@ -1672,7 +1750,8 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
 
   for (const mode of modes) {
     if (!isSearch(mode)) {
-      await visit(mode,mode==="SET" ? set : isSubset(mode) ? replacement(mode) : undefined);
+      const frozen = isPoint(mode) ? curve!.sets.get(mode) : mode==="SET" ? set : isSubset(mode) ? replacement(mode) : undefined;
+      await visit(mode,frozen);
       continue;
     }
     const h = medians(visits[1]!);
@@ -1697,13 +1776,14 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
     log(mode+" END","steps="+step,"elapsed ms="+(Date.now()-started),"remaining="+kept.length,...accepted);
     if (!visits.slice(2).some(v=>v.valid)) failures.add("No valid "+mode+" measurements");
   }
-  if (!live && (setRun || halve || selected?.some(isSubset))) {
+  if (!live && (curveRun || setRun || halve || selected?.some(isSubset))) {
     const first = medians(visits[1]!), last = medians(visits.at(-2)!);
     log("H CHECK","press 1 gap/sum, press 2 gap/sum",...first.map(round),"closing",...last.map(round),
       withinH(last,first) ? "within 15%" : "DRIFT or invalid");
   }
   for (const press of pairOnly ? pair : presses) {
-    log("TABLE","SMALL press "+press);
+    const action = press===1 ? "Border colour" : press===2 ? (live ? "Theme (live reset)" : "Reset") : "Minimum answer height";
+    log("TABLE","SMALL press "+press,action);
     log("TABLE","switch","gap ms","SUM long tasks ms","rounds","ms per round","panel at trial start","page at trial start","main document :has calls and unmatched arms");
     const columns = [(t:Trial)=>t.result.gap1,(t:Trial)=>t.result.sum,(t:Trial)=>t.rounds,(t:Trial)=>t.per];
     const values = visits.map(({rows,valid})=>columns.map(f=>valid && rows[press].length === 3 ? median(rows[press].map(f)) : NaN));
@@ -1716,7 +1796,14 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
       });
       const status = (key:"panelSame"|"pageSame") => trials.length !== 3 ? "INCOMPLETE "+trials.length+"/3"
         : trials.every(t=>t[key]) ? "SAME" : "DIFFERENT";
-      log("TABLE",mode,...cells,status("panelSame"),status("pageSame"),...rewrites);
+      const point = curve?.points[mode];
+      log("TABLE",live ? "live" : mode,...cells,status("panelSame"),status("pageSame"),...rewrites);
+      if (point || live) {
+        const [gap,sum,,per] = values[index]!.map(v=>Number.isFinite(v) ? round(v) : "NA");
+        log("CURVE",live ? "live" : mode,action,"rules="+(point?.count ?? 0),"calls="+(point?.calls ?? 0),
+          "DIFFERENT="+(point?.differentQuestions ?? 0),...["A","B","C"].map(k=>k+"="+(point?.byLetter[k] ?? 0)),
+          "gap ms="+gap,"SUM long tasks ms="+sum,"ms/round="+per);
+      }
     }
   }
   expect([...failures],"Incomplete press or different initial appearance").toEqual([]);

@@ -1,4 +1,4 @@
-// One SMALL page. ORDER=1 for emission order, ORDER=2 for a seeded permutation.
+// One SMALL page, cumulative replacements, one fixed H dictionary.
 // zz-h-why registers its own suite and exports nothing. Keep a local snapshot of
 // its lexer, marker, source matching, opening and CSSOM walk for this experiment.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,9 +18,7 @@ import { ready } from "./helpers/page-ready";
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { vi.unstubAllGlobals(); });
 
-const whole = 40 * 60_000;
-const order = process.env.ORDER ?? "1";
-if (!["1","2"].includes(order)) throw new Error("ORDER must be 1 or 2");
+const whole = 18 * 60_000;
 const prefix = process.env.SEEN_AS ?? "local";
 const live = prefix === "live";
 const border = live ? '[data-insp-control$="/style/border-colour"]' : '[data-look-key="box.border.colour"]';
@@ -617,7 +615,8 @@ function freezePlan(selectors:string[]):Freeze {
   if (errors.length || output.some(s=>s.includes(":has("))) throw new Error("Invalid H "+errors.join("\n"));
   return {output,marks:[...dictionary]};
 }
-function bind(selectors:string[], index:Map<string,Arm[]>) {
+type Call = { id:number; index:number; anchor:string; question:string };
+function bind(selectors:string[], index:Map<string,Arm[]>, parents:string[][]=[]) {
   const match = matchSource(index), h = freezePlan(selectors);
   const slots = new Map<number,{rule:number; arm:number; text:string}>();
   const unmatched:string[] = [];
@@ -648,7 +647,43 @@ function bind(selectors:string[], index:Map<string,Arm[]>) {
     return selectors.map(s=>list.comma(s).map(t=>
       t.includes(":has(") && lookup(t)?.id===id ? t : marked(t,dict)).join(", "));
   }
-  return {h,slots,patches,reference};
+  // A rule can straddle the 5,000-node boundary. Keep separate identities
+  // for every occurrence, including repeated calls within a single arm.
+  const dictionary = new Map(h.marks);
+  const inventory = all.flatMap(id=>{
+    const {rule,text} = slots.get(id)!;
+    return inspect(text).found.map((part,index)=>{
+      let query = anchor(text,part.start);
+      for (const parent of parents[rule] ?? []) {
+        const prefix = ":is("+parent+")";
+        query = query.includes("&") ? query.replaceAll("&",()=>prefix) : prefix+" "+query;
+      }
+      return {id,index,anchor:query,question:text.slice(part.start,part.end)};
+    });
+  });
+  const originals = selectors.map(s=>list.comma(s));
+  const parts = new Map(all.map(id=>[id,inspect(slots.get(id)!.text).found]));
+  function cumulative(selected:Call[], pageMark=false):Patch[] {
+    const edits = new Map<number,string[]>();
+    // Start from BASE and apply in descending offset order, then emit only
+    // differences from the H state restored by instrument.measure().
+    for (const {id,index} of [...selected].sort((a,b)=>b.index-a.index)) {
+      const {rule,arm} = slots.get(id)!;
+      if (!edits.has(rule)) edits.set(rule,[...originals[rule]!]);
+      const row = edits.get(rule)!, text = row[arm]!;
+      const part = parts.get(id)![index]!;
+      const attr = dictionary.get(part.arg)!;
+      const test = pageMark ? 'data-h-page~="'+attr+'"' : attr;
+      row[arm] = text.slice(0,part.start)+marker(test,part.weight)+text.slice(part.end);
+    }
+    const delta:Patch[] = [];
+    originals.forEach((_,i)=>{
+      const text = edits.has(i) ? edits.get(i)!.join(", ") : selectors[i]!;
+      if (text!==h.output[i]) delta.push([i,text]);
+    });
+    return delta;
+  }
+  return {h,slots,patches,reference,inventory,cumulative};
 }
 
 // Prefix of the branch leading to a call. A preceding comma in an enclosing
@@ -687,19 +722,6 @@ function describe(text:string) {
   };
   return {anchors,flags,forms:Object.keys(flags).filter(k=>flags[k as keyof typeof flags])};
 }
-function sequence(which:string) {
-  const ids = [...all];
-  if (which==="2") {
-    let seed = 230;
-    for (let i=ids.length-1;i>0;i--) {
-      seed = (Math.imul(1664525,seed)+1013904223)>>>0;
-      const j = Math.floor(seed/2**32*(i+1));
-      [ids[i],ids[j]]=[ids[j]!,ids[i]!];
-    }
-  }
-  return ids;
-}
-
 // Independently parse and rewrite all marked rules in the enclosing block.
 // Use their order, since equal selector strings can be different occurrences.
 function rewriteText(css:string,indices:number[],h:Freeze,expected:string[]) {
@@ -719,12 +741,11 @@ it.runIf(offline && !live)("matches all SMALL Chromium-style arms and restores e
   const {selectors,index} = await emittedSmall();
   const {h,slots,patches,reference} = bind(selectors,index);
   expect([...slots.keys()]).toEqual(all);
-  expect(sequence(order).sort((a,b)=>a-b)).toEqual(all);
   const grouped = (texts:string[])=>"@media screen { .outer {\n"+
     texts.map((s,i)=>s+" { --rule: "+i+"; }").join("\n")+"\n} }";
   const indices = selectors.map((_,i)=>i);
   const frozenText = grouped(h.output);
-  for (const id of sequence(order)) {
+  for (const id of all) {
     const delta = patches([id]), slot = slots.get(id)!;
     expect(delta).toHaveLength(1);
     const [rule,text] = delta[0]!;
@@ -749,7 +770,7 @@ it.runIf(offline && !live)("matches all SMALL Chromium-style arms and restores e
   expect(describe(slots.get(188)!.text).anchors).toEqual(["& *"]);
   expect(describe(slots.get(229)!.text).flags.universal).toBe(true);
   expect(describe(slots.get(381)!.text).anchors).toHaveLength(4);
-  log("LOAD","ORDER="+order,"SMALL Chromium spelling","440 arms","477 calls","A=82 calls","unmatched=0","10/10 text plans");
+  log("LOAD","SMALL Chromium spelling","440 arms","477 calls","A=82 calls","unmatched=0","10/10 text plans");
 },30_000);
 
 // Only filter the reversible probe mutations. Otherwise the editor's observer
@@ -885,7 +906,32 @@ async function prepareRow(s:Screen) {
 async function install(s:Screen) {
   const {page,index} = s;
   const main = await prepareRow(s);
-  const plan = bind(await main.evaluate(t=>t.selectors),index);
+  const parents = await main.evaluate(t=>t.entries.map(({rule})=>{
+    const outer:string[] = [];
+    for (let p=rule.parentRule;p;p=p.parentRule) if (p.selectorText) outer.push(p.selectorText);
+    return outer;
+  }));
+  const plan = bind(await main.evaluate(t=>t.selectors),index,parents);
+  const sizes = await page.evaluate(queries=>{
+    const doc = (globalThis as any).document;
+    const sizes = new Map<any,number>();
+    function below(el:any):number {
+      if (!sizes.has(el)) {
+        let n = 0;
+        for (const child of el.childNodes) n+=1+below(child);
+        sizes.set(el,n);
+      }
+      return sizes.get(el)!;
+    }
+    return queries.map(q=>{
+      let largest = 0;
+      for (const el of doc.querySelectorAll(q)) largest = Math.max(largest,below(el));
+      return {anchor:q,largest};
+    });
+  },[...new Set(plan.inventory.map(c=>c.anchor))]);
+  const high = sizes.filter(a=>a.largest>5000);
+  log("WIDE",JSON.stringify(high));
+  expect(plan.inventory.filter(c=>high.some(a=>a.anchor===c.anchor))).toEqual(wide(plan.inventory));
   for (const frame of page.frames()) {
     const root = frame===page.mainFrame();
     const handle = root ? main : await frame.evaluateHandle(sheets);
@@ -898,6 +944,13 @@ async function install(s:Screen) {
     if (root) expect(actual).toEqual(h.output);
     else await handle.dispose();
   }
+  // The page-only point reads one token list on body, like the press test.
+  // Populate it from H's original answers, never from a mutated row.
+  await page.evaluate(attrs=>{
+    const doc = (globalThis as any).document;
+    if (doc.querySelector("[data-h-page]")) throw new Error("existing data-h-page");
+    doc.body.setAttribute("data-h-page",attrs.filter(a=>doc.body.hasAttribute(a)).join(" "));
+  },plan.h.marks.filter(([arg])=>pageQuestions.has(sourceKey(":has("+arg+")"))).map(([,attr])=>attr));
   if (!await ready(page)) throw new Error("H did not settle");
   const probe = await main.evaluateHandle(instrument,border);
   for (const id of proofIds) {
@@ -941,225 +994,127 @@ async function checked({probe}:Setup,cdp:CDPSession,delta:Patch[],id:number,fail
   } finally { await probe.evaluate(p=>p.reset()); }
 }
 
-const liveFile = process.env.LIVE_FILE ?? "LIVE.json";
-const setFile = process.env.SET_FILE ?? "SET.json";
-const searchFile = process.env.SEARCH_FILE ?? "search.json";
-const phase = process.env.PHASE ?? "all";
-if (!["all","search","cross","report"].includes(phase)) throw new Error("Unknown PHASE "+phase);
-
 function stats(times:number[]) {
   if (times.length!==200 || times.some(t=>!Number.isFinite(t) || t<0)) throw new Error("Invalid LIVE samples");
   return {median:median(times),p90:Number([...times].sort((a,b)=>a-b)[179]!.toFixed(6))};
 }
-async function measureLive(s:Screen) {
-  const main = await prepareRow(s);
-  // Untouched live CSS, same warm-up, two reversible writes and timed reads.
-  const probe = await main.evaluateHandle(instrument,border);
-  const series = await probe.evaluate(p=>p.measure([],200));
-  const result = {order,rounds:200,attribute:stats(series[0]!),children:stats(series[1]!)};
-  log("RULER",await probe.evaluate(p=>p.label),"ms",JSON.stringify(result));
-  writeFileSync(liveFile,JSON.stringify(result,null,2)+"\n");
-}
-function readLive():Times {
-  const data = JSON.parse(readFileSync(liveFile,"utf8"));
-  if (data.order!==order || data.rounds!==200 || !axes.every(k=>
-    Number.isFinite(data[k]?.median) && data[k].median>=0 &&
-    Number.isFinite(data[k]?.p90) && data[k].p90>=data[k].median))
-    throw new Error("Invalid live ruler "+liveFile);
-  return [data.attribute.median,data.children.median];
-}
-function caps(ruler:Times,h:Times):Times {
-  return [Math.max(ruler[0],h[0]+1),Math.max(ruler[1],h[1]+1)];
-}
-const fits = (t:Times,cap:Times)=>t[0]<=cap[0] && t[1]<=cap[1];
-type Measure = (ids:number[])=>Promise<Times>;
-type Price = {id:number; selector:string; ms:Times};
-// Stable sorting preserves each machine's sweep order for ties.
-const byPrice = (a:Price,b:Price)=>Math.max(...a.ms)-Math.max(...b.ms);
-
-// The accepted prefix can have holes. Always measure the whole candidate
-// on H, including earlier successes even when descending into a right half.
-async function giveBack(cheap:number[], measure:Measure, cap:Times, trace=log) {
-  const kept:number[] = [], failed:number[] = [], set:number[] = [];
-  let step = 0;
-  async function tryBlock(block:number[], retry=false):Promise<void> {
-    const candidate = kept.concat(block);
-    const t = await measure(candidate);
-    const ok = fits(t,cap);
-    trace(retry ? "RETRY" : "BLOCK",++step,"kept="+kept.length,"try="+block.length,
-      fmt(t),ok ? "KEEP" : block.length>1 ? "SPLIT" : "MISS",block);
-    if (ok) kept.push(...block);
-    else if (block.length===1) (retry ? set : failed).push(block[0]!);
-    else {
-      const mid = Math.floor(block.length/2);
-      await tryBlock(block.slice(0,mid));
-      await tryBlock(block.slice(mid));
-    }
-  }
-  if (cheap.length) await tryBlock(cheap);
-  for (const id of failed.reverse()) await tryBlock([id],true);
-  return {kept,set};
-}
-
-it.runIf(offline)("recovers seven interacting rules from 440 cheap singles and retries misses in reverse",async()=>{
-  const planted = [7,39,111,143,234,381,438];
-  const ids = sequence(order);
-  // Each planted rule only becomes expensive in combination with another
-  // rule. Alternate which limit is exceeded. All singles cost the same.
-  const ordinary = ids.find(id=>!planted.includes(id))!;
-  const cheap = [ordinary,...ids.filter(id=>id!==ordinary)];
-  const cap = caps([3,0.2],[0.5,0.25]);
-  expect(cap).toEqual([3,1.25]);
-  const price = (active:number[]):Times=>{
-    const i = planted.findIndex(id=>active.includes(id));
-    return i<0 || active.length===1 ? cap : i%2 ? [3.1,1] : [1,1.3];
-  };
-  expect(cheap.every(id=>fits(price([id]),cap))).toBe(true);
-  const attempts:number[] = [];
-  const result = await giveBack(cheap,async active=>{
-    expect(new Set(active).size).toBe(active.length);
-    attempts.push(active.at(-1)!);
-    return price(active);
-  },cap,()=>{});
-  expect(result.kept).toEqual(cheap.filter(id=>!planted.includes(id)));
-  expect(result.set).toEqual(cheap.filter(id=>planted.includes(id)).reverse());
-  expect(attempts.slice(-7)).toEqual(result.set);
-  // A pure seven-way interaction needs just one replacement.
-  const joint = await giveBack(cheap,async active=>planted.every(id=>active.includes(id)) ? [4,1] : cap,cap,()=>{});
-  expect(joint.set).toEqual([result.set[0]]);
-  expect(joint.kept).toHaveLength(439);
-  let missed = false;
-  const retry = await giveBack([1,2,3],async active=>{
-    if (active.includes(3)) return [1,2];
-    if (active.includes(1) && !missed) { missed=true; return [4,1]; }
-    return cap;
-  },cap,()=>{});
-  expect(retry).toEqual({kept:[2,1],set:[3]});
-  expect(stats(Array.from({length:200},(_,i)=>200-i))).toEqual({median:100.5,p90:180});
-});
-
-function describeSet(prices:Price[],set:number[]) {
-  const distinct = new Set<string>();
+const wideAnchors = new Set(["body",".studio-root","[data-builder-studio]",
+  "[data-builder-studio] .builder-grid","[data-builder-studio] .studio-cell-inspector","[data-insp-root]"]);
+const pageQuestions = new Set(["[data-builder]","[data-builder-studio]",
+  "[data-builder-studio],[data-builder] #lg-quote-editor","[data-builder] #lg-quote-editor","[data-builder-rows]"]
+  .map(q=>sourceKey(":has("+q+")")));
+const wide = (calls:Call[])=>calls.filter(c=>wideAnchors.has(c.anchor));
+const pageOnly = (calls:Call[])=>calls.filter(c=>c.anchor==="body" && pageQuestions.has(sourceKey(c.question)));
+const identity = (c:Call)=>JSON.stringify([c.anchor,c.question]);
+const different = (calls:Call[])=>new Set(calls.map(identity)).size;
+// The catalog gives the first call's line. Only #102 continues on the next line.
+const location = (id:number,index:number)=>id===102 && index===1 ? "builder-design.ts:329" : catalog[id-1]!.source;
+function describePoint(calls:Call[], ms:Times) {
   const byLetter:Record<string,number> = {A:0,B:0,C:0};
-  const byForm:Record<string,number> = {other:0};
-  const rules = prices.filter(p=>set.includes(p.id)).reverse().map(({id,selector,ms})=>{
-    const {anchors,forms,flags} = describe(selector);
-    const letter = abc[id-1]!, source = catalog[id-1]!.source;
+  const rules = catalog.flatMap(({id,source,selector})=>{
+    const questions = calls.filter(c=>c.id===id).sort((a,b)=>a.index-b.index)
+      .map(({index,anchor,question})=>({index,source:location(id,index),anchor,question}));
+    if (!questions.length) return [];
+    const letter = abc[id-1]!;
     byLetter[letter] = byLetter[letter]!+1;
-    for (const key of Object.keys(flags)) byForm[key] ??= 0;
-    if (!forms.length) forms.push("other");
-    for (const key of forms) byForm[key] = byForm[key]!+1;
-    const questions = inspect(selector).found.map((call,i)=>{
-      const anchor = anchors[i]!, question = selector.slice(call.start,call.end);
-      distinct.add(JSON.stringify([anchor,question]));
-      return {anchor,question};
-    });
-    return {id,source,letter,forms,questions,attribute:ms[0],children:ms[1],selector};
+    return [{id,source,letter,selector,questions}];
   });
-  return {rules,summary:{count:rules.length,byLetter,byForm,differentQuestions:distinct.size}};
+  return {count:rules.length,calls:calls.length,differentQuestions:different(calls),byLetter,
+    attribute:ms[0],children:ms[1],rules};
 }
 
-it.runIf(offline)("ranks by peak milliseconds and counts unique anchor/question pairs",()=>{
-  const prices:Price[] = [
-    {id:3,selector:".a:has(> input)",ms:[1,3]},
-    {id:4,selector:".a:has(> input) span",ms:[4,1]},
-    {id:5,selector:".b:has(> input)",ms:[2,1]},
-    {id:6,selector:".b:has(button)",ms:[1,2]},
-  ];
-  prices.sort(byPrice);
-  expect(prices.map(p=>p.id)).toEqual([5,6,3,4]);
-  const {rules,summary} = describeSet(prices,[3,4,5]);
-  expect(rules.map(r=>r.id)).toEqual([4,3,5]);
-  expect(summary).toMatchObject({count:3,byLetter:{C:3},byForm:{child:3},differentQuestions:2});
-});
-
-function report({prices,set,cap,ruler,h,confirmation}:SearchResult) {
-  const {rules,summary} = describeSet(prices,set);
-  log("SET",JSON.stringify(summary),"forms can overlap");
-  log("COLUMNS","id","file:line","letter","anchor and :has question(s)","ms attribute / children","forms");
-  for (const r of rules) log("SET RULE","#"+r.id,r.source,r.letter,JSON.stringify(r.questions),fmt([r.attribute,r.children]),r.forms);
-  writeFileSync(setFile,JSON.stringify({order,...summary,rules,ruler,h,cap,confirmation},null,2)+"\n");
+// First keep each question whole, then pack small families together to bound
+// browser work. Repack at each step, including the shorter milestone tails.
+function blocks(remaining:Call[], room:number) {
+  const groups = new Map<string,Call[]>();
+  for (const c of remaining) {
+    const key = identity(c);
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key)!.push(c);
+  }
+  const bins:Call[][] = [];
+  for (const family of [...groups.values()].sort((a,b)=>b.length-a.length)) {
+    if (family.length>room) continue;
+    const bin = bins.find(b=>b.length+family.length<=Math.min(10,room));
+    if (bin) bin.push(...family);
+    else bins.push([...family]);
+  }
+  if (!bins.length) throw new Error("No intact question fits "+room);
+  return bins;
 }
-
-async function search(s:Screen,setup:Setup,measure:Measure,ruler:Times) {
-  const {plan} = setup;
-  const samples:Times[] = [], prices:Price[] = [];
-  const base = await measure(all);
-  const initial = await measure([]);
-  const plant = await measure(letterA);
-  log("CONTROL","BASE="+fmt(base),"H="+fmt(initial),"A="+fmt(plant),"ms attribute / children");
-  if (!initial.every(v=>v>0) || !initial.some((v,i)=>Math.min(base[i]!,plant[i]!)>v))
-    throw new Error("Unfit ruler or letter A did not reproduce the dear cost");
-  samples.push(initial);
-  log("SWEEP","main document varies, frames held at H","ORDER="+order,order==="2" ? "seed=230" : "source order","20 alternating rounds per mutation");
-  const checks = new Set([3,39,183,381,438]);
-  const failures:string[] = [];
-  const cdp = await s.page.context().newCDPSession(s.page);
-  try {
-    await cdp.send("Performance.enable");
-    for (const [i,id] of sequence(order).entries()) {
-      const ms = checks.has(id) ? await checked(setup,cdp,plan.patches([id]),id,failures) : await measure([id]);
-      prices.push({id,selector:plan.slots.get(id)!.text,ms});
-      log("ONE",i+1,"#"+id,fmt(ms));
-      if ((i+1)%100===0 || i+1===all.length) {
-        const sample = await measure([]);
-        samples.push(sample);
-        log("H","after "+(i+1),fmt(sample));
-      }
+type Measure = (calls:Call[],pageMark?:boolean)=>Promise<Times>;
+async function advance(current:Call[], pool:Call[], target:number, measure:Measure, trace=log) {
+  while (current.length<target) {
+    const remaining = pool.filter(c=>!current.includes(c));
+    const candidates = blocks(remaining,target-current.length);
+    const before = await measure(current);
+    const scores = [];
+    for (const block of candidates) {
+      const ms = await measure([...current,...block]);
+      const a = before[0]-ms[0], b = before[1]-ms[1];
+      scores.push({block,ms,worst:Math.min(a,b),sum:a+b,questions:different(block)});
     }
-  } finally { await cdp.detach(); }
-  expect(failures,"CDP count or duration mismatch after three attempts").toEqual([]);
-  const h = med(samples), cap = caps(ruler,h);
-  if (h.some(v=>v<=0)) throw new Error("H below timer resolution");
-  log("LIMIT","LIVE="+fmt(ruler),"H="+fmt(h),"max(LIVE,H+1 ms)="+fmt(cap));
-  prices.sort(byPrice);
-  const {kept,set} = await giveBack(prices.map(p=>p.id),measure,cap);
-  const confirmation = [];
-  for (let turn=1;turn<=3;turn++) {
-    const BASE = await measure(all), SET = await measure(kept), H = await measure([]);
-    confirmation.push({BASE,SET,H});
-    log("CONFIRM",turn,"BASE="+fmt(BASE),"SET="+fmt(SET),"H="+fmt(H),fits(SET,cap) ? "PASS" : "OVER");
+    // Maximise the gain shared by both axes, then total gain and mark reuse.
+    // A flat/noisy step must still advance to the exact requested call count.
+    scores.sort((a,b)=>b.worst-a.worst || b.sum-a.sum ||
+      b.block.length/b.questions-a.block.length/a.questions || b.block.length-a.block.length);
+    const best = scores[0]!;
+    current = [...current,...best.block];
+    trace("STEP",current.length+"/"+target,candidates.length+" blocks","before="+fmt(before),
+      "after="+fmt(best.ms),"min saving="+best.worst.toFixed(3),best.worst>0 ? "both down" : "flat or tradeoff",
+      "questions="+best.questions,best.block.map(c=>c.id+"."+c.index));
   }
-  const typical = med(confirmation.map(c=>c.SET));
-  log("CONFIRM MEDIAN","SET="+fmt(typical),"limit="+fmt(cap),fits(typical,cap) ? "PASS" : "OVER");
-  return {order,prices,set,ruler,h,cap,confirmation};
+  return current;
 }
-type SearchResult = Awaited<ReturnType<typeof search>>;
-function readSearch():SearchResult {
-  const data:SearchResult = JSON.parse(readFileSync(searchFile,"utf8"));
-  if (data.order!==order || data.prices.length!==all.length ||
-      data.prices.map(p=>p.id).sort((a,b)=>a-b).some((id,i)=>id!==all[i]) ||
-      data.set.some(id=>!all.includes(id)) || new Set(data.set).size!==data.set.length)
-    throw new Error("Invalid search result "+searchFile);
-  return data;
-}
-async function crossCheck({prices,cap}:SearchResult,measure:Measure) {
-  for (const n of [10,20,40,80,160]) {
-    const t = await measure(prices.slice(0,-n).map(p=>p.id));
-    log("CROSS","BASE minus "+n+" dearest",fmt(t),"limit="+fmt(cap),fits(t,cap) ? "PASS" : "OVER",
-      prices.slice(-n).reverse().map(p=>p.id));
+async function curve(pool:Call[], measure:Measure, trace=log) {
+  const points:Record<string,ReturnType<typeof describePoint>> = {};
+  async function record(name:string, calls:Call[]) {
+    const sample = ()=>measure(calls,name==="P62-A");
+    const ms = med([await sample(),await sample(),await sample()]);
+    const point = points[name] = describePoint(calls,ms);
+    const {rules,...summary} = point;
+    trace("POINT",name,"ms/round attribute / children",fmt(ms),JSON.stringify(summary));
   }
+  let selected = wide(pool);
+  if (selected.length!==62) throw new Error("Expected 62 wide calls, got "+selected.length);
+  const server = pageOnly(selected);
+  const bodyRules = new Set(pool.filter(c=>c.anchor==="body").map(c=>c.id));
+  const left = pool.filter(c=>bodyRules.has(c.id) && !server.includes(c));
+  for (const c of left) trace("P62-A STILL :has","#"+c.id,location(c.id,c.index),c.anchor,c.question);
+  trace("P62-A","unreplaced body calls="+left.filter(c=>c.anchor==="body").length);
+  await record("BASE",[]);
+  await record("H",pool);
+  await record("P62-A",server);
+  await record("P62",selected);
+  for (const target of [100,160,240]) {
+    selected = await advance(selected,pool,target,measure,trace);
+    await record("P"+target,selected);
+  }
+  return {points,remainingBodyRules:describePoint(left,[0,0]).rules};
 }
+
 async function benchmark(s:Screen) {
-  if (live) return measureLive(s);
-  const ruler = readLive();
   const setup = await install(s);
   const {probe,plan} = setup;
-  const measure:Measure = async ids=>{
-    const series = await probe.evaluate((p,d)=>p.measure(d),plan.patches(ids));
-    return [median(series[0]!),median(series[1]!)];
+  const measure:Measure = async (calls,pageMark)=>{
+    const series = await probe.evaluate((p,d)=>p.measure(d),plan.cumulative(calls,pageMark));
+    const ms:Times = [median(series[0]!),median(series[1]!)];
+    if (ms.some(v=>!Number.isFinite(v) || v<0)) throw new Error("Invalid sample "+ms);
+    return ms;
   };
-  if (phase==="cross") return crossCheck(readSearch(),measure);
-  const result = await search(s,setup,measure,ruler);
-  if (phase==="search") writeFileSync(searchFile,JSON.stringify(result));
-  else {
-    await crossCheck(result,measure);
-    report(result);
-  }
+  const cdp = await s.page.context().newCDPSession(s.page);
+  const failures:string[] = [];
+  try {
+    await cdp.send("Performance.enable");
+    for (const calls of [[],wide(plan.inventory),plan.inventory])
+      await checked(setup,cdp,plan.cumulative(calls),calls.length,failures);
+  } finally { await cdp.detach(); }
+  expect(failures,"CDP count or duration mismatch after three attempts").toEqual([]);
+  const result = await curve(plan.inventory,measure);
+  writeFileSync(process.env.CURVE_FILE ?? "CURVE.json",JSON.stringify(result,null,2)+"\n");
 }
 
-it.skipIf(offline)("measures SMALL Email Style rounds and finds the replacement set",async()=>{
-  if (!live && phase==="report") return report(readSearch());
+it.skipIf(offline || live)("selects cumulative blocks on the SMALL Email Style row",async()=>{
   const deadline = Date.now()+whole-8000;
   const opened = await open("BASE");
   if (!opened) throw new Error("Could not open SMALL");
@@ -1168,6 +1123,61 @@ it.skipIf(offline)("measures SMALL Email Style rounds and finds the replacement 
     expect(opened.editor.errors).toEqual([]);
   } finally { await limit(opened.editor.stop(),5000); }
 },whole);
+
+it.runIf(offline && !live)("builds nested call budgets, retaining low calls in mixed arms",async()=>{
+  const {selectors,index} = await emittedSmall();
+  const {inventory,cumulative,h,slots} = bind(selectors,index);
+  expect(cumulative(inventory)).toEqual([]);
+  const wideCalls = wide(inventory);
+  expect(wideCalls).toHaveLength(62);
+  const server = pageOnly(wideCalls);
+  expect(server).toHaveLength(51);
+  const pageOutput = [...h.output];
+  for (const [i,text] of cumulative(server,true)) pageOutput[i]=text;
+  expect(pageOutput.join(" ")).not.toContain("body:has(");
+  expect(pageOutput.join(" ")).not.toMatch(/\[data-h-\d+\]/);
+  expect(pageOutput.join(" ").match(/body\[data-h-page/g)).toHaveLength(51);
+  expect(different(inventory.filter(c=>c.id===381))).toBe(3);
+  const {points,remainingBodyRules} = await curve(inventory,async calls=>[500-calls.length,500-calls.length],()=>{});
+  expect(remainingBodyRules.map(r=>r.id)).toEqual([70,83,102]);
+  let previous:Call[] = [];
+  for (const n of [62,100,160,240]) {
+    const point = points["P"+n]!;
+    const chosen = inventory.filter(c=>point.rules.some(r=>r.id===c.id && r.questions.some(q=>q.index===c.index)));
+    expect(chosen).toHaveLength(n);
+    expect(previous.every(c=>chosen.includes(c))).toBe(true);
+    expect(inventory.every(c=>chosen.includes(c)===chosen.some(k=>identity(k)===identity(c)))).toBe(true);
+    previous = chosen;
+    const output = [...h.output];
+    for (const [i,text] of cumulative(chosen)) output[i]=text;
+    const errors:string[] = [];
+    verifyRewrite(selectors,output,errors);
+    expect(errors).toEqual([]);
+    expect(inspect(output.join(", ")).found).toHaveLength(477-n);
+    if (n===62) for (const id of [70,83,102]) {
+      const {rule,arm} = slots.get(id)!;
+      const text = list.comma(output[rule]!)[arm]!;
+      expect(text).toMatch(/^body\[data-h-/);
+      expect(inspect(text).found).toHaveLength(1);
+    }
+  }
+  // A synthetic handoff is opt-in and confined to the offline load check.
+  if (process.env.LOAD_CURVE) writeFileSync(process.env.LOAD_CURVE,JSON.stringify({points,remainingBodyRules}));
+},30_000);
+
+it.runIf(offline)("re-prices every candidate against the accepted prefix on both axes",async()=>{
+  const groups = [1,2,3,4].map(id=>Array.from({length:10},(_,index)=>({id,index,anchor:"a",question:":has(.q"+id+")"})));
+  const chosen = await advance([],groups.flat(),20,async calls=>{
+    const has = (id:number)=>calls.some(c=>c.id===id);
+    if (has(1)) return [1,12]; // large one-sided win
+    if (has(2) && has(4)) return [2,2]; // interaction invisible at BASE
+    if (has(2)) return [5,5];
+    if (has(3)) return [6,6];
+    return [10,10];
+  },()=>{});
+  expect(chosen).toEqual([...groups[1]!,...groups[3]!]);
+});
+
 
 // Run the same serialized functions Playwright receives. This exercises the
 // CSSOM update/reset path and read boundaries, without claiming any timing.
@@ -1224,7 +1234,7 @@ it.runIf(offline && !live)("cycles 440 arms in memory with one mark pass and one
   expect([...marks]).toEqual(h.marks.map(([,attr])=>attr));
   const page:ReturnType<typeof instrument> = instrumented.runInNewContext({...context,tree,selector:border});
   writes=reads=0;
-  for (const id of sequence(order)) {
+  for (const id of all) {
     const series = page.measure(patches([id]));
     expect(series[0]).toEqual(Array.from({length:20},(_,i)=>i%2 ? 3 : 1));
     expect(series[1]).toEqual(Array.from({length:20},(_,i)=>i%2 ? 3 : 2));
