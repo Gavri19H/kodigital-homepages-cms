@@ -263,8 +263,10 @@ export function listicleCandidateKey(
 // reports.
 // v25 (25 Dec 2026, looks T24): the engine itself changes (entries made before the page's script runs are kept). Pages of
 // release 3 that are still open or stored keep getting /lg/runtime/24.js, its own bytes (runtime/engine-bundle-previous.ts).
-export const LEADGEN_TEMPLATE_VERSION = 25 as const;
-export const LEADGEN_PREVIOUS_TEMPLATE_VERSION = 24 as const;
+// v26 (30 Dec 2026, looks T455): the page script (one press moves one screen on, Back, stored answers) and the early script (a waiting
+// Continue keeps its ring, a press carries its own event time) change. Pages of release 1 keep getting /lg/runtime/25.js, its own bytes.
+export const LEADGEN_TEMPLATE_VERSION = 26 as const;
+export const LEADGEN_PREVIOUS_TEMPLATE_VERSION = 25 as const;
 
 const NS_LG_SHELL = "lg-shell";
 const NS_LG_CONFIG = "lg-config";

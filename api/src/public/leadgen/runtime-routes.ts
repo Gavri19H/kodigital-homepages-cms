@@ -75,6 +75,7 @@ import { readCfSignals, geoFromCf, parseClientUa, computeTrafficQuality } from "
 import { buildLeadgenRuntimeContext } from "../../leadgen/runtime-context";
 import { LEADGEN_PREVIOUS_TEMPLATE_VERSION, LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
 import { LEADGEN_RUNTIME_JS } from "./runtime/engine-bundle.generated";
+import { LEADGEN_RUNTIME_24_JS } from "./runtime/engine-bundle-24";
 import { LEADGEN_PREVIOUS_RUNTIME_JS } from "./runtime/engine-bundle-previous";
 import { ensureDynamicRegistered } from "./dynamic";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "./dynamic/client/dyn-engine.generated";
@@ -1174,6 +1175,7 @@ function runtimeScript(js: string | undefined): Response {
 export const RUNTIME_FILES: Readonly<Record<string, string>> = {
   [`${LEADGEN_TEMPLATE_VERSION}.js`]: LEADGEN_RUNTIME_JS,
   [`${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`]: LEADGEN_PREVIOUS_RUNTIME_JS,
+  "24.js": LEADGEN_RUNTIME_24_JS, // T455 / S0-0975: pages of release 3 still open or stored
 };
 leadgenPublicRouter.get("/lg/runtime/:version_js", c => {
   const file = c.req.param("version_js");
