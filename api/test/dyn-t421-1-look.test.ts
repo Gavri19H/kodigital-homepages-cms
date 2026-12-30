@@ -20,21 +20,30 @@ for(const [i,width] of [390,1280].entries()) describe(i===0?"piece 8":"piece 9",
     await kit.send("PATCH","/themes/"+id,{looks:{headline:{"size.width":"212px","text.italic":false}}});
     await kit.send("PUT","/funnels/"+q.funnel+"/theme",{theme_json:{theme_id:id}});
     p=await kit.open(width,width===390?844:900);
-    await visit(p,EDITOR+"/admin/leadgen/themes?theme="+id);
-    await p.locator("[data-look-kind]:visible").first().waitFor();
+    await visit(p,EDITOR+"/admin/leadgen/themes?theme="+id+"&screen=part-defaults");
+    // The looks stand under Part and motion defaults, Answers: one strip of kinds, and a kind's settings come when it is pressed.
+    await p.locator("[data-defaults-list]:visible").selectOption("Answers");
+    await p.locator("[data-look-kind-toggle]:visible").first().waitFor();
   },90000);
   afterAll(async()=>{await kit?.close();});
   // Same role and tab controls as dyn-look-panel. Use the real saved theme to exercise layout and keyboard.
   async function reveal(selector:string,role?:string){
-    const host=role?'[data-look-kind="'+role+'"]':"[data-look-kind]";
-    const kind=p.locator(host).filter({has:p.locator(selector)}).filter({visible:true}).first();
+    const names=role?[role]:await p.locator("[data-look-kind-toggle]:visible").evaluateAll((es:any[])=>es.map(e=>String(e.dataset.lookKindToggle)));
+    let kind=p.locator("[data-look-kind]:visible").filter({has:p.locator(selector)}).first();
+    for(const n of names){
+      if(await kind.count())break;
+      await open(p.locator('[data-look-kind-toggle="'+n+'"]:visible'));
+      kind=p.locator('[data-look-kind="'+n+'"]:visible');
+      await kind.locator("[data-look-tab]").first().waitFor({state:"attached"});
+      kind=kind.filter({has:p.locator(selector)});
+    }
     check("Open "+selector,await kind.count(),"a role offering the setting",await kind.count()===1);
-    await open(kind.locator("[data-look-kind-toggle]").first());
     const tab=kind.locator("[data-look-tab]").filter({has:p.locator(selector)}).first();
     await open(tab.locator("[data-look-tab-toggle]").first());
     await settle(p);
     const name=await kind.getAttribute("data-look-kind"), group=await tab.getAttribute("data-look-tab");
-    const root='[data-look-kind="'+name+'"] [data-look-tab="'+group+'"]';
+    // A tab is display:contents and has no box to measure against; the row around it has.
+    const root='[data-look-kind="'+name+'"] div:has(> [data-look-tab="'+group+'"])';
     return {kind,tab,root};
   }
   it(row(12,width),async()=>{
@@ -57,10 +66,9 @@ for(const [i,width] of [390,1280].entries()) describe(i===0?"piece 8":"piece 9",
     const {tab,root}=await reveal(key("box.pad.top"));
     const middle=tab.getByText(/^content$/i).filter({visible:true});
     check("Open Inner space",await middle.count(),"content surrounded by four editable values",await middle.count()===1);
-    const c=(await middle.boundingBox())!;
     for(const [i,side] of sides.entries()){
       const input=tab.locator(key("box.pad."+side)+" input[type=number]:visible").first();
-      const b=(await input.boundingBox())!;
+      const b=(await input.boundingBox())!,c=(await middle.boundingBox())!; // both now: leaving a box scrolls the page
       const dx=b.x+b.width/2-c.x-c.width/2,dy=b.y+b.height/2-c.y-c.height/2;
       check("Locate "+side,{dx,dy},"box on "+side,[-dy,dx,dy,-dx][i]!>0&&Math.abs(i%2?dy:dx)<12);
       await input.fill(String(11+i));await input.press("Tab");await settle(p);
@@ -110,6 +118,7 @@ for(const [i,width] of [390,1280].entries()) describe(i===0?"piece 8":"piece 9",
     await reveal(key("size.width"),role!);
     const exact=kind.locator(key("size.width")).first();
     const n=exact.locator("input[type=number]:visible").first();
+    if(!await n.count())await exact.locator('[aria-label="Unit"]').selectOption({label:"px"}); // no number box before a unit is picked
     await n.fill("212");await n.press("Tab");
     for(const value of ["Yes","No"]){
       await reveal(key("place.bleed"),role!);
