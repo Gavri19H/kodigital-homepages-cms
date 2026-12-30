@@ -611,6 +611,7 @@ export function studioRecordsScript(): string {
     if (contextRequest && !(again && contextRequest.open)) return contextRequest;
     var asked = contextRequest = resolveFunnel().then(function (row) {
       asked.open = false;
+      if (contextRequest !== asked) return row;
       // An address that names a funnel wrongly finds none either: that says nothing about the section.
       if (!row && inspector.studio && !new URLSearchParams(window.location.search).has('funnel') && !quoteEditor && !Array.isArray(themeFunnels) && !root.querySelector('[data-insp-entry="screen-settings"]>[data-insp-funnel-note]')) {
         leaveOutFunnelRows(['screen-settings'], function (owner) { return owner !== 'section' && owner !== 'part'; }, 'No funnel uses this section yet.', true);
@@ -716,8 +717,14 @@ export function studioRecordsScript(): string {
       if (cached !== undefined) return cached;
       // A replacement provider can inherit a draft. Save must not join an untimed panel read.
       if (pending && get === sharedRead) return pending;
-      var current = pending = (def.context || funnelContext)().then(function (row) {
+      var context = (def.context || funnelContext)();
+      var current = pending = context.then(function openRow(row) {
         if (current !== pending) return pending;
+        // A panel opened before Retry must not cache the superseded answer as its record.
+        if (get === sharedRead && !def.context && contextRequest && context !== contextRequest) {
+          context = contextRequest;
+          return context.then(openRow);
+        }
         funnel = row;
         url = row && def.url(row);
         if (!url) {

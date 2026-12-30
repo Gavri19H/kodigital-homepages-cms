@@ -54,10 +54,28 @@ async function warning(page: Tab) {
   return { warning: await line.isVisible(), retry: await page.locator("[data-preview-retry]").isVisible() };
 }
 
+async function editText(page: Tab, words: string) {
+  await page.frameLocator(CANVAS).locator(INSIDE).click();
+  await page.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Content"]:visible').click();
+  const field = page.locator('[data-insp-control="part-text/content/text"] :is(textarea,input):visible').first();
+  await field.fill(words);
+  await field.press("Tab");
+  expect(await field.inputValue(), "SET-UP: the new words stayed in the inspector").toBe(words);
+}
+
 it("edits show again after a drawing that never came 1280", async () => {
   const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
   try {
     const a = await framed(stage, "First"), b = await framed(stage, "Second");
+    const ordinary = await editor(stage, 1280);
+    await ordinary.goto(a.url);
+    await stands(ordinary, ".lg-frame-slot", "the first funnel opens normally");
+    const baseline = "Changed on ordinary opening";
+    await editText(ordinary, baseline);
+    await expect.poll(() => ordinary.frameLocator(CANVAS).locator(INSIDE).filter({ hasText: baseline }).isVisible(),
+      { message: "SET-UP: an ordinary inspector edit reaches the canvas", timeout: 10_000 }).toBe(true);
+    await ordinary.context().close();
+
     const page = await editor(stage, 1280);
     await page.clock.install({ time: new Date("2026-12-29T12:00:00Z") });
     await page.clock.pauseAt(new Date("2026-12-29T13:00:00Z"));
@@ -80,13 +98,8 @@ it("edits show again after a drawing that never came 1280", async () => {
     await page.clock.fastForward(HANGS);
     expect(await warning(page), "SET-UP: the unanswered screens have timed out").toEqual({ warning: true, retry: true });
 
-    await canvas.locator(INSIDE).click();
-    await page.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Content"]:visible').click();
-    const field = page.locator('[data-insp-control="part-text/content/text"] :is(textarea,input):visible').first();
     const words = "Changed after timeout";
-    await field.fill(words);
-    await field.press("Tab");
-    expect(await field.inputValue(), "SET-UP: the new words stayed in the inspector").toBe(words);
+    await editText(page, words);
     await expect.poll(async () => ({
       edited: await page.locator(CANVAS).isVisible() && await canvas.locator(INSIDE).filter({ hasText: words }).isVisible(),
       ...await warning(page),
@@ -186,5 +199,10 @@ it("a late answer never takes back what Retry found 1280", async () => {
     await expect.poll(() => page.evaluate("window.answersRead"),
       { message: "SET-UP: the page read the old empty usage answers after Retry", timeout: 10_000 }).toBe(old);
     expect(await settings(), "The funnel settings stay and no unused message appears").toEqual(expected);
+    const hide = panel.locator('[data-insp-control="screen-settings/look/header"] [data-insp-option="Hide on this screen"]');
+    expect(await hide.getAttribute("aria-pressed"), "SET-UP: the header starts on Theme").toBe("false");
+    await hide.click();
+    expect(await hide.getAttribute("aria-pressed"), "The recovered header setting accepts the change").toBe("true");
+    expect(await page.locator("#lg-section-save").isEnabled(), "The header change can be saved").toBe(true);
   } finally { release(); await stage.close(); }
 }, 60_000);

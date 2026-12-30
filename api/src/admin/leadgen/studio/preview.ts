@@ -1038,10 +1038,11 @@ export const module = {
       keeps = failed && stands;
     }
     function timedOut() {
-      choiceTimer = null;
+      var reason = 'Could not load the page frame in time.';
       if (editorFrame) editorFrame.style.visibility = '';
-      if (!ready) { screen.value = ''; showScreen(); }
-      canvasWarning = 'Could not load the page frame in time.';
+      if (!ready) return failedChoices(reason);
+      choiceTimer = null;
+      canvasWarning = reason;
       showStatus();
     }
     // After 701 ms, renderStudioCanvas reveals the section so edits can start while the frame loads.
