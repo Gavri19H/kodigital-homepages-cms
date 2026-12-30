@@ -227,14 +227,19 @@ for (const width of WIDTHS) {
 
   it(`words typed for longer than the limit bring no false line ${width}`, async () => {
     const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
+    const catalogue = gate(), drawing = gate();
     try {
       const quote = await framed(stage, "Long edit");
       const page = await editor(stage, width);
       await page.clock.install();
       await page.addInitScript(countDrawings);
-      const catalogue = await hold(page, r => /\/quotes\?page_size=100&page=1$/.test(r.url()));
+      let reading = false;
+      await page.route(/\/quotes\?page_size=100&page=1$/, async route => {
+        if (!reading) { reading = true; await catalogue.shut; }
+        await route.fallback().catch(() => {});
+      });
       await page.goto(quote.url);
-      await isHeld(catalogue, "the opening catalogue");
+      await expect.poll(() => reading, { message: "SET-UP: the opening catalogue starts and is held", timeout: 10_000 }).toBe(true);
       await page.clock.fastForward(3000);
       await expect.poll(() => page.evaluate("window.drawingsRead")).toBeGreaterThan(0);
       const frame = page.locator("#lg-studio-canvas-frame"), canvas = page.frameLocator("#lg-studio-canvas-frame");
@@ -242,8 +247,9 @@ for (const width of WIDTHS) {
       expect(await canvas.locator(".lg-frame-slot").count(), "SET-UP: the section has no frame yet").toBe(0);
       await type(page, words);
       expect(await box.innerText(), "SET-UP: typing before the reads finish").toBe(words);
-      await catalogue.letGo();
+      catalogue.open();
       await visitorFrame(page, quote.funnel);
+      expect(await page.locator("[data-preview-status]").innerText(), "SET-UP: the catalogue loaded").not.toContain("Could not load");
       expect(await box.innerText(), "SET-UP: the edit is still open").toBe(words);
       expect(await canvas.locator(".lg-frame-slot").count(), "SET-UP: the frame is waiting for the edit").toBe(0);
       const position = await frame.boundingBox();
@@ -255,18 +261,22 @@ for (const width of WIDTHS) {
         expect(await frame.boundingBox()).toEqual(position);
         expect(await box.innerText()).toBe(words);
       }
-      const drawing = await hold(page, r => r.method() === "POST" && PREVIEW.test(r.url()));
+      let drawingAsked = false;
+      await page.route(PREVIEW, async route => {
+        if (!drawingAsked && route.request().method() === "POST") { drawingAsked = true; await drawing.shut; }
+        await route.fallback().catch(() => {});
+      });
       await page.clock.fastForward(20_000 - 5000 - 1000);
       await page.keyboard.press("Enter");
-      await isHeld(drawing, "the drawing after Enter");
+      await expect.poll(() => drawingAsked, { message: "SET-UP: the drawing after Enter starts and is held", timeout: 10_000 }).toBe(true);
       await page.clock.fastForward(2000);
       expect(await page.locator("[data-preview-status]").getAttribute("role")).toBe("status");
       expect(await page.locator("[data-preview-retry]").isHidden()).toBe(true);
       expect(await frame.boundingBox()).toEqual(position);
-      await drawing.letGo();
+      drawing.open();
       await canvas.locator(".lg-frame-slot .lg-card-panel").filter({ hasText: words }).waitFor();
       await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
-    } finally { await stage.close(); }
+    } finally { catalogue.open(); drawing.open(); await stage.close(); }
   }, 60_000);
 
   it(`another funnel whose screens are refused is never shown in the first one's frame ${width}`, async () => {
