@@ -1,3 +1,4 @@
+import * as S941 from "./helpers/s941";
 // T337. The Save of the panel, on a size of words (Cycle) and on a number (Slider). Written blind, before the build.
 import { describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -211,7 +212,7 @@ describe.skipIf(!hasSqlite)("T337.2 the panel's Save", () => {
           }
           await p.waitForTimeout(200);
           t.is(what + ": the Save runs", "one PATCH, no answer yet", r.patches(from).map(x => "PATCH " + x.status).join(" > ") || "nothing sent", r.patches(from).length === 1 && !r.patches(from)[0]!.status);
-          did = await second(); await p.waitForTimeout(100); went = await r.focus();
+          did = await second(); await p.waitForTimeout(100); went = await r.focus(); if (what === "Space once more") await S941.slow("t337"); S941.said("t337");
         } finally { free(); }
         for (let i = 0; i < 100 && r.patches(from).some(x => !x.status); i++) await p.waitForTimeout(50);
         await p.waitForTimeout(1500); await settle(p);

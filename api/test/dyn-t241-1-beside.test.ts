@@ -1,3 +1,4 @@
+import * as S941 from "./helpers/s941";
 import { describe, it } from "vitest";
 import { isDeepStrictEqual } from "node:util";
 import { API, editSection, next, openStage, words, type Page, type Obj, type Stage, type Tab } from "./helpers/t39-stage";
@@ -655,7 +656,8 @@ function designCases(width: number) {
         check(a.asked[before]?.status === 200, "late stored", a.asked);
         await rename(p, "Later");
         await snap("sending");
-      } finally { a.release(); }
+        await S941.slow("t241");
+      } finally { S941.said("t241"); a.release(); }
       await settle(p);
       await p.waitForTimeout(600);
       a.way = "lost";

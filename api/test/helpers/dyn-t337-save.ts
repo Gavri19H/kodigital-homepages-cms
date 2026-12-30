@@ -1,3 +1,4 @@
+import * as S941 from "./s941";
 // T337: the panel's Save, on a setting of words and on a number. Written blind, from the page and its cases.
 import { setup, Row, type Setting } from "./dyn-t309-table";
 import { picsDir, world, type Obj, type Tab, type World } from "./dyn-t226-page";
@@ -78,6 +79,7 @@ export class SaveRow extends SizeRow {
       // 500: the reading after it fails too, else the page may rightly know that nothing was stored.
       if (patch && this.fault === "400" || this.fault === "500") {
         const code = Number(this.fault);
+        if (patch && this.hold) S941.held("t337", "t337", r);
         if (patch && this.hold) await this.hold();
         one.status = code;
         return route.fulfill({ status: one.status, contentType: "application/json", body: N({ error: "words of the server" }) });

@@ -1,3 +1,4 @@
+import * as S941 from "./helpers/s941";
 import { exactWait } from "./helpers/page-ready";
 import { chooseElement, studioControl } from "./helpers/part-style";
 // S0 row 3995 (P10 row 3992): what is typed in "Different here" is part of the open section. One Save, one unsaved mark, one
@@ -300,11 +301,11 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       await editor.page.route("**/looks/plan", async route => {
         if (!JSON.parse(route.request().postData() ?? "{}").changes) return route.fallback();
         if (server === "broken") return route.abort();
-        await open;
+        S941.held("b5 cut", "b5 cut", route.request()); await open;
         return route.fallback();
       });
     };
-    const mend = async () => { answer(); await editor.page.unroute("**/looks/plan"); };
+    const mend = async () => { await S941.slow("b5 cut"); S941.said("b5 cut"); answer(); await editor.page.unroute("**/looks/plan"); };
     /** Stopped with its reason, or waiting and saying so; stored once the server answers again. */
     const storedAtLast = async (value: number) => {
       if (server === "broken") {
@@ -445,10 +446,10 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       let held = 0;
       await editor.page.route(url, async route => {
         const req = route.request();
-        if (what === "save" ? req.method() === "PATCH" : JSON.parse(req.postData() ?? "{}").changes) { held++; await gate; }
+        if (what === "save" ? req.method() === "PATCH" : JSON.parse(req.postData() ?? "{}").changes) { held++; S941.held("b5 hold", "b5 hold " + what, req); await gate; }
         return route.fallback();
       });
-      return { held: () => held, go: async () => { go(); await editor.page.waitForTimeout(600); await editor.page.unroute(url); } };
+      return { held: () => held, go: async () => { await S941.slow("b5 hold"); S941.said("b5 hold"); go(); await editor.page.waitForTimeout(600); await editor.page.unroute(url); } };
     };
     const startSave = async () => {
       const save = await hold("save");

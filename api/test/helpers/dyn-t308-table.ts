@@ -1,3 +1,4 @@
+import * as S941 from "./s941";
 // T308. One editor and one sweep for each part, no product of heights and widths.
 import { appendFileSync, writeFileSync } from "node:fs";
 import { THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT } from "../../src/public/leadgen/designs/theme";
@@ -448,7 +449,8 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
         }
         for(let i=0;i<100&&!a.asked[count]?.status;i++)await p.waitForTimeout(40);
         if(a.asked[count]?.status!==200)throw Error("first save did not arrive");
-      }finally{a.release()}
+        await S941.slow("t308");
+      }finally{S941.said("t308");a.release()}
       await line(p,"Saved.").waitFor();
       report("w",4,await dot(p,false));
       const next=a.asked[count];

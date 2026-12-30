@@ -1,3 +1,4 @@
+import * as S941 from "./helpers/s941";
 import { describe } from "vitest";
 import { FIND, find, trial, edit, again, choose, saveStyle, agree, compare, drawings, action, reveal, state, unchanged, control, lookWrite, onCanvas, same, type Choice } from "./helpers/dyn-t334-page";
 import { answers, check, countRows, dot, line, stands, gone, writes } from "./helpers/dyn-t229-pieces";
@@ -193,7 +194,9 @@ for (const width of [390, 1280]) describe(width + "px", () => {
       await action(p).click();
       expect(await stands(line(p, "Save the section first, then use its look."))).toBe("");
       unchanged(r,before);
+      await S941.slow("t334");
     } finally {
+      S941.said("t334");
       const loaded = p.waitForEvent("load", { timeout: 15000 });
       a.release();
       await loaded;
