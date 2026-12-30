@@ -3497,7 +3497,7 @@ ${builder ? `          saveBtn.lgStored = true; // also when What it sends is re
           // the reload waits for it. A payload save that FAILS keeps the page
           // exactly as it is, so nothing is lost and the reason is on screen.
           var pb = window.lgPayloadBuilder;
-${builder ? "          if (pb) pb.storedMode(body.auction_mode);\n" : ""}
+${builder ? "          if (pb) pb.storedMode(body.bid_source === 'response' ? 'request_dynamic_bid' : 'request_static_bid');\n" : ""}
           if (pb && pb.${builder ? "unsaved" : "dirty"}()) {
             setStatus('Saving payload schema\\u2026');
             return new Promise(function (done) {
