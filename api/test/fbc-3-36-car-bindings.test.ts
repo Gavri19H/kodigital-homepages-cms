@@ -247,7 +247,7 @@ it("saves message appearance on the theme while the selected car stays byte-iden
   const { node } = openCopy(cars[0]!);
   const original = JSON.stringify(node);
   const document = miniDocument(panelHtml);
-  const client = clientScript.runInNewContext({ document, window: {} });
+  const client = clientScript.runInNewContext({ document, window: { addEventListener() {} } });
   client.records("theme", { read: () => ({ dyn: { toast: { corner: "pill" } } }) });
   client.select(node);
   expect(client.collectOwners()).toEqual([]);
@@ -266,7 +266,7 @@ it("preserves a custom grid gap until a catalogue size is picked", () => {
   node.design_overrides = { ...node.design_overrides, gridGap: "17px" };
   expect(validateSectionContent(section).errors).toEqual([]);
   const document = miniDocument(panelHtml);
-  const client = clientScript.runInNewContext({ document, window: {} });
+  const client = clientScript.runInNewContext({ document, window: { addEventListener() {} } });
   client.select(node);
   const gap = document.querySelector(`[data-insp-control="${idOf("Gap between answers", "Style")}"]`)!;
   expect(gap.querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");

@@ -185,7 +185,7 @@ it("uses the normal inspector on a whole picture part and records each switched 
   const bootstrap = { bindings: { [id]: spec.bindings[id] }, typeMap: { ImageCardAnswerGrid: entry } };
   const document = miniDocument('<div data-insp-root><section data-insp-entry="' + entry + '">' +
     renderControl(control, spec.bindings[id]) + '</section></div><script id="lg-inspector-bootstrap">' + JSON.stringify(bootstrap) + '</script>');
-  const api = runInNewContext(inspectorClientScript() + '\nwindow.__LG_INSPECTOR__', { document, window: {}, URLSearchParams });
+  const api = runInNewContext(inspectorClientScript() + '\nwindow.__LG_INSPECTOR__', { document, window: { addEventListener() {} }, URLSearchParams });
   api.studio = { ...studioEvents, selected: () => node };
   api.select(node);
   const field = document.querySelector('[data-insp-control="' + id + '"]')!;

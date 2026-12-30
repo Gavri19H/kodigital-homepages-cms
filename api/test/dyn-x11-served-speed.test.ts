@@ -41,7 +41,7 @@ it("serves the same panels and an empty bootstrap element; the chunk file carrie
 
 function servedPage() {
   const document = miniDocument(renderInspectorV2(ctx, { entries: ["part-headline"], served: true }));
-  const window = { location: { search: "" } } as Record<string, any>;
+  const window = { addEventListener() {}, location: { search: "" } } as Record<string, any>;
   const fetch = vi.fn(async (_url: string) => Response.json({ funnels: [] }));
   const context = createContext({ document, window, location: window.location, URLSearchParams, fetch, setTimeout, console });
   return { document, window, context, fetch };

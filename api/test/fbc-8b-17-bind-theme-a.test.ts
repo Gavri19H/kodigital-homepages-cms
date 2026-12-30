@@ -32,7 +32,7 @@ function openInspector(owner: Owner, upload?: typeof fetch) {
   const document = miniDocument(renderInspectorV2(
     { live: true, sectionPublicId: null, quoteId: null }, { entries: screens },
   ));
-  const window = {} as { __LG_INSPECTOR__: Inspector };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Inspector };
   new Script(themeScreenClientScript(owner)).runInNewContext({ document, window, Event, FormData, fetch: upload });
   const client = window.__LG_INSPECTOR__;
   const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;

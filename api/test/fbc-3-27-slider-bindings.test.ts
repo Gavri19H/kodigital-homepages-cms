@@ -70,7 +70,7 @@ function openSlider(node: LeadgenComponentNode) {
     seedNewPart(type: string): unknown;
   } = panelScript.runInNewContext({
     document, selectedNode: () => node, state: { continue_mode: "button" },
-    window: { __LG_STUDIO_DYN__: { _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; } } },
+    window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; } } },
   });
   inspector.select(node);
   const field = (label: string) => document.querySelector(`[data-insp-control="${idOf(label)}"]`)!;

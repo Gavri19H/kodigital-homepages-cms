@@ -71,7 +71,7 @@ async function mount() {
   const inspector = renderInspectorV2({ live: true, quoteId: 1, sectionPublicId: null }, { entries: ["scr-connections"] });
   const html = await renderConnectorsPanel({ db: bindings.DB, quoteId: 1 }, { planHtml: renderPlanMount() + inspector });
   const document = miniDocument(html);
-  const window = {} as { __LG_INSPECTOR__: {
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
     populate(entry: string, record: ConnectorsArea, target: { owner: string }): void;
     collect(record: ConnectorsArea): { changed: boolean; record: ConnectorsArea };
   } };

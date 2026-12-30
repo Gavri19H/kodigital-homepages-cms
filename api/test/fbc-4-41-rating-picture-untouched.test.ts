@@ -42,7 +42,7 @@ beforeAll(() => {
 
 function openRating(slot: typeof slotsUnderTest[number], node: Rating) {
   const document = miniDocument(html);
-  const window = {} as { __LG_STUDIO_DYN__: { _groups: { l6_rating: Group } }; __LG_INSPECTOR__: Inspector };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_STUDIO_DYN__: { _groups: { l6_rating: Group } }; __LG_INSPECTOR__: Inspector };
   const populateClassic = script.runInNewContext({ document, window, Event }) as (node: Rating, tab: string) => void;
   const group = window.__LG_STUDIO_DYN__._groups.l6_rating;
   const inspector = window.__LG_INSPECTOR__;

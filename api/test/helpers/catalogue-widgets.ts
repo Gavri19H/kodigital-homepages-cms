@@ -20,7 +20,7 @@ export function panel(entry: string) {
   const markup = renderInspectorV2({ sectionPublicId: null, quoteId: 16, live: false }, { entries: [entry] });
   const document = miniDocument("<body>" + markup + "</body>");
   const groups: Data = {};
-  const window = { __LG_STUDIO_DYN__: { _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; } } };
+  const window = { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; } } };
   for (const el of document.querySelectorAll("input,select,textarea")) {
     Object.assign(el, { dispatchEvent: (event: Event) => el.fire(event.type) });
   }

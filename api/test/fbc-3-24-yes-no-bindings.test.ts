@@ -174,7 +174,7 @@ function open(node: LeadgenComponentNode) {
   const state = { continue_mode: "button" };
   const inspector: Inspector = client.runInNewContext({
     document, state, selectedNode: () => node, setContinueMode: (mode: string) => { state.continue_mode = mode; },
-    window: { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
+    window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
   });
   inspector.select(node);
   const panel = document.querySelector(`[data-insp-entry="${entry.id}"]`)!;

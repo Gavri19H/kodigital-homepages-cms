@@ -204,7 +204,7 @@ describe("scr-lead-offer request, testing, eligibility, usage, reports and list"
     const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: [entry] }));
     const location = new URL("https://cms.invalid/admin/leadgen/offers");
     const client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", {
-      window: { location }, document, URL,
+      window: { addEventListener() {}, location }, document, URL,
     });
     client.populate(entry, record, { owner: "lead-offer" });
     const method = document.querySelector(`[data-insp-control="${id("Request", "Method")}"]`)!;

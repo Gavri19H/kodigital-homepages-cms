@@ -57,7 +57,7 @@ async function inspector(route: string) {
   equipPanel(document);
   const chunk = await servedWidgetChunk(document, env(db));
   const script = new Script(chunk + "\n;" + inspectorClientScriptLazy(lazyWidgetChunkUrl()) + "\nwindow.__LG_INSPECTOR__");
-  const api: Inspector = script.runInNewContext({ document, window: {} });
+  const api: Inspector = script.runInNewContext({ document, window: { addEventListener() {} } });
   const panel = document.querySelector('[data-insp-entry="part-car"]')!;
   const field = panel.querySelector(`[data-insp-control="${control}"]`)!;
   function open(node: LeadgenComponentNode) {

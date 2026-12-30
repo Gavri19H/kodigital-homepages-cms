@@ -72,7 +72,7 @@ function open(record: Part, entry: string) {
   expect(entryForNode(record)).toBe(entry);
   const bytes = JSON.stringify(record);
   const document = miniDocument("<body>" + panels + "</body>");
-  const api: Inspector = client.runInNewContext({ document, window: { confirm: () => true } });
+  const api: Inspector = client.runInNewContext({ document, window: { addEventListener() {}, confirm: () => true } });
   api.select(record);
   const panel = document.querySelector('[data-insp-entry="' + entry + '"]')!;
   expect(panel.hidden).toBe(false);

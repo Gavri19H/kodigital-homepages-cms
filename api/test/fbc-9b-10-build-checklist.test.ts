@@ -486,7 +486,7 @@ describe("Build checklist", () => {
       between("  function selectComponent(qid)", "  // §6.2/§6.4 per-choice selection:"),
       between("  inspectorApi.studio = {", "  var ownerSave;"), "inspectorApi.studio",
     ].join("\n"), {
-      window: { location: address }, document, state, URL, fetch: request,
+      window: { addEventListener() {}, location: address }, document, state, URL, fetch: request,
       isContainerType: () => false, typeMeta: () => ({}), ...Object.fromEntries(painters.map(name => [name, () => {}])),
     });
     await vi.waitFor(() => expect(studio.selected()?.question_id).toBe(mode === "placed" ? "studio-id" : "q_bound_headline"));

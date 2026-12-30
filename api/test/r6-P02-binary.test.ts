@@ -50,7 +50,7 @@ function open(which: keyof typeof entry, node: Node, island: Record<string, unkn
   const name = entry[which];
   const document = miniDocument(renderInspectorV2({ live: false, sectionPublicId: null, quoteId: null }, { entries: [name] }));
   script ??= new Script(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__");
-  const inspector: Inspector = script.runInNewContext({ document, window: {}, selectedNode: () => node, ...island });
+  const inspector: Inspector = script.runInNewContext({ document, window: { addEventListener() {} }, selectedNode: () => node, ...island });
   inspector.select(node);
   const field = (path: string) => document.querySelector(`[data-insp-control="${name}/${path}"]`)!;
   const pick = (path: string, choice: string) => field(path).querySelector(`[data-insp-option="${choice}"]`)!.click();

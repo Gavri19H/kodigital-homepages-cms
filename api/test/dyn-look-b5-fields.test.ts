@@ -18,7 +18,7 @@ describe("1. Alignment reads the old saved place and empties it", () => {
   const ID = "part-text/style/alignment";
   const text = (more: Obj = {}, look?: Obj): Obj => ({ type: "TextBlock", question_id: "q_one", props: { role: "body", text: "Made-up words", ...(look && { dyn: { text_look: look } }) }, ...more });
   function open(record: Obj) {
-    const document = miniDocument(renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: ["part-text"] })), window = {} as Obj;
+    const document = miniDocument(renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: ["part-text"] })), window = { addEventListener() {} } as Obj;
     new Script(inspectorClientScript()).runInNewContext({ window, document, selectedNode: () => record });
     window.__LG_INSPECTOR__.populate("part-text", record);
     const chips = () => document.querySelector(`[data-insp-control="${ID}"]`)!.querySelectorAll("[data-insp-option]");

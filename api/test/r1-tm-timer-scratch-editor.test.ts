@@ -62,7 +62,7 @@ function editor(entry: string, quoteId: number | null) {
     return url.startsWith("/api/admin/leadgen/dyn/l1/variables?") && variables[id]
       ? new Response(variables[id]) : new Response(null, { status: 404 });
   });
-  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, fetch });
+  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} }, fetch });
   const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
   const field = (id: string) => panel.querySelector(`[data-insp-control="${id}"]`)!;
   const chip = (id: string, label: string) => field(id).querySelector(`[data-insp-option="${label}"]`)!;

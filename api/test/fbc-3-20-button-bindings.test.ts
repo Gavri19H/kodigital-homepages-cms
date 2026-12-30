@@ -57,7 +57,7 @@ interface Inspector {
 function open(node: LeadgenComponentNode) {
   const html = renderInspectorV2({ sectionPublicId: section.public_id, quoteId: null, live: true }, { entries: [entry.id] });
   const document = miniDocument(html);
-  const context = { window: {}, document, selectedNode: () => node };
+  const context = { window: { addEventListener() {} }, document, selectedNode: () => node };
   const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", context);
   Object.assign(client, { studio: { selected: () => node, state: () => ({ public_id: section.public_id }), on() {} } });
   client.select(node);

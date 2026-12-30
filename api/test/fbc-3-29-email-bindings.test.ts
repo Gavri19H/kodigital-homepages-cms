@@ -171,7 +171,7 @@ function open(node: LeadgenComponentNode) {
   const state = { content: { components: [node] }, continue_mode: "button" };
   const context = {
     document, state, selectedNode: () => node,
-    window: { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, impl: unknown) => { groups[key] = impl; } } },
+    window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, impl: unknown) => { groups[key] = impl; } } },
   };
   const inspector: Inspector = client.runInNewContext(context);
   Object.assign(inspector, { studio: { selected: () => node, state: () => state, on() {} } });

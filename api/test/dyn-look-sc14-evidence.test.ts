@@ -350,7 +350,7 @@ it("proves bar mode, indexed colour and both endpoints independently and refuses
     bars: { direction: "across", shares: false, items: [{ label: "A", value: { num: 2 }, colour: "accent" }, { label: "B", value: { num: 3 } }] } } };
   const document = miniDocument(engine.renderInspectorV2({ live: false, sectionPublicId: null, quoteId: null }, { entries: [colour.entry] }));
   const api = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__",
-    { document, window: {}, selectedNode: () => bars }) as { select(node: object): void; collect(node: object): { record: unknown } };
+    { document, window: { addEventListener() {} }, selectedNode: () => bars }) as { select(node: object): void; collect(node: object): { record: unknown } };
   api.select(bars);
   const { press, field } = panel(document);
   press(colour.control, "A colour per bar");

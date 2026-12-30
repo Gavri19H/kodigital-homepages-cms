@@ -69,7 +69,7 @@ function open(entry: string, node: Node, preview?: ReturnType<typeof miniDocumen
       return child;
     } });
   }
-  const api: Api = script.runInNewContext({ document, window: {}, selectedNode: () => node,
+  const api: Api = script.runInNewContext({ document, window: { addEventListener() {} }, selectedNode: () => node,
     fetch: async () => ({ ok: true, json: async () => ({}) }), URL, URLSearchParams, Event });
   if (preview) Object.assign(api, { studio: { ...studioEvents, state: () => ({ content: { components: [node] } }) } });
   const original = JSON.stringify(node);

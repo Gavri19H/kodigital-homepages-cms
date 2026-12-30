@@ -95,7 +95,7 @@ function open(example: Example, settings: Units | null = saved, quoteId: number 
     }
     Object.assign(document.getElementById("lg-studio-canvas-frame")!, { contentDocument: canvasDoc });
   }
-  const window = { location: { search: quoteId === null ? "?inspector=2" : "?inspector=2&quote_id=" + quoteId },
+  const window = { addEventListener() {}, location: { search: quoteId === null ? "?inspector=2" : "?inspector=2&quote_id=" + quoteId },
     __LG_STUDIO_DYN__: { _groups: registered, group(key: string, group: unknown) { registered[key] = group; } } };
   const client = script.runInNewContext({ document, window, state, fetch, URL, URLSearchParams, navigator: { language: "en-US" }, selectedNode: () => node }) as Inspector;
   Object.assign(client, { studio: { state: () => state, selected: () => node, on() {} } });

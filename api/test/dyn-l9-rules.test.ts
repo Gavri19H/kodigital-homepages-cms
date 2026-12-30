@@ -240,7 +240,7 @@ describe("Checkout rule and variable registration", () => {
     const marker = "  var ROLE_VALUES =";
     expect(start).toBeGreaterThanOrEqual(0);
     expect(served.slice(start)).toContain(marker);
-    runInNewContext(served.slice(start).replace(marker, "  populateConditional(state.content.components[0]); return;\n" + marker), { document, window: {} });
+    runInNewContext(served.slice(start).replace(marker, "  populateConditional(state.content.components[0]); return;\n" + marker), { document, window: { addEventListener() {} } });
     const when = document.querySelector('[data-inspector-cond="when"]')!;
     expect(when.querySelectorAll("option").filter(o => o.value === purchasedField.internal_field).map(o => o.textContent))
       .toEqual(hasCheckout ? ["Has purchased"] : []);

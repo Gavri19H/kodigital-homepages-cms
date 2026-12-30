@@ -51,7 +51,7 @@ function page(search = "") {
   // Use native same-target event cancellation for the Studio Save click.
   const save = new EventTarget();
   Object.assign(document.getElementById("lg-section-save")!, { addEventListener: save.addEventListener.bind(save) });
-  const window = { location: { search } } as { location: { search: string }; __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {}, location: { search } } as { addEventListener(): void; location: { search: string }; __LG_INSPECTOR__: Client };
   const context = createContext({ document, window, URLSearchParams, fetch, dirty: false });
   engine.runInContext(context);
   const client = window.__LG_INSPECTOR__;

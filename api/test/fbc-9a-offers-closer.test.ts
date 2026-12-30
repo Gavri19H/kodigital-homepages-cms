@@ -48,7 +48,7 @@ function panel(entry: string, node: object, fetch: Request) {
   const html = renderInspectorV2({ quoteId: 17, sectionPublicId: sectionId, live: true }, { entries: [entry] });
   const document = miniDocument("<html><head></head><body>" + html + "</body></html>");
   const location = new URL("https://studio.example/admin/leadgen/sections/edit?inspector=2");
-  const window = { location, __LG_INSPECTOR__: undefined as unknown as Client, __LG_STUDIO_DYN__: {
+  const window = { addEventListener() {}, location, __LG_INSPECTOR__: undefined as unknown as Client, __LG_STUDIO_DYN__: {
     _groups: {} as Record<string, unknown>, group(id: string, impl: unknown) { this._groups[id] = impl; },
   } };
   const state = { public_id: sectionId, content: { components: [node] } };

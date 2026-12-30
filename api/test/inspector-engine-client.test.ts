@@ -94,7 +94,7 @@ function page(bindings: Record<string, Binding> = {}, options: { live?: boolean;
   const html = renderInspectorV2({ live: options.live ?? false, quoteId: 17, sectionPublicId: "section" });
   const document = miniDocument(`<main id="lg-studio-inspector"><div data-insp-legacy hidden>
     <div id="old-editor"><input id="legacy-input"></div></div>${html}</main>`);
-  const window = {} as { __LG_INSPECTOR__: Client; __LG_STUDIO_DYN__: {
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client; __LG_STUDIO_DYN__: {
     _groups: Record<string, { collect(node: Part, slot: MiniNode): void }>;
   } };
   const island = { selected: null as Part | null, mounts: [] as unknown[], collected: [] as string[] };

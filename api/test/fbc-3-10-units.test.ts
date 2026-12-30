@@ -57,7 +57,7 @@ afterAll(() => { vi.restoreAllMocks(); });
 
 function page(fetch?: (url: string) => Promise<unknown>) {
   const document = miniDocument(html);
-  const window = {} as { __LG_INSPECTOR__: Inspector; __LG_STUDIO_DYN__: { _groups: Record<string, Group> } };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Inspector; __LG_STUDIO_DYN__: { _groups: Record<string, Group> } };
   script.runInNewContext({ document, window, fetch });
   return {
     client: window.__LG_INSPECTOR__, groups: window.__LG_STUDIO_DYN__._groups,

@@ -86,7 +86,7 @@ function open(entry: string, node: Part) {
   const create = document.createElement;
   document.createElement = tag => Object.assign(create(tag), { insertAdjacentElement });
   const implementations: Record<string, Group> = {};
-  const window = { __LG_STUDIO_DYN__: {
+  const window = { addEventListener() {}, __LG_STUDIO_DYN__: {
     _groups: implementations, group: (key: string, group: Group) => { implementations[key] = group; },
   } };
   const scope = { document, window, selectedNode: () => node, Event, URL, MutationObserver: class { observe() {} } };

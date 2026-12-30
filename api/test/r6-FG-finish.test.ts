@@ -128,7 +128,7 @@ ${engine.inspectorClientScript()}\nwindow.__LG_INSPECTOR__`);
     const context = {
       document, selectedNode: () => node, state, setContinueMode: (mode: string) => { state.continue_mode = mode; },
       fetch: (url: string) => /usage$/.test(url) ? reply({ usage: { variants: [], rules: [] } }) : reply({ screens: [] }),
-      window: { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
+      window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
       setTimeout, clearTimeout, Promise, CustomEvent: Ev, Event: Ev,
       IntersectionObserver: class { constructor(private readonly cb: (e: { isIntersecting: boolean }[]) => void) {} observe() { this.cb([{ isIntersecting: true }]); } },
     };

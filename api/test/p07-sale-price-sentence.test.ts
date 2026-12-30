@@ -38,7 +38,7 @@ async function open(node: Part) {
   const html = renderInspectorV2({ quoteId: 17, sectionPublicId: null, live: true }, { entries: [payOnly ? "part-checkout" : "part-plan-cards"] });
   const document = miniDocument("<html><head></head><body>" + html + "</body></html>");
   const location = new URL("https://studio.example/admin/leadgen/sections/edit?quote_id=17");
-  const window = { location, __LG_INSPECTOR__: undefined as unknown as Client, __LG_STUDIO_DYN__: {
+  const window = { addEventListener() {}, location, __LG_INSPECTOR__: undefined as unknown as Client, __LG_STUDIO_DYN__: {
     _groups: {} as Record<string, unknown>, group(id: string, impl: unknown) { this._groups[id] = impl; },
   } };
   const fetch = async (url: string) => {

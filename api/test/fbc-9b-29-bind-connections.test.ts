@@ -164,7 +164,8 @@ describe("saved quote areas", () => {
   async function openPlan(inspector = "") {
     const html = await renderConnectorsPanel({ db: bindings.DB, quoteId: 1 }, { planHtml: renderPlanMount() + inspector });
     const document = miniDocument(html);
-    const window = {} as {
+    const window = { addEventListener() {} } as {
+      addEventListener(): void;
       [L11_AREA_GLOBAL]: { get(): ConnectorsArea };
       __LG_INSPECTOR__: {
         populate(entry: string, record: ConnectorsArea, target: { owner: string }): void;
@@ -237,7 +238,7 @@ describe("saved quote areas", () => {
     const preview = { ...spec, bindings: { ...spec.bindings, [apiVersion]: connectorFields[apiVersion]! } };
     vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([preview]);
     const document = miniDocument(renderInspectorV2({ live: true, quoteId: 1, sectionPublicId: null }, { entries: ["scr-connections"] }));
-    const window = {} as { __LG_INSPECTOR__: { populate(entry: string, record: ConnectorsArea, target: { row: number; owner: string }): void } };
+    const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: { populate(entry: string, record: ConnectorsArea, target: { row: number; owner: string }): void } };
     runInNewContext(inspectorClientScript(), { window, document, URL, URLSearchParams });
     window.__LG_INSPECTOR__.populate("scr-connections", record, { owner: "quote-area:connectors", row: 1 });
     const kept = document.querySelector(`[data-insp-control="${apiVersion}"] [data-insp-custom-kept]`)!;

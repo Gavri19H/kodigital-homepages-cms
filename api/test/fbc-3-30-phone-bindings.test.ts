@@ -205,7 +205,7 @@ it("seeds only a new Phone, displays a saved custom height, and clears label vis
   const state = { content, continue_mode: "button" };
   const inspector = runInNewContext(`${groupScripts}\n${inspectorClientScript()}\nwindow.__LG_INSPECTOR__`, {
     document, state, selectedNode: () => node,
-    window: { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, impl: unknown) => { groups[key] = impl; } } },
+    window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, impl: unknown) => { groups[key] = impl; } } },
   });
   inspector.studio = { selected: () => node, state: () => state, on() {} };
   inspector.select(node);

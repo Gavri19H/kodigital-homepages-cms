@@ -50,7 +50,7 @@ function open(node: LeadgenComponentNode) {
     throw new Error("Unexpected request " + url);
   });
   const api = runInNewContext(inspectorClientScript() + '\nwindow.__LG_INSPECTOR__', {
-    document, window: {}, fetch, URLSearchParams, setTimeout, clearTimeout });
+    document, window: { addEventListener() {} }, fetch, URLSearchParams, setTimeout, clearTimeout });
   api.studio = { ...studioEvents, selected: () => node };
   api.select(node);
   return { api, fetch, field: (suffix: string) => document.querySelector('[data-insp-control="' + groupId + '/' + suffix + '"]')! };

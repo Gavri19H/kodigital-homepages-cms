@@ -98,7 +98,7 @@ function openWidget(node: LeadgenComponentNode, entry: string, suffix: string) {
     select(record: LeadgenComponentNode): void;
     collect(record: LeadgenComponentNode): { changed: boolean; record: LeadgenComponentNode };
   } = new Script(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__")
-    .runInNewContext({ document, window: {}, selectedNode: () => node });
+    .runInNewContext({ document, window: { addEventListener() {} }, selectedNode: () => node });
   client.select(node);
   const field = document.querySelector('[data-insp-control="' + entry + '/' + suffix + '"]')!;
   return { field, collect: () => client.collect(node) };

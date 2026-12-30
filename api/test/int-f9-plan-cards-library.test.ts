@@ -46,7 +46,7 @@ it("presses the dialog's Library (and Upload) from a plan's picture row", async 
   const document = miniDocument("<html><head></head><body>" + html + "</body></html>");
   const dialog = studioDialog();
   document.body!.appendChild(dialog);
-  const window = { location: new URL("https://studio.example/admin/leadgen/sections/edit?inspector=2"),
+  const window = { addEventListener() {}, location: new URL("https://studio.example/admin/leadgen/sections/edit?inspector=2"),
     __LG_INSPECTOR__: undefined as unknown as { select(part: object): void; studio?: object },
     __LG_STUDIO_DYN__: { _groups: {} as Record<string, unknown>, group(id: string, impl: unknown) { this._groups[id] = impl; } } };
   const fetch = vi.fn(async () => Response.json({ auctions: [], offers: [{ id: offer, name: "Walking plans", products: [

@@ -43,7 +43,7 @@ async function openShapes(dyn?: Record<string, Record<string, unknown>>) {
     return admin.request(url, init, env);
   });
   const document = miniDocument(renderInspectorV2({ sectionPublicId: null, quoteId: 1, live: true }, { entries: [entry] }));
-  const window = {} as { __LG_INSPECTOR__: {
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
     populate(entry: string, record: object): void;
     changes(): { path: string }[];
     saveOwners(): Promise<{ saved: string[]; failed: object[] }>;

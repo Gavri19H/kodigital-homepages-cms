@@ -67,6 +67,7 @@ function page(node: LeadgenComponentNode, quoteId: number | null = null) {
       { groups: [{ items: [{ id: "ready:unitlabel_previous", label: "Weight · unit chosen", example: "kg" }] }] });
   });
   const api = clientScript.runInNewContext({ document, window: {
+    addEventListener() {},
     location: { search: quoteId === null ? "?inspector=2" : "?inspector=2&quote_id=" + quoteId },
     __LG_STUDIO_DYN__: { _groups: groups, group(k: string, g: unknown) { groups[k] = g; } },
   }, fetch, URLSearchParams }) as {

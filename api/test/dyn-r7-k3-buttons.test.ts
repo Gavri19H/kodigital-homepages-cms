@@ -67,7 +67,7 @@ function edit(section: Section, button?: Part) {
   const doc = miniDocument(renderInspectorV2({ quoteId: null, sectionPublicId: null, live: true }, { entries: [entry] }));
   const group = dynInspectorGroups().find(g => g.key === "continue_timing")!;
   const registry: Record<string, unknown> = {};
-  const window = { __LG_STUDIO_DYN__: { _groups: registry, group(k: string, value: unknown) { registry[k] = value; } } };
+  const window = { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: registry, group(k: string, value: unknown) { registry[k] = value; } } };
   const ui: Client = runInNewContext(group.script + "\n" + inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", {
     document: doc, window, selectedNode: () => button,
     setContinueMode: (mode: string) => { section.continue_mode = mode; },

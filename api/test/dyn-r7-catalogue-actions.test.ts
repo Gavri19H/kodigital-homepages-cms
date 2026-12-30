@@ -417,7 +417,7 @@ it("reads the payment options, selected add-on and missing split prices from the
   const html = renderInspectorV2({ sectionPublicId: null, quoteId: null, live: false }, { entries });
   const document = miniDocument("<body>" + html + "</body>");
   const location = new URL("https://catalogue.invalid/admin/leadgen/sections/edit");
-  const window: Data = { location };
+  const window: Data = { addEventListener() {}, location };
   const offer = {
     id: "local", name: "Local", provider: "stripe", currency: "USD",
     settings: { wallets: { apple_pay: true, google_pay: false, paypal: false, layout: "choice" } },

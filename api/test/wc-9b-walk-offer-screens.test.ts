@@ -61,7 +61,7 @@ function open<T>(entry: string) {
   const client: {
     populate(entry: string, record: T, target: { owner: string; row?: number }): void;
     collect(record: T): { record: T; changed: boolean };
-  } = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { window: {}, document, URL, URLSearchParams });
+  } = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { window: { addEventListener() {} }, document, URL, URLSearchParams });
   const field = (id: string) => {
     const el = document.querySelector(`[data-insp-control="${id}"]`);
     if (!el) throw new Error("No drawn field for " + id);

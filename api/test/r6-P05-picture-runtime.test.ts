@@ -78,7 +78,7 @@ it.skipIf(!hasSqlite)("passes count, shape and saved style to the real CMS gener
     };
     // The Studio passes the input to the shared dialog before calling openAiPictures(true).
     const script = new Script('var mediaPickTarget = null;\n' + inspectorClientScript() + '\n({api:window.__LG_INSPECTOR__,open:function(input){mediaPickTarget={input:input};document.getElementById("lg-media-picker").openAiPictures(true)}})');
-    const { api, open } = script.runInNewContext({ document, window: {}, Event, URL, crypto, fetch, FormData,
+    const { api, open } = script.runInNewContext({ document, window: { addEventListener() {} }, Event, URL, crypto, fetch, FormData,
       createImageBitmap: async () => bitmap, mediaSrc: (key: string) => '/media/' + key, selectedNode: () => node });
     api.studio = { state: () => ({ public_id: section, content: { components: [node] } }), selected: () => node, on() {}, applyMediaPick: applied };
     api.select(node);

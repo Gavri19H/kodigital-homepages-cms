@@ -57,7 +57,7 @@ function page(entries: string[], bindings: Record<string, Binding>) {
   vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([{ lane: "1", entries, bindings, pending: [] }]);
   const html = renderInspectorV2({ sectionPublicId: null, quoteId: null, live: true }, { entries });
   const document = miniDocument(html);
-  const window = {} as { __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client };
   new Script(inspectorClientScript()).runInNewContext({ document, window });
   const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
   const input = (id: string) => field(id).querySelector("[data-insp-input]")!;

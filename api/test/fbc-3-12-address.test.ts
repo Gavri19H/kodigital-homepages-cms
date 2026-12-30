@@ -109,7 +109,7 @@ function openStudio(content: LeadgenSectionContent) {
     "return { select: selectComponent, collect: function () { return inspectorApi.collect(selectedNode()); },",
     "  changes: inspectorApi.changes, collectSection: collectSection };",
     "}());",
-  ].join("\n"), { document, window: {}, afterModelChange: modelChanged, applyCanvasDecoration() {}, deleteSelectedWithUndo() {}, computeIssues() {} }) as {
+  ].join("\n"), { document, window: { addEventListener() {} }, afterModelChange: modelChanged, applyCanvasDecoration() {}, deleteSelectedWithUndo() {}, computeIssues() {} }) as {
     select(qid: string): void;
     collect(): { changed: boolean; record: LeadgenComponentNode };
     changes(): { control: string; path: string }[];

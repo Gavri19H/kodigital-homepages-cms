@@ -94,7 +94,7 @@ async function view() {
   const location = new URL("https://studio.example/admin/leadgen/sections/edit?inspector=2&quote_id=16");
   const content = JSON.parse(sectionRow.content_json);
   const changes = vi.fn();
-  const window: Record<string, any> = { location };
+  const window: Record<string, any> = { addEventListener() {}, location };
   // Walk's screens as GET /dyn/screens?quote_id=16 lists them (one screen and one pop-up here).
   const fetch = vi.fn(async (url: string) => String(url).startsWith("/api/admin/leadgen/dyn/screens?quote_id=16")
     ? new Response(JSON.stringify({ screens: [{ id: "lgs_01M99E0ZY56BKHT7B44JAP2DJN", name: "Walk 38 paywall", headline: "", popup: false },

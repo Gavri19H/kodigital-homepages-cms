@@ -37,7 +37,7 @@ describe("Z4-1: the widget chunk and its re-read both fail (served-page guard)",
     const document = miniDocument(renderInspectorV2({ quoteId: 16, sectionPublicId: "lgs_x", live: false },
       { entries: STUDIO_INSPECTOR_ENTRIES, served: true }));
     const reload = vi.fn();
-    const window = { location: { search: "", reload } } as Record<string, any>;
+    const window = { addEventListener() {}, location: { search: "", reload } } as Record<string, any>;
     const console = { error: vi.fn() };
     const context = createContext({ document, window, location: window.location, URLSearchParams, fetch: vi.fn(), setTimeout, console, XMLHttpRequest: Xhr });
     expect(() => new Script(inspectorClientScriptServed(lazyWidgetChunkUrl())).runInContext(context)).not.toThrow();
@@ -70,7 +70,7 @@ describe("Z4-1: the widget chunk and its re-read both fail (served-page guard)",
   it("when the chunk did load, the guarded script starts the inspector as before and shows no message", () => {
     const document = miniDocument(renderInspectorV2({ quoteId: 16, sectionPublicId: "lgs_x", live: false },
       { entries: ["part-headline"], served: true }));
-    const window = { location: { search: "" } } as Record<string, any>;
+    const window = { addEventListener() {}, location: { search: "" } } as Record<string, any>;
     const context = createContext({ document, window, location: window.location, URLSearchParams, fetch: vi.fn(), setTimeout, console });
     new Script(lazyWidgetChunkFile()).runInContext(context);
     new Script(inspectorClientScriptServed(lazyWidgetChunkUrl())).runInContext(context);
@@ -182,7 +182,7 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     const document = miniDocument(renderInspectorV2({ quoteId: 11, sectionPublicId: section.public_id, live: true }, { entries: [entry] }));
     const location = { search: "" };
     const console = { error: vi.fn() };
-    const window = { location, confirm: vi.fn(() => true) } as unknown as { __LG_INSPECTOR__: { populate(e: string, n: unknown): void } };
+    const window = { addEventListener() {}, location, confirm: vi.fn(() => true) } as unknown as { __LG_INSPECTOR__: { populate(e: string, n: unknown): void } };
     const context = createContext({ document, window, location, URLSearchParams, fetch, console });
     new Script(inspectorClientScript()).runInContext(context);
     new Script(studioRecordsScript()).runInContext(context);

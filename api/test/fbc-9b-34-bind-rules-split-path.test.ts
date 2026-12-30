@@ -141,7 +141,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
     host.appendChild(panel);
     const environment = { ...env(db), LEADGEN_CONFIG_SIGNING_KEY: "local-split-preview-fixture" };
     const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, environment));
-    const sandbox = { document, window: { confirm: () => true, location: new URL("https://cms.invalid/admin/leadgen" + splitPath) }, fetch, URL, URLSearchParams };
+    const sandbox = { document, window: { addEventListener() {}, confirm: () => true, location: new URL("https://cms.invalid/admin/leadgen" + splitPath) }, fetch, URL, URLSearchParams };
     const editor = document.querySelectorAll("script").find(script => script.textContent.includes("window.lgRulesBuilder = api;"))!;
     runInNewContext(editor.textContent.split(LG_CLIP_REVEAL_SCRIPT)[1]!, sandbox);
     const client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", sandbox);
@@ -176,7 +176,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
     panel.innerHTML = renderInspectorV2({ sectionPublicId: null, quoteId: quote.id, live: true }, { entries: [funnel] });
     document.body!.appendChild(panel);
     const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, env(db)));
-    const sandbox = { document, window: { location: new URL(path, "https://cms.invalid") }, fetch, URL, URLSearchParams };
+    const sandbox = { document, window: { addEventListener() {}, location: new URL(path, "https://cms.invalid") }, fetch, URL, URLSearchParams };
     const client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", sandbox);
     client.populate(funnel, savedRule, { owner: "offer" });
     runInNewContext(RELOCATED_RULES_SCRIPT_WITH_VERSION, sandbox);
@@ -386,7 +386,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
     const html = renderInspectorV2({ live: true, quoteId: quote.id, sectionPublicId: null }, { entries: [funnel] })
       .replace('<section data-insp-tab="Rules">', section => section + createControlRenderer(preview.bindings)(typeControl));
     const document = miniDocument(html);
-    const client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, URL, URLSearchParams });
+    const client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} }, URL, URLSearchParams });
     for (const rule_type of ["skip_section", "show_section"]) {
       const old = { ...savedRule, rule_type };
       expect(fields[typeId]!.valueMap?.some(choice => choice.stored === rule_type)).toBe(false);

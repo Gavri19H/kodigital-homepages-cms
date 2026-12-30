@@ -157,7 +157,7 @@ describe.skipIf(!existsSync(sectionFile) && process.env.REQUIRE_LIVE_COPY !== "1
     const calls: { method: string; url: string; status: number }[] = [];
     let inFlight = 0;
     const groups: Record<string, unknown> = {};
-    const window = { location: { search: "?funnel=" + funnelId }, __LG_STUDIO_DYN__: {
+    const window = { addEventListener() {}, location: { search: "?funnel=" + funnelId }, __LG_STUDIO_DYN__: {
       _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; },
     } };
     const client: Client = runtime.runInNewContext({ document, window, URLSearchParams,

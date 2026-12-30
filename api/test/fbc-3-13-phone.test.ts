@@ -78,7 +78,7 @@ function openPhone(content: LeadgenSectionContent) {
     "return { collect: function () { return inspectorApi.collect(selectedNode()); }, collectSection: collectSection };",
     "}());",
   ].join("\n"), {
-    document, window: {}, afterModelChange, selectComponent() {}, deleteSelectedWithUndo() {}, computeIssues() {},
+    document, window: { addEventListener() {} }, afterModelChange, selectComponent() {}, deleteSelectedWithUndo() {}, computeIssues() {},
     // The dyn editor widgets read their funnel lists through the admin API; none is needed for the phone format.
     fetch: vi.fn(async () => ({ ok: true, json: async () => ({}) })), URL, URLSearchParams,
   }) as {

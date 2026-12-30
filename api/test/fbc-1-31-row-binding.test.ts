@@ -53,7 +53,7 @@ function inspector(bindings: Record<string, Binding>, selected?: StudioSelection
     <script id="lg-inspector-bootstrap">${JSON.stringify({ bindings, typeMap: { ImageCardAnswerGrid: entry } })}</script>`);
   const selection = studioFunction("selectedChoiceObject") + "\n" + studioFunction("choiceIndexOf");
   const api = runInNewContext(selection + "\n" + inspectorClientScript() + "\nwindow.__LG_INSPECTOR__",
-    { window: {}, document, ...selected });
+    { window: { addEventListener() {} }, document, ...selected });
   const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
   return { api, field, input: (id: string) => field(id).querySelector("[data-insp-input]")! };
 }

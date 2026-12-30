@@ -99,7 +99,7 @@ describe("a planted spec binding with absentOption { byDesign }", () => {
     expect(client).toContain("lg-inspector-design");
     for (const [design, expected] of [[plain, PLAIN], [themed, THEMED]] as const) {
       const document = miniDocument(renderInspectorV2(ctx, { entries: [ENTRY], served: true, design } as InspectorDesignOptions));
-      const window = { location: { search: "" } } as Record<string, any>;
+      const window = { addEventListener() {}, location: { search: "" } } as Record<string, any>;
       const fetch = vi.fn(async (_url: string) => Response.json({ funnels: [] }));
       const context = createContext({ document, window, location: window.location, URLSearchParams, fetch, setTimeout, console });
       new Script(chunk).runInContext(context);

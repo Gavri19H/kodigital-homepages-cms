@@ -64,7 +64,7 @@ function panel(entry: string, quoteId: number | null, fetch: Request, fallbackQu
   const html = renderInspectorV2({ sectionPublicId: null, quoteId, live: true }, { entries: [entry] });
   const document = miniDocument("<html><head></head><body>" + html + "</body></html>");
   if (fallbackQuote) document.body!.setAttribute("data-lg-quote-id", fallbackQuote);
-  const window = { location, __LG_INSPECTOR__: undefined as unknown as Inspector, __LG_STUDIO_DYN__: {
+  const window = { addEventListener() {}, location, __LG_INSPECTOR__: undefined as unknown as Inspector, __LG_STUDIO_DYN__: {
     _groups: Object.create(null) as Record<string, unknown>,
     group(key: string, impl: unknown) { this._groups[key] = impl; },
   } };

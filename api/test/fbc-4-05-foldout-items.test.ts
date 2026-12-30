@@ -288,7 +288,7 @@ it("keeps slide times outside the displayed rows when editing one visible time",
 
 it("picks each Grid phone picture through the real binder and changes only columnsMobile", () => {
   const document = miniDocument(renderInspectorV2({ sectionPublicId: null, quoteId: null, live: true }, { entries: ["part-grid"] }));
-  const inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} }) as {
+  const inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } }) as {
     select(node: Part): void; collect(node: Part): { record: Part; changed: boolean };
   };
   const panel = document.querySelector('[data-insp-entry="part-grid"]')!;

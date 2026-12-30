@@ -82,7 +82,7 @@ function page(extra: Record<string, Binding> = {}) {
   vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([{ lane: "1", entries: Object.values(entries), bindings, pending: [] }]);
   vi.spyOn(specs, "TYPE_MAPS", "get").mockReturnValue([entries]);
   const document = miniDocument(renderInspectorV2({ sectionPublicId: null, quoteId: 17, live: true }));
-  const window = {} as { __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client };
   new Script(inspectorClientScript()).runInNewContext({ document, window });
   const client = window.__LG_INSPECTOR__;
   const panels = new Map(document.querySelectorAll("[data-insp-entry]").map(node => [node.getAttribute("data-insp-entry"), node]));

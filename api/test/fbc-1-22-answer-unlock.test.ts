@@ -171,7 +171,8 @@ async function editor({ section = fixture.placed, quoteId = fixture.quote.id, mi
     return admin.request(actual, init, bindings);
   };
   const location = new URL("https://cms.example/admin/leadgen/" + path + "/edit");
-  const window = { location, fetch, innerWidth: 1280, innerHeight: 900 } as {
+  const window = { addEventListener() {}, location, fetch, innerWidth: 1280, innerHeight: 900 } as {
+    addEventListener(): void;
     location: URL; fetch: typeof fetch; innerWidth: number; innerHeight: number; __LG_INSPECTOR__: Client;
   };
   const node = data.content_json.components[0]!;

@@ -52,7 +52,7 @@ function change(node: Node, edits: Record<string, unknown>): Node {
 function open(node: Node) {
   const entry = entryForNode(node)!;
   const document = miniDocument(renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: [entry] }));
-  const api = client.runInNewContext({ document, window: {}, selectedNode: () => node, Event, URL,
+  const api = client.runInNewContext({ document, window: { addEventListener() {} }, selectedNode: () => node, Event, URL,
     MutationObserver: class { observe() {} }, fetch: async () => Response.json({ items: [], choices: {}, groups: [] }) });
   api.select(node);
   const save = () => api.collect(node);

@@ -187,7 +187,7 @@ function openInspector(node: LeadgenComponentNode, live = false) {
   const state = { continue_mode: "button", content: { components: [node] } };
   const context = {
     document, state, selectedNode: () => node, setContinueMode: (mode: string) => { state.continue_mode = mode; },
-    window: { confirm: () => true, __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, impl: unknown) => { groups[key] = impl; } } },
+    window: { addEventListener() {}, confirm: () => true, __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, impl: unknown) => { groups[key] = impl; } } },
   };
   const afterAnswer = dynInspectorGroups().find(group => group.key === "after_answer")!;
   const client: Inspector = runInNewContext(`(function () { ${afterAnswer.script} }());\n${inspectorClientScript()}\nwindow.__LG_INSPECTOR__`, context);

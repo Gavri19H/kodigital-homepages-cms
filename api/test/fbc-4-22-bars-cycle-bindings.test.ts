@@ -50,7 +50,7 @@ function drawnIds(controls: readonly CatalogueControl[]): string[] {
 function panel(kind: Kind, node: Chart) {
   const entry = entries[kind];
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: [entry] }));
-  const window = {} as { __LG_INSPECTOR__: {
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
     select(record: Chart): void;
     collect(record: Chart): { changed: boolean; record: Chart };
     changes(): { path: string }[];

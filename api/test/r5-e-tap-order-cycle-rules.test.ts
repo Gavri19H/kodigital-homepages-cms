@@ -41,7 +41,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 async function open(entry: string, node: Node, quoteId: number | null = 16) {
   const document = miniDocument(renderInspectorV2({ live: true, quoteId, sectionPublicId: null }, { entries: [entry] }));
-  const window = {} as { __LG_INSPECTOR__: {
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
     select(record: Node): void;
     collect(record: Node): { changed: boolean; record: Node };
     changes(): { path: string }[];

@@ -27,7 +27,7 @@ it("shows a visible reason beside each disabled Unlock after the editor's usage 
   const part = { type: "ButtonAnswerGroup", question_id: "q_revenue", question_key: "revenue_report", internal_field: "revenue" };
   const fetch = vi.fn();
   runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__.select(part);", {
-    document, window: {}, fetch, part,
+    document, window: { addEventListener() {} }, fetch, part,
   });
   const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
   panel.querySelector('[data-insp-tab-btn="Content"]')!.click();

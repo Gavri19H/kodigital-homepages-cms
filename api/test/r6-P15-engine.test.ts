@@ -103,7 +103,7 @@ describe.skipIf(!existsSync(directory))("walk snapshot through the V2 editor", (
     document.documentElement.setAttribute("data-developer", "");
     const values = new Map<string, string>();
     const localStorage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) };
-    const window = { location: { search: "?inspector=2" }, localStorage } as any;
+    const window = { addEventListener() {}, location: { search: "?inspector=2" }, localStorage } as any;
     runInNewContext(inspectorClientScript(), { document, window, URLSearchParams, fetch: request });
     const inspector = window.__LG_INSPECTOR__;
     inspector.studio = { ...studioEvents, state: () => ({ public_id: section, content }), selected: () => null };
@@ -182,7 +182,7 @@ describe.skipIf(!existsSync(directory))("walk snapshot through the V2 editor", (
     db.prepare("UPDATE leadgen_funnel_rules SET target_section_id=(SELECT id FROM leadgen_sections WHERE public_id=?) WHERE id=?").run(section, rule.id);
     try {
       const document = miniDocument('<nav data-insp-screens><button data-insp-screen="existing-funnels"></button></nav>' + html);
-      const window = { location: { search: "?inspector=2" + query } } as any;
+      const window = { addEventListener() {}, location: { search: "?inspector=2" + query } } as any;
       runInNewContext(inspectorClientScript(), { document, window, URLSearchParams, fetch: request });
       window.__LG_INSPECTOR__.studio = { ...studioEvents, state: () => ({ public_id: section }) };
       const details = document.querySelector("nav details");

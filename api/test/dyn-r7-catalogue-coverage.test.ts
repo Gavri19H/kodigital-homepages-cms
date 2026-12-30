@@ -122,7 +122,7 @@ async function privacy(db: Store, test: Scenario) {
     const entry = id.split("/")[0]!;
     const document = miniDocument("<body>" + renderInspectorV2({ sectionPublicId: null, quoteId: 16, live: false }, { entries: [entry] }) + "</body>");
     const api = new Script(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__").runInNewContext({
-      window: {}, document, URL, setTimeout, clearTimeout, MutationObserver: class { observe() {} disconnect() {} },
+      window: { addEventListener() {} }, document, URL, setTimeout, clearTimeout, MutationObserver: class { observe() {} disconnect() {} },
       fetch: async () => Response.json({ items: [], groups: [] }),
     });
     const draft = structuredClone(record);

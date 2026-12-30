@@ -55,7 +55,7 @@ function page(bindings: Record<string, Binding>, legacy = "", island: Record<str
   vi.spyOn(slots, "dynInspectorGroups").mockReturnValue(groups);
   const html = renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries });
   const document = miniDocument(`<body><main id="lg-studio-inspector"><div data-insp-legacy hidden>${legacy}</div>${html}</main></body>`);
-  const window = {} as { __LG_INSPECTOR__: Client; __LG_STUDIO_DYN__: { _groups: Record<string, Group> } };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client; __LG_STUDIO_DYN__: { _groups: Record<string, Group> } };
   let selected: Part;
   new Script(`${studioDynClient()!.script}\n${inspectorClientScript()}`).runInNewContext({
     window, document, selectedNode: () => selected, ...island,

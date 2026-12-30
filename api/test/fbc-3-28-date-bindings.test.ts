@@ -210,7 +210,7 @@ it("seeds only a new Date and safely clears the saved label visibility and wildc
   const groups: Record<string, unknown> = {};
   const context = {
     document, selectedNode: () => saved, state: { content, continue_mode: "button" },
-    window: { __LG_STUDIO_DYN__: { _groups: groups, group(key: string, editor: unknown) { groups[key] = editor; } } },
+    window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group(key: string, editor: unknown) { groups[key] = editor; } } },
   };
   const scripts = dynInspectorGroups().filter(group => ["choice_look", "after_answer"].includes(group.key))
     .map(group => `(function () { ${group.script} }());`);

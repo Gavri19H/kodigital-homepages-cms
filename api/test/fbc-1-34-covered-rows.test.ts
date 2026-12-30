@@ -104,7 +104,7 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("leg
     const legacy = document.querySelector("[data-insp-legacy]")!;
     const studio = miniDocument(renderStudioInspector(defaultFunnelDesign as never, section.public_id));
     for (const selector of roots) legacy.appendChild(studio.querySelector(selector)!);
-    const window = {} as { __LG_INSPECTOR__: Client };
+    const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client };
     let selected = node;
     const mutations = vi.fn();
     const collectOne = vi.fn((target: MiniNode, record: Part) => {

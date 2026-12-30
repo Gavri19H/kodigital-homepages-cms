@@ -26,7 +26,7 @@ interface Inspector {
 
 function openCar(node: LeadgenComponentNode, live: boolean) {
   const document = miniDocument(renderInspectorV2({ live, sectionPublicId: null, quoteId: null }, { entries: [entry] }));
-  const client: Inspector = script.runInNewContext({ document, window: {} });
+  const client: Inspector = script.runInNewContext({ document, window: { addEventListener() {} } });
   client.select(node);
   const panel = document.querySelector('[data-insp-entry="part-car"]')!;
   expect(panel.hidden).toBe(false);

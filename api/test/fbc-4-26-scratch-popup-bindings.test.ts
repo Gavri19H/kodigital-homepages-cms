@@ -52,7 +52,7 @@ interface Inspector {
 
 function editor(entry: string) {
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: "gift-section" }, { entries: [entry] }));
-  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } });
   const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
   const field = (id: string) => panel.querySelector(`[data-insp-control="${id}"]`)!;
   return { client, panel, field, input: (id: string) => field(id).querySelector("[data-insp-input]")! };

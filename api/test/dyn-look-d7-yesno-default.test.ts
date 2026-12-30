@@ -21,7 +21,7 @@ const look = (value: string, more = {}) => node({ choice_look: { ...more, look: 
 function open(design: unknown, record: any) {
   const options = { entries: ["part-yes-no"], ...(design ? { design } : {}) } as any;
   const document = miniDocument(engine.renderInspectorV2({ sectionPublicId: null, quoteId: null, live: false }, options));
-  const inspector: any = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+  const inspector: any = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } });
   inspector.select(record);
   const buttons = document.querySelector('[data-insp-control="part-yes-no/style/look"]')!.querySelectorAll("[data-insp-option]");
   return {

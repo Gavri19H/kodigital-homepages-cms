@@ -25,7 +25,7 @@ function open(part = initial) {
   const selected = () => state.content.components[0]!;
   // Studio keeps one Undo snapshot per typing session. The engine supplies the draft in place.
   let typing = false;
-  const scope = { document, window: {}, selectedNode: selected, Event, URL, URLSearchParams, setTimeout, clearTimeout,
+  const scope = { document, window: { addEventListener() {} }, selectedNode: selected, Event, URL, URLSearchParams, setTimeout, clearTimeout,
     findRef: () => ({ node: selected(), list: state.content.components, index: 0, parent: null, depth: 1 }),
     lastSnapshot: JSON.stringify(state.content), undoStack: [] as string[], redoStack: [] as string[],
     historyPush() {
@@ -107,7 +107,7 @@ it("Create account clears a stronger confirmation minimum when Shortest password
   const state = { public_id: sectionPublicId, content: { components: [password, confirm] }, dyn: {} };
   const account = "part-create-account";
   const document = miniDocument(renderInspectorV2({ live: false, sectionPublicId, quoteId: null }, { entries: [account] }));
-  const client = inspector.runInNewContext({ document, window: {}, Event, URL, URLSearchParams, setTimeout, clearTimeout,
+  const client = inspector.runInNewContext({ document, window: { addEventListener() {} }, Event, URL, URLSearchParams, setTimeout, clearTimeout,
     fetch: async () => Response.json({}) });
   client.studio = { state: () => state, selected: () => null, on() {}, afterModelChange() {} };
   client.records("section", { label: "Section", read: () => state, write() {} });

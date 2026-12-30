@@ -82,7 +82,7 @@ describe("Flow tab block bindings", () => {
     Object.defineProperty(MiniNode.prototype, "insertBefore", { configurable: true, value: insertBefore });
     try {
       const customElements = { get: (tag: string) => definitions.get(tag), define: (tag: string, c: new () => MiniNode) => { definitions.set(tag, c); } };
-      const window = { HTMLElement, customElements, __LG_INSPECTOR__: undefined as unknown as {
+      const window = { addEventListener() {}, HTMLElement, customElements, __LG_INSPECTOR__: undefined as unknown as {
         populate(entry: string, record: unknown, target: { owner: string }): void } };
       const context = createContext({ window, document, HTMLElement, customElements, MutationObserver: class { observe() {} disconnect() {} } });
       runInContext(inspectorClientScript(), context);
@@ -257,7 +257,7 @@ describe.skipIf(!hasSnapshot)("form Save and inspector Save on the same walk Flo
     const section = String(table("leadgen_sections").find(row => row.section_name === "Walk 01 motivation")!.public_id);
     const document = miniDocument(renderInspectorV2({ quoteId: 16, sectionPublicId: section, live: true }, { entries: ["fn-visits"] }));
     const location = { search: "" };
-    const window = { location } as { location: typeof location; __LG_INSPECTOR__: { records(owner: string, p: Provider): void } };
+    const window = { addEventListener() {}, location } as { addEventListener(): void; location: typeof location; __LG_INSPECTOR__: { records(owner: string, p: Provider): void } };
     const context = createContext({ document, window, location, URLSearchParams, fetch: request });
     runInContext(inspectorClientScript(), context);
     let flow: Provider | undefined;

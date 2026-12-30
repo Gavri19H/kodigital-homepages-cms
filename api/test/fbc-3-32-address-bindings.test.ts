@@ -214,7 +214,7 @@ function open(node: LeadgenComponentNode) {
   const state = { content: { components: [node] }, continue_mode: "button" };
   const context = {
     document, selectedNode: () => node, state, studioMeta: { types: studioTypeMeta() }, afterModelChange() {},
-    window: { __LG_STUDIO_DYN__: { _groups: groups, group(key: string, editor: unknown) { groups[key] = editor; } } },
+    window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group(key: string, editor: unknown) { groups[key] = editor; } } },
   };
   const inspector: Inspector = script.runInNewContext(context);
   Object.assign(inspector, { studio: { state: () => state, selected: () => node, on() {} } });

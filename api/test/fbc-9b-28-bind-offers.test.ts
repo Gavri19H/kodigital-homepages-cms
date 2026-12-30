@@ -78,7 +78,7 @@ function openInspector<T>(entry: string) {
   const client: {
     populate(entry: string, record: T, target: { owner: string; row?: number }): void;
     collect(record: T): { record: T; changed: boolean };
-  } = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { window: {}, document, URL, URLSearchParams });
+  } = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { window: { addEventListener() {} }, document, URL, URLSearchParams });
   return { client, document };
 }
 

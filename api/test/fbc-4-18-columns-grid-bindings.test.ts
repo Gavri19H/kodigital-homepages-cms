@@ -61,7 +61,7 @@ function open(node: LeadgenComponentNode) {
   valid(node);
   const entry = entryForNode(node)!;
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: [entry] }));
-  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, Event });
+  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} }, Event });
   const original = JSON.stringify(node);
   client.select(node);
   expect(JSON.stringify(node)).toBe(original);

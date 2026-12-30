@@ -48,7 +48,7 @@ function openTrust(node: LeadgenComponentNode) {
   expect(entryForNode(node)).toBe(entry);
   const html = renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: [entry] });
   const document = miniDocument(html);
-  const api: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+  const api: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } });
   api.select(node);
   const panel = document.querySelector('[data-insp-entry="part-trust"]')!;
   expect(panel.hidden).toBe(false);

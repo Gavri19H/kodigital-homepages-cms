@@ -90,7 +90,7 @@ it("round-trips each option through the inspector, writes switches once and remo
     const html = renderInspectorV2({ live: false, sectionPublicId: null, quoteId: null }, { entries: [widget.entry] });
     const document = miniDocument(html);
     let opened: LeadgenComponentNode;
-    const api = script.runInNewContext({ document, window: {}, selectedNode: () => opened });
+    const api = script.runInNewContext({ document, window: { addEventListener() {} }, selectedNode: () => opened });
     expect(row.binding.valueMap).toEqual(options.map(({ option, path, stored }) => ({ option, path, stored })));
     for (const initial of options) {
       const { path, stored, value } = initial;

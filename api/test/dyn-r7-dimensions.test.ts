@@ -73,7 +73,7 @@ function editor(node: Part, entry: string) {
   const panel = renderInspectorV2({ sectionPublicId: null, quoteId: null, live: false }, { entries: [entry] });
   const document = miniDocument("<body>" + panel + "</body>");
   const api = new Script(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__").runInNewContext({
-    window: {}, document, Event, URL, selectedNode: () => node, fetch: async () => Response.json({ items: [], groups: [] }),
+    window: { addEventListener() {} }, document, Event, URL, selectedNode: () => node, fetch: async () => Response.json({ items: [], groups: [] }),
   });
   api.select(node);
   expect(api.collect(node)).toMatchObject({ changed: false, record: node });

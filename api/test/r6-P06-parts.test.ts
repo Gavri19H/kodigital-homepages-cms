@@ -50,7 +50,7 @@ function open(node: Node, entry: string) {
   const confirm = vi.fn(() => true);
   const siblings = [structuredClone(divider), node];
   const groups: Record<string, unknown> = {};
-  const window = { confirm, __LG_STUDIO_DYN__: {
+  const window = { addEventListener() {}, confirm, __LG_STUDIO_DYN__: {
     _groups: groups, group: (key: string, implementation: unknown) => { groups[key] = implementation; },
   } };
   const scope = { document, window };

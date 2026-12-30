@@ -52,7 +52,7 @@ function open(node: LeadgenComponentNode, entry = entryForNode(node)!) {
   const document = miniDocument(renderInspectorV2(
     { live: true, sectionPublicId: null, quoteId: null }, { entries: [entry] },
   ));
-  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } });
   if (entry === entryForNode(node)) client.select(node);
   else client.populate(entry, node);
   const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;

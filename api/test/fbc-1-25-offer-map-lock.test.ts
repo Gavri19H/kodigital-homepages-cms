@@ -72,7 +72,7 @@ function screen(quoteId: number | null, hostLive: boolean, readUsage: Read = rea
   const document = miniDocument("<html><body>" + html + "</body></html>");
   const table = document.querySelector('[data-insp-control="' + valueTable + '"]')!;
   const slot = document.querySelector('[data-insp-widget-slot="lock"]')!;
-  const window = { location: new URL("https://cms.example/admin/leadgen/offers" + search) } as { location: URL; __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {}, location: new URL("https://cms.example/admin/leadgen/offers" + search) } as { addEventListener(): void; location: URL; __LG_INSPECTOR__: Client };
   const requests: [string, string][] = [];
   const fetch = (path: string, init: RequestInit = {}) => {
     requests.push([init.method ?? "GET", path]);

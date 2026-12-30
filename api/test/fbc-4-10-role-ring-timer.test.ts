@@ -58,7 +58,7 @@ beforeAll(() => {
 
 function open(node: Part) {
   const document = miniDocument(html);
-  const window = {} as { __LG_INSPECTOR__: Inspector };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Inspector };
   scripts.runInNewContext({ document, window, Event });
   const client = window.__LG_INSPECTOR__;
   Object.assign(client, { studio: { selected: () => node, state: () => ({ content: { components: [node] } }), on() {} } });

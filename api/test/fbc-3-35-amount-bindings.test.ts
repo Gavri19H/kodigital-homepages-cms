@@ -96,7 +96,7 @@ function openAmount(record: LeadgenComponentNode) {
     seedNewPart(type: string): Record<string, unknown>;
   } = panelScript.runInNewContext({
     document, selectedNode: () => record, state, setContinueMode,
-    window: { __LG_STUDIO_DYN__: { _groups: groups, group(key: string, editor: unknown) { groups[key] = editor; } } },
+    window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group(key: string, editor: unknown) { groups[key] = editor; } } },
   });
   inspector.select(record);
   function field(label: string) { return document.querySelector(`[data-insp-control="${idFor(label)}"]`)!; }

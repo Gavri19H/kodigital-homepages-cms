@@ -31,7 +31,7 @@ function claims(bindings: Readonly<Record<string, Binding>>): string[] {
 
 function inspector(entries: string[]) {
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: "plan" }, { entries }));
-  const window = {} as { __LG_INSPECTOR__: {
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
     select(record: { type: string }): void;
     populate(entry: string, record: object): void;
     collect<T>(record: T): { record: T; changed: boolean };

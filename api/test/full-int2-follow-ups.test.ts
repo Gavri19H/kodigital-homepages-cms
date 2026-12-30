@@ -79,7 +79,7 @@ ${engine.inspectorClientScript()}\nwindow.__LG_INSPECTOR__`);
       fetch: (url: string) => /usage$/.test(url)
         ? reply({ usage: { variants: [{ quote_public_id: "16", quote_name: "Walk" }], rules: [] } })
         : reply({ screens: [{ id: "lgs_next", name: "Next screen", popup: false }, { id: "lgs_gift", name: "Gift", popup: true }] }),
-      window: { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
+      window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
       setTimeout, clearTimeout, Promise, CustomEvent: Ev, Event: Ev,
       IntersectionObserver: class { constructor(private readonly cb: (e: { isIntersecting: boolean }[]) => void) {} observe() { this.cb([{ isIntersecting: true }]); } },
     };

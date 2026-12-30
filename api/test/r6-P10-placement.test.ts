@@ -33,7 +33,7 @@ function open(entry: string, node: Part) {
   const tree = [node];
   let changes = 0;
   const scene = {
-    document, window: {} as { __LG_INSPECTOR__: {
+    document, window: { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
       select(record: Part): void; collect(record: Part): {record: Part; changed: boolean}; studio?: object;
     } }, Event,
     state: { content: { components: tree } }, selectedQuestionId: node.question_id,

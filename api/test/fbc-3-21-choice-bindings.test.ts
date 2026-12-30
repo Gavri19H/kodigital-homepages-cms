@@ -72,7 +72,7 @@ function open(node: LeadgenComponentNode, sectionPublicId: string) {
   const state = { public_id: sectionPublicId, content: { components: [node] }, continue_mode: "button" };
   const context = {
     document, selectedNode: () => node, state, setContinueMode: (mode: string) => { state.continue_mode = mode; },
-    window: { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
+    window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
   };
   const inspector: Inspector = script.runInNewContext(context);
   Object.assign(inspector, { studio: { selected: () => node, state: () => state, on() {} } });

@@ -76,7 +76,7 @@ function open(node: LeadgenComponentNode, entry: string) {
   const create = document.createElement;
   document.createElement = tag => Object.assign(create(tag), { insertAdjacentElement });
   const groups: Record<string, unknown> = {};
-  const window = { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, impl: unknown) => { groups[key] = impl; } } };
+  const window = { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, impl: unknown) => { groups[key] = impl; } } };
   const scope = { document, window, selectedNode: () => node, Event, URL, MutationObserver: class { observe() {} } };
   for (const key of ["linked_words", "vars"]) {
     runInNewContext("(function () {" + dynInspectorGroups().find(group => group.key === key)!.script + "}());", scope);

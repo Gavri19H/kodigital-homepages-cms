@@ -180,7 +180,7 @@ describe("a Text part's own simple values", () => {
     const record = (partReadBack({ components: [stored] }) as Obj).components[0];
     expect(record.unmatched_presets).toEqual([id]);
     const document = miniDocument(renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: ["part-text"] }));
-    const window = {} as Obj;
+    const window = { addEventListener() {} } as Obj;
     new Script(inspectorClientScript()).runInNewContext({ window, document, selectedNode: () => record });
     window.__LG_INSPECTOR__.populate("part-text", record);
     const chips = document.querySelector(`[data-insp-control="${id}"]`)!.querySelectorAll("[data-insp-option]");

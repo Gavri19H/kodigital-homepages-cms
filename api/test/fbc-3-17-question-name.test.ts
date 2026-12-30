@@ -35,7 +35,7 @@ function openInspector(content: LeadgenSectionContent, live: boolean, fetch?: (p
   const document = miniDocument(renderInspectorV2(
     { live, sectionPublicId: contact.public_id, quoteId: null }, { entries: ["part-name", "part-email", "part-phone"] },
   ));
-  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { window: {}, document, fetch });
+  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { window: { addEventListener() {} }, document, fetch });
   let selected: LeadgenComponentNode;
   Object.assign(client, { studio: { ...studioEvents, selected: () => selected, state: () => ({ public_id: contact.public_id, content }) } });
   return {

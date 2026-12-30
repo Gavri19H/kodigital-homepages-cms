@@ -28,7 +28,7 @@ it("round-trips Walk 33 through the section PATCH with zero SQLite writes on ope
   const get = () => db.prepare("SELECT * FROM leadgen_sections WHERE id=88").get() as { content_json: string };
   const before = get();
   const document = miniDocument(renderInspectorV2({ live: false, sectionPublicId: id, quoteId: 16 }, { entries: ["part-loading-steps"] }));
-  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, Event,
+  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} }, Event,
     fetch: async () => Response.json({ groups: [] }) });
   const content = JSON.parse(before.content_json), index = content.components.length - 1, part = content.components[index];
   api.select(part);

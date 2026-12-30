@@ -9,7 +9,7 @@ interface Client { populate(entry: string, record: Part): void; collect(record: 
 
 function open(entry: string, node: Part) {
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: [entry] }));
-  const window = {} as { __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client };
   new Script(inspectorClientScript()).runInNewContext({ window, document, selectedNode: () => node });
   window.__LG_INSPECTOR__.populate(entry, node);
   const field = (control: string) => document.querySelector(`[data-insp-control="${entry}/${control}"]`)!;

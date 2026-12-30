@@ -60,7 +60,7 @@ type Inspector = {
 };
 function open(node: LeadgenComponentNode, quoteId: number | null) {
   const document = miniDocument("<body>" + html.get(quoteId) + "</body>");
-  const api: Inspector = script.runInNewContext({ document, window: { confirm: () => true }, Event });
+  const api: Inspector = script.runInNewContext({ document, window: { addEventListener() {}, confirm: () => true }, Event });
   const before = JSON.stringify(node);
   api.select(node);
   expect(api.collectOwners()).toEqual([]);
@@ -177,7 +177,7 @@ it("draws saved rich rows on the Studio canvas when Items is the only edit to th
   const document = miniDocument('<body><iframe id="lg-studio-canvas-frame"></iframe>' + html.get(null) + '</body>');
   Object.assign(document.getElementById("lg-studio-canvas-frame")!, { contentDocument: canvas });
   class Observer { observe() {} disconnect() {} }
-  script.runInNewContext({ document, window: { confirm: () => true }, MutationObserver: Observer,
+  script.runInNewContext({ document, window: { addEventListener() {}, confirm: () => true }, MutationObserver: Observer,
     findRef: (id: string) => id === saved.question_id ? { node } : null, Event });
   await Promise.resolve();
   const rows = canvas.querySelectorAll(".lg-text-li");

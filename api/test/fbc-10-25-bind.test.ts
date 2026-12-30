@@ -228,7 +228,7 @@ describe("quote-area bindings through the admin routes", () => {
     const document = miniDocument(renderInspectorV2({ quoteId: 17, live: true, sectionPublicId: null }, { entries: ["fn-visits"] }));
     // contract WC-10b: fn-visits now mounts the Flow form block (funnel-board), which needs customElements and
     // insertBefore. This page has no Flow form, so the block shows its "could not be found" line.
-    const window = { customElements: { get() {}, define() {} }, HTMLElement: class {} };
+    const window = { addEventListener() {}, customElements: { get() {}, define() {} }, HTMLElement: class {} };
     document.root.all().forEach(node => Object.assign(node, { insertBefore(child: MiniNode, before: MiniNode | null) {
       if (!before) return node.appendChild(child);
       child.parentNode?.removeChild(child);
@@ -296,7 +296,7 @@ describe("quote-area bindings through the admin routes", () => {
       lane: "10", entries: ["fn-popups"], bindings: { [overlap]: spec.bindings[overlap] ?? popupOverlapBinding }, pending: [],
     }]);
     const document = miniDocument(renderInspectorV2({ quoteId: 17, live: true, sectionPublicId: null }, { entries: ["fn-popups"] }));
-    const inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+    const inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } });
     inspector.populate("fn-popups", record, { owner: "quote-area:popups", row: 0 });
     const kept = document.querySelector(`[data-insp-control="${overlap}"] [data-insp-custom-kept]`)!;
     expect(kept.textContent).toBe("Custom (kept)");

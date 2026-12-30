@@ -87,7 +87,7 @@ function open(node: ImagePart) {
   const document = miniDocument("<html><head></head><body>" + html + "</body></html>");
   document.body!.appendChild(dialogTemplate.cloneNode(true));
   const groups: Record<string, Group> = {};
-  const scope = { document, Event, window: { __LG_STUDIO_DYN__: {
+  const scope = { document, Event, window: { addEventListener() {}, __LG_STUDIO_DYN__: {
     _groups: groups, group(key: string, group: Group) { groups[key] = group; },
   } } };
   for (const def of dynInspectorGroups().filter(group => group.key === "media" || group.key === "compare")) {

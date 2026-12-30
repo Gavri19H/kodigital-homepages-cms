@@ -82,7 +82,7 @@ function openDate(row: typeof birthDate) {
     "  populate: function () { inspectorApi.populate('part-date', selectedNode()); }, collectSection: collectSection };",
     "}());",
   ].join("\n"), {
-    document, window: {}, dateId: datePart(view.content).question_id, afterModelChange,
+    document, window: { addEventListener() {} }, dateId: datePart(view.content).question_id, afterModelChange,
     selectComponent() {}, deleteSelectedWithUndo() {}, computeIssues() {},
   }) as {
     collect(): { changed: boolean; record: LeadgenComponentNode };

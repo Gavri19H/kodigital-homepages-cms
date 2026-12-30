@@ -488,7 +488,7 @@ function cornersShown(run: Run, ignoreFlag = false): Promise<{ shown: boolean; e
       return admin.request(url, init, x.h.env);
     };
     const location = { search: "?funnel=" + String(x.h.funnel.public_id) };
-    const window = { location, confirm: () => true } as unknown as { __LG_INSPECTOR__: { populate(e: string, n: unknown): void } };
+    const window = { addEventListener() {}, location, confirm: () => true } as unknown as { __LG_INSPECTOR__: { populate(e: string, n: unknown): void } };
     const quiet = { error() {}, warn() {}, log() {}, info() {} };
     // The C-37 note goes just before the first hidden row (mini-dom has no insertBefore).
     const had = Object.hasOwn(MiniNode.prototype, "insertBefore");

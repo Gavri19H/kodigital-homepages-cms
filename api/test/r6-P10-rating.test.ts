@@ -49,7 +49,7 @@ function open(node: Part, quoteId: number | null = null) {
   const html = renderInspectorV2({ quoteId, sectionPublicId: section, live: true }, { entries: [entry] });
   const document = miniDocument(html + '<script id="lg-section-data" type="application/json">' + JSON.stringify(sectionData) + '</script>');
   const location = { pathname: "/admin/leadgen/sections/" + section + "/edit", search: "?inspector=2" + (quoteId ? "&quote_id=" + quoteId : "") };
-  const window = { location } as unknown as { __LG_INSPECTOR__: Api };
+  const window = { addEventListener() {}, location } as unknown as { __LG_INSPECTOR__: Api };
   const fetch = vi.fn(async (url: string) => {
     if (url.endsWith("/usage")) return Response.json({ usage: { variants: [{ quote_id: 16 }], rules: [] } });
     if (url.includes("/variables?")) return Response.json({

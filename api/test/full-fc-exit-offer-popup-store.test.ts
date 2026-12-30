@@ -81,7 +81,7 @@ function page(search: string, quoteId: number | null, content: object) {
     throw new Error("Unexpected request " + url);
   });
   const document = miniDocument('<head></head><button id="lg-section-save"></button>' + markup);
-  const window = { location: { search } } as { location: { search: string }; __LG_INSPECTOR__: any };
+  const window = { addEventListener() {}, location: { search } } as { addEventListener(): void; location: { search: string }; __LG_INSPECTOR__: any };
   const context = createContext({ document, window, URLSearchParams, fetch, dirty: false });
   engine.runInContext(context);
   const client = window.__LG_INSPECTOR__;

@@ -82,7 +82,7 @@ describe("M3: Under the cover › Picture waits for a picture", () => {
   function editor() {
     const document = miniDocument(renderInspectorV2({ live: false, quoteId: 17, sectionPublicId: null }, { entries: [entry] }));
     const fetch = vi.fn(async () => new Response(null, { status: 404 }));
-    const client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, fetch }) as {
+    const client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} }, fetch }) as {
       select(node: Node): void; collect<T>(record: T): { changed: boolean; record: T }; changes(): { path: string }[];
       studio?: unknown;
     };

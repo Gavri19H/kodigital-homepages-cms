@@ -101,7 +101,7 @@ function page() {
       },
     });
   }
-  const window = {} as { __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client };
   const observers = new Map<MiniNode, () => void>();
   class MutationObserver {
     constructor(private callback: () => void) {}

@@ -64,7 +64,7 @@ function panel(entry: Entry, node = saved(entry), quoteId: number | null = 16, s
     : { settings: { timers: [], calcs: [{ id: "c1", label: "BMI", tree: { num: 1 } }, { id: "c2", label: "BMI band", tree: { op: "band" } }] },
         ready: [], answers: [], screens: [] } }));
   const registered: Record<string, unknown> = {};
-  const window = { location, __LG_STUDIO_DYN__: { _groups: registered, group(key: string, value: unknown) { registered[key] = value; } } };
+  const window = { addEventListener() {}, location, __LG_STUDIO_DYN__: { _groups: registered, group(key: string, value: unknown) { registered[key] = value; } } };
   const components = sibling ? [sibling, node] : [node];
   if (entry === "free-text") runInNewContext(hiddenEditors[0]!.script, {
     window, document, state: { content: { components } }, currentHeadlineText: () => "", internalFieldsOf: () => [],

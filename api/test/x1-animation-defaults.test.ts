@@ -16,7 +16,7 @@ ensureDynamicRegistered();
 type Node = LeadgenComponentNode & { props: Record<string, unknown> };
 function open(entry: string, node: Node) {
   const document = miniDocument(engine.renderInspectorV2({ sectionPublicId: null, quoteId: null, live: false }, { entries: [entry] }));
-  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} }) as {
+  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } }) as {
     select(node: Node): void; collect(node: Node): { changed: boolean; record: Node };
   };
   inspector.select(node);
@@ -176,7 +176,7 @@ it("M2: Picture draws one Height control (Style › Height); More placement › 
 
 it("C-31: a newly added part starts with its catalogue Animation defaults; every seeded motion validates", () => {
   const document = miniDocument(engine.renderInspectorV2({ sectionPublicId: null, quoteId: null, live: false }, { entries: ["part-headline"] }));
-  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} }) as {
+  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } }) as {
     seedNewPart(type: string): Record<string, unknown>;
   };
   const typeMap = (JSON.parse(engine.inspectorBootstrapJson().replace(/\\u003c/g, "<")) as { typeMap: Record<string, string> }).typeMap;

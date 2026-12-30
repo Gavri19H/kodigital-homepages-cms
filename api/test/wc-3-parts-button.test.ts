@@ -102,7 +102,7 @@ async function open(copy: (typeof buttons)[number], node: LeadgenComponentNode) 
     : { screens: fixture.screens, secrets: [] }));
   const context = {
     document, selectedNode: () => node, state, walkTree, fetch, URL, URLSearchParams, Event, console,
-    window: { __LG_STUDIO_DYN__: { _groups: groups, group(key: string, editor: unknown) { groups[key] = editor; } }, location: { search: "?quote_id=16" } },
+    window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group(key: string, editor: unknown) { groups[key] = editor; } }, location: { search: "?quote_id=16" } },
   };
   const inspector: Inspector = script.runInNewContext(context);
   Object.assign(inspector, { studio: { state: () => state, selected: () => node, on() {} } });

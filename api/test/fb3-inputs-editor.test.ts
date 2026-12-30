@@ -255,7 +255,7 @@ it("P3.24 saves the font and three durations only on the P1 pop-up and reloads t
 
 it("P3.24 round trips the optional sheet defaults from Theme > Pop-up frame", () => {
   const document = miniDocument(engine.renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: ["theme-popups"] }));
-  const client = runInNewContext(themeScreenClientScript("theme") + "\nwindow.__LG_INSPECTOR__", { document, window: {}, Event, FormData });
+  const client = runInNewContext(themeScreenClientScript("theme") + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} }, Event, FormData });
   const stored = (themes as unknown as Record<string, ThemeRecord>)["thm_new-theme-3"]!;
   const open = (record: ThemeRecord) => {
     client.populate("theme-popups", record, { owner: "theme" });
@@ -280,7 +280,7 @@ it("P3.24 round trips the optional sheet defaults from Theme > Pop-up frame", ()
 
 it("P4.07 reopens Same as headings and can switch back to a fixed family", () => {
   const document = miniDocument(engine.renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: ["theme-fonts"] }));
-  const client = runInNewContext(themeScreenClientScript("theme") + "\nwindow.__LG_INSPECTOR__", { document, window: {}, Event, FormData });
+  const client = runInNewContext(themeScreenClientScript("theme") + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} }, Event, FormData });
   const stored = (themes as unknown as Record<string, ThemeRecord>)["thm_new-theme-3"]!;
   const open = (value: ThemeRecord) => {
     client.populate("theme-fonts", value, { owner: "theme" });

@@ -28,7 +28,7 @@ const entry = "part-answer-toast";
 const script = new Script(inspectorClientScript());
 function open(node: Question, sectionPublicId = walk01.public_id) {
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: 16, sectionPublicId }, { entries: [entry] }));
-  const window = {} as { __LG_INSPECTOR__: {
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
     populate(entry: string, node: Question): void;
     collect(node: Question): { record: Question; changed: boolean };
   } };

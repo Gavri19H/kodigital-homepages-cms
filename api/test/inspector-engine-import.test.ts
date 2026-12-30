@@ -34,7 +34,7 @@ it("runs the tsx-emitted inspector and collects an edit without global compiler 
     </div></div>
     <script id="lg-inspector-bootstrap" type="application/json">${JSON.stringify(bootstrap)}</script>
   `);
-  const inspector = runInNewContext(script + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+  const inspector = runInNewContext(script + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } });
   const part = { type: "ContinueButton", props: { label: "Continue" } };
   inspector.select(part);
   const input = document.querySelector("[data-insp-input]")!;

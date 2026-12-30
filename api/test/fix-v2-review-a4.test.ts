@@ -34,7 +34,7 @@ describe("V2-3: the new editor's value picker is titled Insert a value", () => {
     expect(VAR_PICKER_SCRIPT).toContain("'Insert a variable'");
     const document = miniDocument(renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: ["part-text"] }));
     const fetch = vi.fn(async () => new Response(null, { status: 404 }));
-    runInNewContext(inspectorClientScript(), { document, window: {matchMedia}, matchMedia, fetch });
+    runInNewContext(inspectorClientScript(), { document, window: { addEventListener() {}, matchMedia}, matchMedia, fetch });
     // The picker as dynamic/var-picker.ts init() builds it, and a "+ Value" button that opens it.
     const picker = document.createElement("dialog");
     picker.setAttribute("id", "lg-dyn-var-picker");

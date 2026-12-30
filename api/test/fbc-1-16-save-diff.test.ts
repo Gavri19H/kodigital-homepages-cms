@@ -64,7 +64,7 @@ function page(island = "", globals: Record<string, unknown> = {}) {
   panel.hidden = true;
   panel.innerHTML = renderControl(sectionControl, sectionBinding);
   document.querySelector("[data-insp-root]")!.appendChild(panel);
-  const window = {} as { __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client };
   new Script(island + "\n" + inspectorClientScript()).runInNewContext({ document, window, ...globals });
   const client = window.__LG_INSPECTOR__;
   const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;

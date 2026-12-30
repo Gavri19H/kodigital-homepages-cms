@@ -71,7 +71,7 @@ describe.skipIf(!hasSqlite)("saved theme conformance", () => {
 
       vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue(input.specs);
       const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: [colours.id] }));
-      const window = {} as { __LG_INSPECTOR__: {
+      const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
         populate(entry: string, record: ThemeRecord, target: { owner: "theme" }): void;
         collect(record: ThemeRecord): { record: ThemeRecord; changed: boolean };
         collectOwners(): unknown[];

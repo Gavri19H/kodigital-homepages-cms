@@ -76,6 +76,7 @@ function open(node: Part) {
   const document = miniDocument("<main>" + html + "</main>");
   const groups: Record<string, unknown> = {};
   const window = {
+    addEventListener() {},
     __LG_STUDIO_DYN__: { _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; } },
   } as { __LG_INSPECTOR__?: Inspector; __LG_STUDIO_DYN__: object };
   const context = { document, window, Event };

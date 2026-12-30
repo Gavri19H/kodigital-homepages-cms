@@ -42,7 +42,7 @@ beforeAll(() => {
 });
 function open(node: Node, suffix: string) {
   const document = miniDocument("<main>" + html + "</main>");
-  const window = {} as { __LG_INSPECTOR__: { select(node: Node): void; collect(node: Node): {record: Node; changed: boolean}; studio: object } };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: { select(node: Node): void; collect(node: Node): {record: Node; changed: boolean}; studio: object } };
   script.runInNewContext({ document, window, Event });
   const api = window.__LG_INSPECTOR__;
   api.studio = { selected: () => node, state: () => ({ content: { components: [node] } }), on() {} };
@@ -211,7 +211,7 @@ it("re-entering the current default dwell keeps an explicit three-second value a
 
 it("gives a Story newly inserted in inspector v2 its catalogue gestures, progress and transition without changing stored rows", () => {
   const document = miniDocument("<main>" + html + "</main>");
-  const window = {} as { __LG_INSPECTOR__: { seedNewPart(type: string): Props } };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: { seedNewPart(type: string): Props } };
   script.runInNewContext({ document, window, Event });
   const tile = dynLibraryTiles().find(item => item.defaultType === "Story")!.defaultProps!;
   const inserted = story({ ...window.__LG_INSPECTOR__.seedNewPart("Story"), ...structuredClone(tile) });

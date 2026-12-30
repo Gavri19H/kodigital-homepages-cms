@@ -36,7 +36,7 @@ const clientScript = new Script(inspectorClientScript());
 
 function open(node: Node) {
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: 16, sectionPublicId: "lgs_walk" }, { entries: [toast] }));
-  const window = {} as { __LG_INSPECTOR__: {
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
     populate(entry: string, record: object): void;
     collect<T>(record: T): { record: T; changed: boolean };
     changes(): { path: string; control: string }[];
@@ -93,7 +93,7 @@ it.each([
 ])("after Reset the toast says: %s", async (sentence, reply) => {
   const node = structuredClone(realQuestion);
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: 16, sectionPublicId: "lgs_walk" }, { entries: [toast] }));
-  const window: any = { funnelContext: null };
+  const window: any = { addEventListener() {}, funnelContext: null };
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => reply
     ? Response.json(reply, { headers: { ETag: '"r-one"' } }) : new Response("no", { status: 500 }));
   clientScript.runInNewContext({ document, window, fetch });

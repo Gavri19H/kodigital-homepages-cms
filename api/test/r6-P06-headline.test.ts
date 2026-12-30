@@ -54,7 +54,7 @@ function open(entry: string, node: LeadgenComponentNode, paint?: (part: LeadgenC
   placeAfter(doc);
   const list = [node];
   const selectedNode = () => list[0]!;
-  const context = { document: doc, window: {}, selectedNode, ...(paint && {
+  const context = { document: doc, window: { addEventListener() {} }, selectedNode, ...(paint && {
     findRef: (id: string) => id === selectedNode().question_id ? { node: selectedNode(), list, index: 0 } : null,
     scheduleCanvasRender: () => paint(selectedNode()),
   }) };

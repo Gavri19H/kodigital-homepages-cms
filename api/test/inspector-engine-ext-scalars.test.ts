@@ -42,7 +42,7 @@ function panel(id: string, binding: Binding, node: Part, otherBindings: Record<s
   vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([{ lane: "1", entries: [entry], bindings, pending: [] }]);
   vi.spyOn(specs, "TYPE_MAPS", "get").mockReturnValue([{ Timer: "part-timer" }]);
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: [entry] }));
-  const window = {} as { __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client };
   const selected = { node };
   new Script(inspectorClientScript()).runInNewContext({ window, document, selectedNode: () => selected.node });
   const client = window.__LG_INSPECTOR__;

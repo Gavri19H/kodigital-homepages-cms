@@ -57,7 +57,7 @@ it("A33 resolves walk-fit's shared first page from Sections and saves only the e
   const state = section(119);
   const location = new URL("https://studio.example/admin/leadgen/sections/" + state.public_id + "/edit?inspector=2");
   const document = miniDocument(renderInspectorV2({ sectionPublicId: state.public_id, quoteId: null, live: true }, { entries: ["screen-settings"] }));
-  const window = { location, __LG_INSPECTOR__: undefined as unknown as {
+  const window = { addEventListener() {}, location, __LG_INSPECTOR__: undefined as unknown as {
     studio: object; funnelContext(): Promise<{ quote_id: number }>; populate(id: string, node: object, ctx: object): void;
     saveOwners(): Promise<{ saved: string[]; failed: unknown[] }>;
   } };
@@ -144,7 +144,7 @@ async function openAddon(id: number) {
   const document = miniDocument("<html><head></head><body><div id=\"legacy\">" + checkoutInspector.html() + "</div>" +
     renderInspectorV2({ quoteId: 16, sectionPublicId: state.public_id, live: true }, { entries: ["part-addon-offer"] }) + "</body></html>");
   const location = new URL("https://studio.example/admin/leadgen/sections/" + state.public_id + "/edit?inspector=2");
-  const window = { location, __LG_INSPECTOR__: undefined as unknown as {
+  const window = { addEventListener() {}, location, __LG_INSPECTOR__: undefined as unknown as {
     select(node: object): void; collect(node: object): { changed: boolean; record: typeof part }; studio: object;
   }, __LG_STUDIO_DYN__: { _groups: {} as Record<string, unknown>, group(key: string, impl: unknown) { this._groups[key] = impl; } } };
   const scope = { document, window, location, URLSearchParams, fetch: request, console, Event, state, mediaSrc: mediaUrl };
@@ -199,7 +199,7 @@ it("A26 uses the visitor text link on P2 and masks and reveals both password fie
   const state = section(113);
   const part = state.content.components.at(-1);
   const document = miniDocument(renderInspectorV2({ quoteId: 16, sectionPublicId: state.public_id, live: true }, { entries: ["part-button"] }));
-  const window = { __LG_INSPECTOR__: undefined as unknown as {
+  const window = { addEventListener() {}, __LG_INSPECTOR__: undefined as unknown as {
     select(node: object): void; collect(node: object): { record: typeof part; changed: boolean };
   } };
   runInNewContext(inspectorClientScript(), { document, window, console });

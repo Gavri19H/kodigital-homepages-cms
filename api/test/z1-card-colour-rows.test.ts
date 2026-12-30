@@ -24,7 +24,7 @@ function open(cardColour?: Record<string, string>) {
   expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
   const document = miniDocument("<body>" + panels + "</body>");
   const groups: Record<string, unknown> = Object.create(null);
-  const scope = { document, window: { __LG_STUDIO_DYN__: { _groups: groups, group(id: string, impl: unknown) { groups[id] = impl; } } } };
+  const scope = { document, window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group(id: string, impl: unknown) { groups[id] = impl; } } } };
   runInNewContext(dynInspectorGroups().find(group => group.key === "card_colour")!.script, scope);
   const inspector: Inspector = client.runInNewContext(scope);
   inspector.select(node);

@@ -50,7 +50,7 @@ type Visual = ReturnType<typeof visual>;
 
 function open({ part, mode }: Case, node: Visual) {
   const document = miniDocument(html);
-  const window = {} as { __LG_INSPECTOR__: {
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
     select(node: Visual): void;
     collect(node: Visual): { changed: boolean; record: Visual };
   } };

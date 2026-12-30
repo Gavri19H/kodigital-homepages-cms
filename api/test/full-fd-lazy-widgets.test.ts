@@ -56,7 +56,7 @@ it("moves every full-editor widget script into the chunk and keeps the rest inli
 
 function inspectorPage(chunkFile = lazyWidgetChunkFile()) {
   const document = miniDocument(renderInspectorV2({ quoteId: null, sectionPublicId: "lgs_x", live: false }, { entries: [entry] }));
-  const window = { location: { search: "" } } as Record<string, any>;
+  const window = { addEventListener() {}, location: { search: "" } } as Record<string, any>;
   const requests: string[] = [];
   const fetch = vi.fn(async (url: string) => {
     requests.push(url);

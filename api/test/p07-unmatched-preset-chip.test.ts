@@ -30,7 +30,7 @@ const cases: Array<{ id: string; node: Partial<Part>; none: string; pick: string
 function panel(id: string, first: Part) {
   const entry = id.split("/")[0]!;
   const document = miniDocument(renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: [entry] }));
-  const window = {} as { __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client };
   let selected = first;
   new Script(inspectorClientScript()).runInNewContext({ window, document, selectedNode: () => selected });
   const client = window.__LG_INSPECTOR__;

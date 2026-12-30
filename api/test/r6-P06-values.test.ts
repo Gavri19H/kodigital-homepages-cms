@@ -90,7 +90,7 @@ function open(node: LeadgenComponentNode, entry: string, section?: Record<string
   document.createElement = tag => equip(create(tag));
   const groups: Record<string, unknown> = {};
   const search = quoteId ? "?quote_id=" + quoteId : "";
-  const window = { location: { search, href: "http://127.0.0.1:9106/admin/leadgen/sections/71/edit" + search }, __LG_STUDIO_DYN__: {
+  const window = { addEventListener() {}, location: { search, href: "http://127.0.0.1:9106/admin/leadgen/sections/71/edit" + search }, __LG_STUDIO_DYN__: {
     _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; },
   } };
   const state = { content: { components: [node] }, public_id: sectionId };

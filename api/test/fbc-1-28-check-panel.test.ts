@@ -106,7 +106,7 @@ function mount(id: string | null, read = vi.fn((path: string, init: RequestInit)
   const local = vi.fn((): { qid: string; message: string }[] => []);
   const select = vi.fn((qid: string) => window.__LG_INSPECTOR__.select(qid === copy.question_id ? copy : null));
   const openSection = vi.fn((_tab: string) => true);
-  const window = { __LG_INSPECTOR__: { select: (_part: typeof copy | null) => {} }, __studio: { openSection } };
+  const window = { addEventListener() {}, __LG_INSPECTOR__: { select: (_part: typeof copy | null) => {} }, __studio: { openSection } };
   // Run the shipped studio.select/openTab adapters and engine tab handler.
   // The canvas selection supplies its picked node; all findings arrive through the admin router.
   runInNewContext([

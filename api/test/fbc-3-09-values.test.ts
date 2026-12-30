@@ -105,7 +105,7 @@ function openEditor(node: Question) {
   const create = document.createElement;
   document.createElement = tag => Object.assign(create(tag), { insertAdjacentElement: afterEnd });
   const studio = { ...studioEvents, state: () => section, selected: () => node };
-  const window = {} as { __LG_INSPECTOR__: {
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
     studio: typeof studio;
     select(part: Question): void;
     collect(part: Question): { changed: boolean; record: Question };

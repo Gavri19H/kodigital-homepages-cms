@@ -44,7 +44,7 @@ function listPanel(id: string, settings: Extract<ListConfig, { mode: "values" }>
     { lane: "4", entries: [entryId], bindings: { [id]: binding, ...siblings }, pending: [] },
   ]);
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: options.quoteId ?? null, sectionPublicId: null }, { entries: [entryId] }));
-  const window = {} as { __LG_INSPECTOR__: Inspector };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Inspector };
   new Script(inspectorClientScript()).runInNewContext({ window, document, fetch: options.fetch });
   const api = window.__LG_INSPECTOR__;
   const slot = document.querySelector('[data-insp-widget-slot="list"]')!;

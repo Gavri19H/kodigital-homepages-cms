@@ -78,7 +78,7 @@ describe("FULL-U4 B3b — a half-filled Show when is never thrown at the page", 
       const document = miniDocument(renderInspectorV2({ sectionPublicId: screen.public_id, quoteId: quote.id, live: true }, { entries: ["section-settings"] }));
       const environment = env(db);
       const client = runInNewContext(inspectorClientScript() + studioRecordsScript() + "\nwindow.__LG_INSPECTOR__", {
-        document, URLSearchParams, window: { sessionStorage: { getItem: () => null, setItem: () => undefined } },
+        document, URLSearchParams, window: { addEventListener() {}, sessionStorage: { getItem: () => null, setItem: () => undefined } },
         fetch: (url: string, init: RequestInit = {}) => admin.request(url, init, environment),
       }) as { studio: unknown; populate(entry: string, section: Section, target: { owner: "section" }): void;
         collectOwners(): { owner: string }[]; saveOwners(): Promise<unknown> };

@@ -160,7 +160,7 @@ async function openPlans(part: object, island: Record<string, unknown> = {}, ver
   const sectionId = versions ? "lgs_01ARZ3NDEKTSV4RRFFQ69G5FAV" : null;
   const html = renderInspectorV2({ quoteId: null, sectionPublicId: sectionId, live: true }, { entries: [entry] });
   const document = miniDocument("<html><head></head><body>" + html + "</body></html>");
-  const window = { location, __LG_INSPECTOR__: undefined as unknown as Inspector, __LG_STUDIO_DYN__: {
+  const window = { addEventListener() {}, location, __LG_INSPECTOR__: undefined as unknown as Inspector, __LG_STUDIO_DYN__: {
     _groups: {} as Record<string, unknown>, group(id: string, impl: unknown) { this._groups[id] = impl; },
   } };
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {

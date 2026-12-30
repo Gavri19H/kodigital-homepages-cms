@@ -45,7 +45,7 @@ function panel(configs: Record<string, ListConfig>) {
   const document = miniDocument(`<div data-insp-root data-insp-live="true"><div data-insp-entry="${entry.id}">${markup}</div></div>
     <script id="lg-inspector-bootstrap">${JSON.stringify({ bindings })}</script>`);
   for (const slot of document.querySelectorAll('[data-insp-widget-slot="list"]')) slot.innerHTML = widgetServerHtml(widget);
-  const window = {} as { __LG_INSPECTOR__: Inspector };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Inspector };
   engine.runInNewContext({ window, document });
   const api = window.__LG_INSPECTOR__;
   const slot = (id: string) => document.querySelector(`[data-insp-control="${id}"] [data-insp-widget-slot="list"]`)!;

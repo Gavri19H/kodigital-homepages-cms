@@ -56,7 +56,7 @@ function page(entries: string[], bindings: Record<string, Binding> = {}) {
     } });
     return [panel.getAttribute("data-insp-entry")!, panel] as const;
   }));
-  const window = {} as { __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client };
   new Script(inspectorClientScript()).runInNewContext({ document, window });
   const panel = (id: string) => panels.get(id)!;
   const field = (id: string) => panel(id.split("/")[0]!).querySelector(`[data-insp-control="${id}"]`)!;

@@ -40,7 +40,7 @@ beforeAll(() => {
 function open(node: Part, entry: string) {
   const document = miniDocument("<body>" + panel + "</body>");
   const groups: Record<string, unknown> = {};
-  const window = { __LG_STUDIO_DYN__: { _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; } } };
+  const window = { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; } } };
   const api = script.runInNewContext({ document, window, Event, URL, selectedNode: () => node,
     MutationObserver: class { observe() {} }, fetch: async () => Response.json({ items: [], choices: {}, groups: [] }) });
   api.select(node);

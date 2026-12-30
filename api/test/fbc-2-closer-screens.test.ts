@@ -56,7 +56,7 @@ function open(record: Section, node?: Part) {
   const group = dynInspectorGroups().find(item => item.key === "continue_timing")!;
   const document = miniDocument(renderInspectorV2({ sectionPublicId: null, quoteId: null, live: false }, { entries: [outline, settings] }));
   const registry: Record<string, unknown> = {};
-  const window = { __LG_STUDIO_DYN__: { _groups: registry, group(key: string, value: unknown) { registry[key] = value; } } };
+  const window = { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: registry, group(key: string, value: unknown) { registry[key] = value; } } };
   const client: Client = runInNewContext(group.script + "\n" + inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", {
     document, window, setContinueMode: (mode: string) => { record.continue_mode = mode; },
     sectionAutoAdvanceEligibility: () => autoAdvanceEligibility(record.content.components.filter(

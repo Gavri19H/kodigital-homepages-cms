@@ -53,7 +53,7 @@ function open(entry: string, node: LeadgenComponentNode, live = false) {
   const groups: Record<string, unknown> = {};
   const state = { content: { components: [node] }, continue_mode: "button" };
   const client: Client = scripts.runInNewContext({ document, state, selectedNode: () => node,
-    window: { confirm: () => true, __LG_STUDIO_DYN__: { _groups: groups, group(key: string, value: unknown) { groups[key] = value; } } } });
+    window: { addEventListener() {}, confirm: () => true, __LG_STUDIO_DYN__: { _groups: groups, group(key: string, value: unknown) { groups[key] = value; } } } });
   client.studio = { selected: () => node, state: () => state, on() {} };
   client.select(node);
   function field(suffix: string) {

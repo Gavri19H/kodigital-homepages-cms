@@ -99,7 +99,7 @@ function island(id: number, qid: string, tab?: string) {
     "  return { state: state, api: inspectorApi, studio: inspectorApi.studio, reopenQuery: reopenQuery };",
     "}());",
   ].join("\n"), {
-    document, URLSearchParams, window: { location: { search: "?inspector=2&q=" + qid + (tab ? "&tab=" + tab : "") } },
+    document, URLSearchParams, window: { addEventListener() {}, location: { search: "?inspector=2&q=" + qid + (tab ? "&tab=" + tab : "") } },
     fetch, deleteSelectedWithUndo: vi.fn(), computeIssues: vi.fn(), showRefusal: vi.fn(), setInspectorTab: vi.fn(),
     confirmSaveMigrationLoss: () => true, ...Object.fromEntries(painters.map(name => [name, vi.fn()])),
   });

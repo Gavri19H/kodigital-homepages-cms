@@ -46,7 +46,7 @@ function open(part: Part, id: string, context = { quoteId: null as number | null
   const seed = context.sectionPublicId ? '<script id="lg-section-data" type="application/json">' +
     JSON.stringify({ public_id: context.sectionPublicId }) + '</script>' : "";
   const document = miniDocument(renderInspectorV2({ live: true, ...context }, { entries: [entry] }) + seed);
-  const window = {} as { __LG_INSPECTOR__: Panel };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Panel };
   new Script(inspectorClientScript()).runInNewContext({ document, window, fetch: fetcher, selectedNode: () => part });
   const inspector = window.__LG_INSPECTOR__;
   inspector.select(part);

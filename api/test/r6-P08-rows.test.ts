@@ -34,7 +34,7 @@ function setup(entryId: string, field: string, mode: string) {
   const slot = doc.querySelector("[data-insp-widget-slot]")!;
   slot.innerHTML = widgetServerHtml(def!);
   type Row = { type: string; question_id: string; props: Record<string, unknown> };
-  const window = {} as { __LG_INSPECTOR__: { populate(entry: string, record: Row): void; collect(record: Row): { record: Row; changed: boolean } } };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: { populate(entry: string, record: Row): void; collect(record: Row): { record: Row; changed: boolean } } };
   const media = vi.fn<(_target: {input: MiniNode; onpick(): void}) => void>();
   new Script(inspectorClientScript()).runInNewContext({ window, document: doc, openMediaPicker: media });
   const api = window.__LG_INSPECTOR__;

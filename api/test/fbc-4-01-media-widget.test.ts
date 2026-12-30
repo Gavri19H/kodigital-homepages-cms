@@ -73,7 +73,7 @@ afterAll(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function page() {
   const document = miniDocument(html);
-  const window = {} as { __LG_INSPECTOR__: Inspector; __LG_STUDIO_DYN__: { _groups: { media: MediaGroup } } };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Inspector; __LG_STUDIO_DYN__: { _groups: { media: MediaGroup } } };
   const dialog = document.getElementById("lg-media-picker")!;
   const applyPick: (key: string) => void = script.runInNewContext({ document, window, Event });
   function field(id = pictureControl) {

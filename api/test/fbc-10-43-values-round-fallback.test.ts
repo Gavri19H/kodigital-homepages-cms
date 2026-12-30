@@ -269,7 +269,7 @@ it("collects chip and text edits through the mounted inspector while keeping unr
   const panel = renderInspectorV2({ live: true, quoteId: 17, sectionPublicId: null }, { entries: ["part-text"] });
   const document = miniDocument(`<body data-lg-quote-id="17"><aside id="lg-studio-inspector"></aside>${panel}</body>`);
   nativeFields(document);
-  const window = {} as { __LG_INSPECTOR__: {
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
     select(part: typeof node): void;
     changes(): { path: string }[];
     collect(part: typeof node): { changed: boolean; record: typeof node };

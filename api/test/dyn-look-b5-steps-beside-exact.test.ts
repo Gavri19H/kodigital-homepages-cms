@@ -38,7 +38,7 @@ describe("Panel", () => {
   afterAll(() => rows.forEach((r, i) => { if (had[i] === undefined) delete r.draws; else r.draws = had[i]; }));
   const part = (look?: Obj) => ({ type: "TextBlock", question_id: "q_one", props: { role: "body", text: "Made-up words", ...(look && { dyn: { text_look: look } }) } }) as Obj;
   function open(record: Obj) {
-    const document = miniDocument(renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: ["part-text"] })), window = {} as Obj;
+    const document = miniDocument(renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: ["part-text"] })), window = { addEventListener() {} } as Obj;
     new Script(inspectorClientScript()).runInNewContext({ window, document, selectedNode: () => record });
     window.__LG_INSPECTOR__.populate("part-text", record);
     const chips = () => document.querySelector(`[data-insp-control="${SIZE}"]`)!.querySelectorAll("[data-insp-option]");

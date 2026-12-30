@@ -33,7 +33,7 @@ function openStylePicker(id: string, node: DynamicComponentNode) {
     select(node: DynamicComponentNode): void;
     collect(node: DynamicComponentNode): { record: DynamicComponentNode; changed: boolean };
     changes(): { path: string }[];
-  } = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+  } = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } });
   const before = JSON.stringify(node);
   inspector.select(node);
   const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;

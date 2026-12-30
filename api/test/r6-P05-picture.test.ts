@@ -48,7 +48,7 @@ function open(path: string, node: LeadgenComponentNode, sectionFetch?: (url: str
     if (input.includes("popups")) return Response.json({ items: [{ name: "Offer", section_public_id: "offer" }] });
     throw new Error(input);
   };
-  const api: Inspector = script.runInNewContext({ document, window: {}, Event, URL, fetch, selectedNode: () => node });
+  const api: Inspector = script.runInNewContext({ document, window: { addEventListener() {} }, Event, URL, fetch, selectedNode: () => node });
   Object.assign(api, { studio: { selected: () => node, state: () => ({ public_id: section, content: { components: [node] } }), on() {} } });
   api.select(node);
   expect(api.collect(node)).toMatchObject({ changed: false, record: node });
@@ -206,7 +206,7 @@ ${inspectorClientScript()}\nwindow.__LG_INSPECTOR__`);
   const document = miniDocument(html);
   const registered: Record<string, unknown> = {};
   const api: Inspector = withGroups.runInNewContext({ document, Event, URL, selectedNode: () => node, openMediaPicker() {},
-    window: { __LG_STUDIO_DYN__: { _groups: registered, group: (key: string, editor: unknown) => { registered[key] = editor; } } } });
+    window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: registered, group: (key: string, editor: unknown) => { registered[key] = editor; } } } });
   Object.assign(api, { studio: { selected: () => node, state: () => ({ public_id: section, content: { components: [node] } }), on() {} } });
   api.select(node);
   expect(api.collect(node)).toMatchObject({ changed: false, record: node });

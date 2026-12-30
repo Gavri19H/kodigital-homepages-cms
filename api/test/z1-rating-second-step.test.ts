@@ -22,7 +22,7 @@ function open() {
   // Rating is a dynamic part type (not in the classic component union).
   const node = { type: "Rating", question_id: "q_rating", props: { stars: 5, size: "large" } } as unknown as Part;
   const document = miniDocument("<body>" + panels + "</body>");
-  const inspector: Inspector = client.runInNewContext({ document, window: {}, console: { error() {}, log() {}, warn() {} } });
+  const inspector: Inspector = client.runInNewContext({ document, window: { addEventListener() {} }, console: { error() {}, log() {}, warn() {} } });
   inspector.select(node);
   const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
   expect(panel.hidden).toBe(false);

@@ -36,7 +36,7 @@ function openInspector(node: LeadgenComponentNode) {
   const entry = entryOf[node.type as keyof typeof entryOf];
   const ctx = { sectionPublicId: null, quoteId: null, live: true };
   const document = miniDocument(engine.renderInspectorV2(ctx, { entries: [entry] }));
-  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} }) as {
+  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } }) as {
     select(node: LeadgenComponentNode): void; changes(): unknown[];
     collect(node: LeadgenComponentNode): { changed: boolean; record: LeadgenComponentNode };
   };

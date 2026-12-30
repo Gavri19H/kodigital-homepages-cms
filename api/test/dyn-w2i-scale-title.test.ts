@@ -24,7 +24,7 @@ function valid(node: unknown) {
 
 function open(node: Node) {
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: [entry] }));
-  const window = {} as { __LG_INSPECTOR__: {
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: {
     select(record: Node): void; collect(record: Node): { changed: boolean; record: Node }; changes(): { path: string }[];
   } };
   new Script(inspectorClientScript()).runInNewContext({ window, document, selectedNode: () => node });

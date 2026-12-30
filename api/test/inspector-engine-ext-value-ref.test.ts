@@ -81,7 +81,7 @@ function page(quoteId: number | null = 17, fetch = vi.fn(async (url: string) =>
   const bindings = { [amount]: binding(amount, "props.number"), [start]: binding(start, "props.start"), [end]: binding(end, "props.end") };
   vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([{ lane: "1", entries, bindings, pending: [] }]);
   const document = miniDocument(renderInspectorV2({ live: true, quoteId, sectionPublicId: null }, { entries }));
-  const window = {} as { __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client };
   new Script(inspectorClientScript()).runInNewContext({ document, window, fetch });
   const client = window.__LG_INSPECTOR__;
   function slot(id = amount) {

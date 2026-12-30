@@ -59,7 +59,7 @@ function open(entry: Entry, node: Part, quoteId: number | null = null) {
     if (url.includes("/screens?")) return Response.json({ screens: [{ id: id === 16 ? popup : "lgs_other", name: "Gift " + id, popup: true }] });
     throw new Error("Unexpected editor request " + url);
   });
-  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, fetch, URLSearchParams });
+  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} }, fetch, URLSearchParams });
   api.populate(name, node);
   expect(api.changes()).toEqual([]);
   expect(JSON.stringify(api.collect(node).record)).toBe(JSON.stringify(node));
@@ -211,7 +211,7 @@ it.each([
   const html = renderInspectorV2({ live: true, quoteId: null, sectionPublicId: sectionId }, { entries: [expected, "part-scratch"] });
   const document = miniDocument('<div id="lg-section-editor" data-section-public-id="' + sectionId + '"></div>' + html);
   const fetch = vi.fn(async () => Response.json({ usage: { variants: [], rules: [] }, answers: [], screens: [] }));
-  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, fetch, URLSearchParams });
+  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} }, fetch, URLSearchParams });
   api.select(node);
   const shown = document.querySelectorAll("[data-insp-entry]").filter(panel => !panel.hidden).map(panel => panel.getAttribute("data-insp-entry"));
   expect(shown).toEqual([expected]);

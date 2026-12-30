@@ -99,7 +99,7 @@ interface Inspector {
 
 function openLook(entry: string, node: LeadgenComponentNode) {
   const document = miniDocument(engine.renderInspectorV2(ctx, { entries: [entry] }));
-  const inspector: Inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+  const inspector: Inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } });
   inspector.select(node);
   const row = document.querySelector(`[data-insp-control="${entry}/style/look"]`)!;
   expect(row.closest("[data-insp-entry]")!.hidden).toBe(false);

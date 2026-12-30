@@ -58,7 +58,7 @@ it("collects and restores the three binary markers and proves only their writer 
   for (const initial of [...choices, inherited]) {
     const node = { type: "TwoButtonYesNo", question_id: "q", props: structuredClone(initial[1]) };
     const document = miniDocument(html);
-    const api = script.runInNewContext({ document, window: {}, selectedNode: () => node });
+    const api = script.runInNewContext({ document, window: { addEventListener() {} }, selectedNode: () => node });
     api.select(node);
     const field = document.querySelector(`[data-insp-control="${control}"]`)!;
     expect(field.getAttribute("data-insp-covered-by")).toBe(source);

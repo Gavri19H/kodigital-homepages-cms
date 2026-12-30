@@ -59,7 +59,7 @@ function page(bindings: Record<string, Binding>, {
   const confirm = vi.fn((_message: string) => false);
   const fetch = vi.fn(fetchUsage);
   let selected: Part;
-  const window = { confirm } as { confirm: typeof confirm; __LG_INSPECTOR__: Inspector };
+  const window = { addEventListener() {}, confirm } as { addEventListener(): void; confirm: typeof confirm; __LG_INSPECTOR__: Inspector };
   new Script(inspectorClientScript()).runInNewContext({ document, window, fetch, selectedNode: () => selected });
   const client = window.__LG_INSPECTOR__;
   Object.assign(client, { studio: { ...studioEvents,

@@ -214,7 +214,7 @@ function openInspector({ row, part }: ReturnType<typeof copyPart>, entry: string
   const state = { public_id: row.public_id, content: { components: [part] }, continue_mode: "button" };
   const context = {
     document, selectedNode: () => part, state, CHOICE_EMOJI_PALETTE: [], openMediaPicker() {},
-    window: { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
+    window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
   };
   const inspector = new Script(`${groupScripts}\n${engine.inspectorClientScript()}\nwindow.__LG_INSPECTOR__`)
     .runInNewContext(context) as Inspector;

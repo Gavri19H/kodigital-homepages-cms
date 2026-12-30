@@ -43,7 +43,7 @@ const pill = { ...box, box_strength: "solid", box_width: "fit_content" };
 function editor(node: Part) {
   const html = renderInspectorV2({ live: true, quoteId: 16, sectionPublicId: null }, { entries: ["part-text"] });
   const document = miniDocument(html);
-  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, Event });
+  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} }, Event });
   api.studio = { ...studioEvents, selected: () => node, state: () => ({ content: { components: [node] } }) };
   api.populate("part-text", node);
   expect(api.collect(node)).toEqual({ changed: false, record: node });

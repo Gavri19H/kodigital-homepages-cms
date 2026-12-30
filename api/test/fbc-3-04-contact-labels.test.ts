@@ -24,7 +24,7 @@ function openInspector() {
     { sectionPublicId: null, quoteId: null, live: true },
     { entries: ["part-name", "part-email", "part-phone"] },
   ));
-  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { window: {}, document });
+  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { window: { addEventListener() {} }, document });
   return { client, document };
 }
 

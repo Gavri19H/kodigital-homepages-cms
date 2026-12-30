@@ -120,7 +120,7 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     const location = { search };
     // C-34: no confirm on a saved-theme edit of a funnel without one (it writes the funnel's own dyn group only).
     const confirm = vi.fn(() => true);
-    const window = { location, confirm } as unknown as { location: typeof location; confirm(): boolean; __LG_INSPECTOR__: Client };
+    const window = { addEventListener() {}, location, confirm } as unknown as { location: typeof location; confirm(): boolean; __LG_INSPECTOR__: Client };
     const context = createContext({ document, window, location, URLSearchParams, fetch });
     new Script(inspectorClientScript()).runInContext(context);
     const client = window.__LG_INSPECTOR__;

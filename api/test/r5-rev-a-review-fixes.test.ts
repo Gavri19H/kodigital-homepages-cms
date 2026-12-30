@@ -37,7 +37,7 @@ async function open(entry: string, node: Node, editorQuote: string | null) {
   const inspector = renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: [entry] });
   const quoteAttr = editorQuote === null ? "" : ` data-lg-quote-id="${editorQuote}"`;
   const document = miniDocument(`<div id="lg-section-editor" data-section-id="111"${quoteAttr}>${inspector}</div>`);
-  const window = {} as { __LG_INSPECTOR__: { select(record: Node): void; collect(record: Node): { changed: boolean; record: Node } } };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: { select(record: Node): void; collect(record: Node): { changed: boolean; record: Node } } };
   const requests: string[] = [];
   const fetch = (url: string) => {
     requests.push(url);
@@ -178,7 +178,7 @@ describe("unit link: a failed questions request says so (MINOR 7)", () => {
     const fetch = vi.fn(async () => ({ ok: false, json: async () => ({}) }));
     const { html, script } = page("16");
     const document = miniDocument(html);
-    const window = {} as { __LG_INSPECTOR__: { select(node: unknown): void; collect(node: unknown): { changed: boolean } } };
+    const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: { select(node: unknown): void; collect(node: unknown): { changed: boolean } } };
     runInNewContext(script, { document, window, fetch });
     const node = walk15();
     window.__LG_INSPECTOR__.select(node);

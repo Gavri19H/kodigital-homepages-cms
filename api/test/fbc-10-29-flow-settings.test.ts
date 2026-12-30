@@ -139,7 +139,7 @@ describe("per-screen settings through the Studio and the real quote areas", () =
       return node;
     } });
     const location = { search };
-    const window = { location, sessionStorage } as { location: typeof location; sessionStorage: typeof sessionStorage; __LG_INSPECTOR__: Client };
+    const window = { addEventListener() {}, location, sessionStorage } as { addEventListener(): void; location: typeof location; sessionStorage: typeof sessionStorage; __LG_INSPECTOR__: Client };
     const calls: Exchange[] = [];
     let inFlight = 0;
     async function fetch(url: string, init: RequestInit = {}) {

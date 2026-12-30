@@ -116,7 +116,7 @@ const script = new Script(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__")
 function open(node: LeadgenComponentNode, record: Section, components: LeadgenComponentNode[] = [deck, button]) {
   const document = miniDocument(html);
   const inspector: Inspector = script.runInNewContext({
-    document, window: {}, selectedNode: () => node, fetch: () => Promise.resolve({ ok: false, json: () => Promise.resolve({}) }),
+    document, window: { addEventListener() {} }, selectedNode: () => node, fetch: () => Promise.resolve({ ok: false, json: () => Promise.resolve({}) }),
     location: { pathname: "/admin/leadgen/sections/" + record.public_id + "/edit", search: "" },
     // The Studio's walkTree (ui-section-studio.ts) visits each container and then its children.
     walkTree: function walkTree(nodes: LeadgenComponentNode[], depth: number, visit: (part: LeadgenComponentNode, depth: number) => void) {

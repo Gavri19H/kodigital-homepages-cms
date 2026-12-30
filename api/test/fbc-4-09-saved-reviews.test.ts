@@ -62,7 +62,7 @@ function panel() {
     requests.push({ method, path: url, ...(init.body !== undefined && { body: JSON.parse(init.body) }) });
     return admin.request(url, { method, headers: init.headers, body: init.body }, env(db));
   };
-  const window = {} as { __LG_INSPECTOR__: Inspector };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Inspector };
   engine.runInNewContext({ window, document, fetch, Promise });
   const api = window.__LG_INSPECTOR__;
   const slot = document.querySelector(`[data-insp-control="${saved}"] [data-insp-widget-slot="list"]`)!;

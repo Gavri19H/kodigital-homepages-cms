@@ -85,7 +85,7 @@ it("draws the Multi-select Look enabled, shows the stored look, and opening or r
   const before = JSON.stringify(node);
   const ctx = { sectionPublicId: null, quoteId: null, live: true };
   const document = miniDocument(engine.renderInspectorV2(ctx, { entries: ["part-multi-select"] }));
-  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} }) as {
+  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } }) as {
     select(node: LeadgenComponentNode): void; changes(): unknown[];
     collect(node: LeadgenComponentNode): { changed: boolean; record: LeadgenComponentNode };
   };

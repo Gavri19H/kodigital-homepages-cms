@@ -41,6 +41,7 @@ function page(extra: Record<string, Binding> = {}, entries = [choice], browser =
   vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([...registeredSpecs, { lane: "1", entries, bindings: extra, pending: [] }]);
   const html = renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries });
   const document = miniDocument(html);
+  Object.assign(browser, { addEventListener() {} });
   const window = browser as { __LG_INSPECTOR__: Inspector };
   const fetch = vi.fn(() => { throw new Error("Unexpected request"); });
   new Script(inspectorClientScript()).runInNewContext({ document, window, fetch });

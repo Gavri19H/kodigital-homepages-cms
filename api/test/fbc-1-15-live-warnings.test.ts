@@ -281,7 +281,7 @@ function inspector(bindings = choiceBindings) {
   const fields = controls.map(c => renderControl(c, bindings[c.id])).join("");
   const document = miniDocument(`<div data-insp-root data-insp-live="true"><div data-insp-entry="choices">${fields}</div></div>
     <script id="lg-inspector-bootstrap">${JSON.stringify({ bindings })}</script>` + renderTabStrip(CATALOGUE[0]!));
-  const window = {} as { __LG_INSPECTOR__: WidgetClient };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: WidgetClient };
   const context = { document, window };
   new Script(inspectorClientScript()).runInNewContext(context);
   const client = window.__LG_INSPECTOR__;

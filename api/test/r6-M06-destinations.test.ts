@@ -170,7 +170,7 @@ async function open(entry: string, node: Node,
   const context = {
     document, selectedNode: () => node, state, setContinueMode: (mode: string) => { state.continue_mode = mode; },
     fetch: api(requests, options.usage ?? [{ quote_public_id: WALK, quote_name: "Walk challenge (CMS build)" }], options.makes),
-    window: { __LG_STUDIO_DYN__: { _groups: studioGroups, group: (key: string, editor: unknown) => { studioGroups[key] = editor; } } },
+    window: { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: studioGroups, group: (key: string, editor: unknown) => { studioGroups[key] = editor; } } },
     setTimeout, clearTimeout, Promise,
     // The rows read their lists once they are on screen; here every row is on screen at once.
     IntersectionObserver: class {

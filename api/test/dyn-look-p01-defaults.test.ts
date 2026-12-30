@@ -80,7 +80,7 @@ function written(node: Node, path: string, value: unknown): Node {
 const page = (node: Node) => ({ html: renderComponent(node as never, getFunnelDesign("default")), data: JSON.stringify(toPublicComponent(node as never)) });
 function open(node: Node, entry: string) {
   const document = miniDocument(engine.renderInspectorV2({ sectionPublicId: null, quoteId: null, live: false }, { entries: [entry] }));
-  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} }) as {
+  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } }) as {
     select(node: Node): void; collect(node: Node): { changed: boolean; record: Node };
   };
   inspector.select(node);

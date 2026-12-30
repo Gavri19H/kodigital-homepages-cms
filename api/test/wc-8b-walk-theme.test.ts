@@ -56,7 +56,7 @@ interface Client {
 }
 function inspector() {
   const document = miniDocument(renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: screens }));
-  const window = {} as { __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Client };
   new Script(themeScreenClientScript("theme")).runInNewContext({ document, window, Event, FormData });
   const client = window.__LG_INSPECTOR__;
   const field = (id: string) => document.querySelector('[data-insp-control="' + id + '"]')!;

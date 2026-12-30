@@ -109,8 +109,8 @@ function page(source: ReturnType<typeof example>, confirmed = true, otherParts: 
   let selectedId = part.question_id;
   const selectedNode = () => section.content.components.find(node => node.question_id === selectedId)!;
   const markDirty = vi.fn();
-  const window = { __studio: lookQuestion(confirm), location: { search: "?inspector=2&funnel=" + row.public_id }, confirm, alert: notify } as
-    { __studio: ReturnType<typeof lookQuestion>; location: { search: string }; confirm: typeof confirm; alert: typeof notify; __LG_INSPECTOR__: Client };
+  const window = { addEventListener() {}, __studio: lookQuestion(confirm), location: { search: "?inspector=2&funnel=" + row.public_id }, confirm, alert: notify } as
+    { addEventListener(): void; __studio: ReturnType<typeof lookQuestion>; location: { search: string }; confirm: typeof confirm; alert: typeof notify; __LG_INSPECTOR__: Client };
   const context = createContext({ document, window, URLSearchParams, setTimeout, clearTimeout, fetch, confirm, alert: notify, showRefusal: notify,
     selectedNode, markDirty });
   new Script(inspectorClientScript()).runInContext(context);

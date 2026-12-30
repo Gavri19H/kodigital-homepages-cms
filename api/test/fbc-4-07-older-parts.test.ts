@@ -118,7 +118,7 @@ it("opens every older type in the real inspector and collects the original bytes
     select(node: LeadgenComponentNode): void;
     collect(node: LeadgenComponentNode): { changed: boolean; record: LeadgenComponentNode };
     changes(): unknown[];
-  } = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+  } = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } });
   const panel = document.querySelector('[data-insp-entry="part-older"]')!;
   for (const node of nodes) {
     const before = JSON.stringify(node);

@@ -64,7 +64,7 @@ function open(node: Chart) {
   expect(entryForNode(node)).toBe(entry);
   const before = JSON.stringify(node);
   const document = miniDocument(html);
-  const client: Inspector = script.runInNewContext({ document, window: {} });
+  const client: Inspector = script.runInNewContext({ document, window: { addEventListener() {} } });
   client.select(node);
   const panel = document.querySelector('[data-insp-entry="part-line-chart"]')!;
   expect(panel.hidden).toBe(false);

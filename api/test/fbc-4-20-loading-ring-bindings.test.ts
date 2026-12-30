@@ -60,7 +60,7 @@ function open(node: Part) {
   valid(node);
   const before = JSON.stringify(node);
   const document = miniDocument(html);
-  const window = {};
+  const window = { addEventListener() {} };
   const client: Inspector = script.runInNewContext({ document, window, Event });
   client.select(node);
   expect(JSON.stringify(node)).toBe(before);

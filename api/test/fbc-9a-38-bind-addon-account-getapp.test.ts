@@ -70,7 +70,7 @@ function panel(entry: string | string[], quoteId: number | null = null,
   const html = renderInspectorV2({ sectionPublicId: null, quoteId, live: true }, { entries });
   const document = miniDocument("<html><body>" + html + "</body></html>");
   const location = new URL("https://studio.example/admin/leadgen/sections/edit?inspector=2");
-  const window = { location, __LG_INSPECTOR__: undefined as unknown as Inspector };
+  const window = { addEventListener() {}, location, __LG_INSPECTOR__: undefined as unknown as Inspector };
   runInNewContext(inspectorClientScript(), { window, document, location, URLSearchParams, fetch: request, Event, console });
   return { document, client: window.__LG_INSPECTOR__ };
 }

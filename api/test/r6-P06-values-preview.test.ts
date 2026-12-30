@@ -73,7 +73,7 @@ it.each([false, true])("draws sampled comparison chips, levels and cells on firs
     url.includes("/example?quote_id=16") ? { text: "7", value: 7 } : { groups: [] }));
   const search = fromFunnel ? "?quote_id=16" : "";
   const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", {
-    document: dom, window: { location: { search, href: "http://127.0.0.1:9106/admin/leadgen/sections/112/edit" + search } }, selectedNode: () => text, URL, URLSearchParams, MutationObserver: Observer, fetch,
+    document: dom, window: { addEventListener() {}, location: { search, href: "http://127.0.0.1:9106/admin/leadgen/sections/112/edit" + search } }, selectedNode: () => text, URL, URLSearchParams, MutationObserver: Observer, fetch,
   });
   api.studio = { state: () => ({ public_id: sectionId, content: { components: parts } }), selected: () => text, on() {} };
   const draw = async (doc: MiniDocument) => {
@@ -140,7 +140,7 @@ it.each([true, false])("draws the default preview with its own draft, jumped scr
     }
     throw new Error("Unexpected preview request " + path);
   });
-  const window = { location: { search: "?quote_id=16", href: "http://127.0.0.1:9106/admin/leadgen/sections/edited/edit?quote_id=16" }, fetch,
+  const window = { addEventListener() {}, location: { search: "?quote_id=16", href: "http://127.0.0.1:9106/admin/leadgen/sections/edited/edit?quote_id=16" }, fetch,
     localStorage: { getItem: (key: string) => key === "lg-studio-preview-pick" ? JSON.stringify({ frame: framed }) : null } };
   const runtime = { document, window, fetch, MutationObserver: Observer, URL, URLSearchParams, setTimeout, clearTimeout };
   const inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", runtime);

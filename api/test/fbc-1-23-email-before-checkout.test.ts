@@ -230,7 +230,7 @@ it.each(["part-checkout", "part-plan-cards"])("renders the selected %s's finding
   } }]);
   const document = miniDocument(renderInspectorV2({ sectionPublicId: pay.public_id, quoteId: quote.id, live: false }, { entries: [entry] }));
   type Inspector = { populate(entry: string, node: Part): void; collect(node: Part): { changed: boolean } };
-  const window = {} as { __LG_INSPECTOR__: Inspector };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Inspector };
   const read = vi.fn((path: string, init: RequestInit) => admin.request(path, init, env));
   new Script(inspectorClientScript()).runInNewContext({ window, document, fetch: read });
   const inspector = window.__LG_INSPECTOR__;

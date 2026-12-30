@@ -210,7 +210,7 @@ it("saves edits from all five real Number catalogue rows through the shared Unit
   expect(spec.bindings[ids[0]!]).toMatchObject({ widget: "units", covers: ids, owns: ["props.dyn.units"] });
   expect(spec.pending.filter(id => ids.includes(id))).toEqual([]);
   const document = miniDocument(renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: ["part-number"] }));
-  const window = {} as { __LG_INSPECTOR__: { select(node: Question): void; collect(node: Question): {record: Question; changed: boolean} } };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: { select(node: Question): void; collect(node: Question): {record: Question; changed: boolean} } };
   runInNewContext(studioDynClient()!.script + inspectorClientScript(), { document, window });
   const saved = savedUnits("units");
   const node = question("units", saved);

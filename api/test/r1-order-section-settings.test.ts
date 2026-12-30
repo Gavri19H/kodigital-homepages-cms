@@ -118,7 +118,7 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
     if (section.design_overrides_json) section.design_overrides = section.design_overrides_json;
     const document = miniDocument(renderInspectorV2({ quoteId: 16, sectionPublicId: publicId, live: true }, { entries: STUDIO_INSPECTOR_ENTRIES }));
     const groups: Record<string, unknown> = {};
-    const window = { location: { search: "" }, __LG_STUDIO_DYN__: {
+    const window = { addEventListener() {}, location: { search: "" }, __LG_STUDIO_DYN__: {
       _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; },
     } };
     const client: Client = runtime.runInNewContext({ document, window, URLSearchParams,

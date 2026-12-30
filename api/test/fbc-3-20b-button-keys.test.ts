@@ -53,7 +53,7 @@ function open(node: LeadgenComponentNode, section: Section | Promise<Section>) {
     node,
   ] as LeadgenComponentNode[] };
   const inspector: Inspector = script.runInNewContext({
-    document, window: {}, selectedNode: () => node,
+    document, window: { addEventListener() {} }, selectedNode: () => node,
     walkTree(nodes: LeadgenComponentNode[], _depth: number, visit: (part: LeadgenComponentNode) => void) {
       flattenComponents(nodes).forEach(visit);
     },

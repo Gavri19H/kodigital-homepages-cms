@@ -76,7 +76,7 @@ function openSection(id: number) {
   const document = miniDocument(html);
   document.readyState = "loading";
   const display = document.querySelector("script[data-insp-display]")!;
-  const window = { confirm: () => true } as { confirm(): boolean; __LG_INSPECTOR__: {
+  const window = { addEventListener() {}, confirm: () => true } as { addEventListener(): void; confirm(): boolean; __LG_INSPECTOR__: {
     studio: { selected(): LeadgenComponentNode | undefined; state(): StudioSectionView; on(event: string, fn: StudioListener): void };
     select(node: LeadgenComponentNode): void;
     collect(node: LeadgenComponentNode): { changed: boolean; record: LeadgenComponentNode };

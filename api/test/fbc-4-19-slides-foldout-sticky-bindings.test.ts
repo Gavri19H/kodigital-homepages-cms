@@ -87,7 +87,7 @@ function open(node: Part, entry: string) {
   valid(node);
   const document = miniDocument("<body>" + panels + "</body>");
   const groups: Record<string, Group> = {};
-  const scope = { document, window: { __LG_STUDIO_DYN__: {
+  const scope = { document, window: { addEventListener() {}, __LG_STUDIO_DYN__: {
     _groups: groups, group(id: string, impl: Group) { groups[id] = impl; },
   } } };
   runInNewContext(groupDef("show_as").script, scope);

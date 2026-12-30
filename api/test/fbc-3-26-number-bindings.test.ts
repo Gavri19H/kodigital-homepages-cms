@@ -215,7 +215,7 @@ it("shows a saved custom size, seeds only a new Number and removes only the labe
   const html = renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: [entry.id] });
   const document = miniDocument(`<html><body>${html}</body></html>`);
   const groups: Record<string, unknown> = {};
-  const window = { __LG_STUDIO_DYN__: { _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; } } };
+  const window = { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; } } };
   const scripts = dynInspectorGroups().filter(group => ["units", "choice_look"].includes(group.key));
   const inspector: {
     select(node: LeadgenComponentNode): void;

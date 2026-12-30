@@ -80,7 +80,7 @@ it("lists Walk 14 by name on Walk 15's unit link with no quote on the page, and 
   const fetch = vi.fn(async (url: string) => ({ ok: true, json: async () => api(url) }));
   const { html, script } = unitsPage();
   const document = miniDocument(html);
-  const window = {} as { __LG_INSPECTOR__: Inspector };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Inspector };
   runInNewContext(script, { document, window, fetch });
   const node = walk15();
   const original = JSON.stringify(node);
@@ -113,7 +113,7 @@ function openText(node: Part) {
   const html = renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: ["part-text"] });
   const document = miniDocument(`<html><head></head><body><aside id="lg-studio-inspector" hidden></aside>${html}</body></html>`);
   const implementations: Record<string, unknown> = {};
-  const window = { __LG_STUDIO_DYN__: { _groups: implementations, group: (key: string, group: unknown) => { implementations[key] = group; } } };
+  const window = { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: implementations, group: (key: string, group: unknown) => { implementations[key] = group; } } };
   const scope = { document, window, selectedNode: () => node, Event, URL, MutationObserver: class { observe() {} } };
   const definition = dynInspectorGroups().find(group => group.key === "text_look")!;
   expect(definition).toBeDefined();

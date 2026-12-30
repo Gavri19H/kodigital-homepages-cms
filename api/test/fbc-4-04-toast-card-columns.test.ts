@@ -23,7 +23,7 @@ type Inspector = {
 
 function openInspector() {
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: "layout" }));
-  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } });
   return { client, document };
 }
 

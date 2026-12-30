@@ -84,7 +84,7 @@ it.each(scalarRows)("part %i %s loads, edits one leaf, and validates inside Walk
   if (suffix.endsWith("steps-down-the-page-appear")) set(part, "props.dyn.limit.gap_s", 0.8);
   expect(errors(part)).toEqual([]);
   const document = miniDocument(html);
-  const api = script.runInNewContext({ document, window: {}, Event, fetch: async () => Response.json({}) });
+  const api = script.runInNewContext({ document, window: { addEventListener() {} }, Event, fetch: async () => Response.json({}) });
   api.select(part);
   const body = JSON.stringify(part);
   expect(api.collect(part).changed).toBe(false);
@@ -174,7 +174,7 @@ async function widgetUi(index: number, props: Record<string, unknown>, quote: nu
       return el;
     };
   }
-  const api = client.runInNewContext({ document, state: {}, MutationObserver: class { observe() {} }, window: { location: { search: "", pathname: "/admin/leadgen/sections/" + section + "/edit" } },
+  const api = client.runInNewContext({ document, state: {}, MutationObserver: class { observe() {} }, window: { addEventListener() {}, location: { search: "", pathname: "/admin/leadgen/sections/" + section + "/edit" } },
     Event, URLSearchParams, fetch: fakeFetch });
   api.select(part);
   await new Promise(resolve => setImmediate(resolve));
@@ -264,7 +264,7 @@ it("offers every catalogue At zero option, Start again included, and stores rest
     ["Go to a screen", "Hide the timer", "Show a message", "Start again"]);
   expect((binding as { unavailable?: string[] }).unavailable ?? []).toEqual([]);
   const document = miniDocument(html);
-  const api = script.runInNewContext({ document, window: {}, Event, fetch: async () => Response.json({}) });
+  const api = script.runInNewContext({ document, window: { addEventListener() {} }, Event, fetch: async () => Response.json({}) });
   const part = node(1);
   api.select(part);
   const field = document.querySelector('[data-insp-control="' + id + '"]')!;

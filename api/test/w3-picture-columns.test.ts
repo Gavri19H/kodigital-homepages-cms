@@ -35,7 +35,7 @@ function stored(name: string, edit?: (node: Record<string, unknown> & { props: R
 
 function open(entry: string, node: LeadgenComponentNode) {
   const document = miniDocument(engine.renderInspectorV2({ sectionPublicId: null, quoteId: null, live: true }, { entries: [entry] }));
-  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} }) as {
+  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: { addEventListener() {} } }) as {
     select(node: LeadgenComponentNode): void; collect(node: LeadgenComponentNode): { changed: boolean; record: LeadgenComponentNode };
     studio?: Record<string, unknown>;
   };

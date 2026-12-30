@@ -159,7 +159,7 @@ function open(entry: string, part: Part) {
   const create = document.createElement;
   document.createElement = tag => Object.assign(create(tag), { insertAdjacentElement });
   const groups: Record<string, Group> = {};
-  const window = { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, group: Group) => { groups[key] = group; } } };
+  const window = { addEventListener() {}, __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, group: Group) => { groups[key] = group; } } };
   const scope = { document, window, selectedNode: () => part, Event, URL, MutationObserver: class { observe() {} } };
   for (const key of ["count_up", "clamp", "highlight", "linked_words", "vars"]) {
     const definition = dynInspectorGroups().find(group => group.key === key)!;
