@@ -598,16 +598,32 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       body.appendChild(bar);
       var current = host.getAttribute("data-look-state") || "normal";
       if (!names.includes(current)) current = "normal";
-      var buttons = chipRow(names.map(function (s) { return s.charAt(0).toUpperCase() + s.slice(1); }), function (i) {
-        return names[i] === current;
-      }, function (i) {
-        current = names[i];
+      var labels = names.map(function (s) { return s.charAt(0).toUpperCase() + s.slice(1); });
+      var pickState = function (name: string): void {
+        current = name;
         host.setAttribute("data-look-state", current);
         names.forEach(function (s) { states[s].hidden = current !== s; });
-        buttons.refresh();
-      });
-      names.forEach(function (s, i) {
-        bar.appendChild(buttons.nodes[i]);
+      };
+      // Up to five states stand in one row of buttons; more than that are a list.
+      if (names.length > 5) {
+        var line = el("div", { "data-look-state-list": "" });
+        var held = el("span", { "data-look-input": "" });
+        var list = el("select", { "data-look-control": "select", "aria-label": "State" });
+        names.forEach(function (s, i) { option(list, s, labels[i]!); });
+        list.value = current;
+        list.addEventListener("change", function () { pickState(list.value); });
+        held.appendChild(list);
+        line.appendChild(el("span", {}, "State"));
+        line.appendChild(held);
+        bar.appendChild(line);
+      } else {
+        var buttons = chipRow(labels, function (i) { return names[i] === current; }, function (i) {
+          pickState(names[i]!);
+          buttons.refresh();
+        });
+        buttons.nodes.forEach(function (node) { bar.appendChild(node); });
+      }
+      names.forEach(function (s) {
         var group = el("div", { "data-look-state-group": s });
         group.hidden = s !== current;
         states[s] = group;

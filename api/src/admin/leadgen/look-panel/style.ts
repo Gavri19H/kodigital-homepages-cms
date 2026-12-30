@@ -43,8 +43,10 @@ export const lookPanelStyles = `
 [data-insp-root] [data-look-input] [data-look-control=colour] > [data-insp-swatch] + select { flex:1 1 150px }
 [data-insp-root] [data-look-input] [data-look-control=colour] > [data-insp-swatch] ~ input { flex:1 1 78px }
 [data-insp-root] [data-look-state-group] > ${ROW}:has([data-look-control=colour]) { grid-column:1/-1 }
-[data-insp-root] [data-look-states] { display:flex; flex-wrap:wrap }
-[data-insp-root] [data-look-states] button { flex:1; padding:5px; font-size:11px }
+[data-insp-root] [data-look-states] { display:flex; flex-wrap:nowrap }
+[data-insp-root] [data-look-states] button { flex:1 1 auto; min-width:0; padding:5px 2px; font:600 10.5px var(--insp-font); white-space:nowrap }
+[data-insp-root] [data-look-state-list] { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; min-width:0; margin:0 }
+[data-insp-root] [data-look-state-list] > span:not([data-look-input]) { flex:1 0 100%; font:600 11px var(--insp-font); color:#6B7486 }
 [data-insp-root] [data-look-state-group]:not([hidden]) { display:contents }
 [data-insp-root] [data-look-state-group] > span { grid-column:1/-1; font:400 10.5px var(--insp-font); color:#8A93A3 }
 [data-insp-root] [data-look-padding] { display:grid; grid-template-areas:". top ." "left centre right" ". bottom ."; grid-template-columns:repeat(3,minmax(0,1fr)); padding:6px; background:#F7F9FC; border:1px solid var(--insp-line); border-radius:7px; text-align:center; align-items:center; font-size:11px }
