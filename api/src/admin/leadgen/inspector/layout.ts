@@ -717,7 +717,7 @@ ${choiceBarScript}    function shape(group) {
     function colourBox(box, palette) {
       var select = box.querySelector('select'), code = box.querySelector('input[type=text]');
       if (!select || !code) return;
-      if (box.matches('[data-look-control=colour]') && !select.inspectorColours) window.__LG_INSPECTOR__?.colourTools?.(select);
+      if (box.matches('[data-look-control=colour]') && !code.readOnly && !select.inspectorColours) window.__LG_INSPECTOR__?.colourTools?.(select);
       if (root.inspectorPalette) theme = root.inspectorPalette;
       if (!theme) {
         var meta = document.getElementById('lg-studio-meta');
