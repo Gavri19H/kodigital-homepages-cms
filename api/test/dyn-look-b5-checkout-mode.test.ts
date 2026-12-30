@@ -51,8 +51,9 @@ describe.skipIf(!hasSqlite)("Mode of a Checkout", () => {
       left.length = 0;
       await editor.page.reload();
       expect(left, "nothing is unsaved, so leaving asks nothing").toEqual([]);
-      // A preview is a POST too, but it stores nothing.
-      expect(editor.writes.slice(writes).filter(write => write.path !== "/api/admin/leadgen/sections/preview")).toEqual([]);
+      // A preview and the editor's own check before Save of this section are POSTs too, but they store nothing.
+      const check = `/api/admin/leadgen/sections/${editor.ids.sections["part-checkout"]}/check-save`;
+      expect(editor.writes.slice(writes).filter(write => write.path !== "/api/admin/leadgen/sections/preview" && !(write.method === "POST" && write.path === check))).toEqual([]);
       expect(editor.part("part-checkout")).toEqual(before);
     }, 60_000);
 

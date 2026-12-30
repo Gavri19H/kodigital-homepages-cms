@@ -253,6 +253,7 @@ const liveAssets = {
   "l3-scratch.36262f17.js": "l3-scratch.d0b2b14c.js",
   "l3-stick.ce80bc5a.js": "l3-stick.afd79e49.js",
   "l6-bars.8e762bb3.js": "l6-bars.cd892ee5.js",
+  "l6-bars.67b3866c.js": "l6-bars.cd892ee5.js",
   "l6-cycle.9f868ee4.js": "l6-cycle.5b39a588.js",
   "l6-progress.ad6bd503.js": "l6-progress.a88a3096.js",
   "l7.03bc00e8.js": "l7.e1442eab.js",

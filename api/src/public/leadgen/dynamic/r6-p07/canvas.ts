@@ -83,7 +83,8 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
         if (!span || typeof span.var !== "string") return token;
         var value = preview.sample!(span, position, count, answers);
         if (!value || !/^-?[0-9]+(?:\.[0-9]+)?$/.test(value)) return token;
-        var chip = '[data-question-id] :is([data-l1-chip="' + key + '"],[data-l1-sample-chip="' + key + '"])';
+        // Two ids: the funnel's own page style, drawn on the canvas too, sizes a timer bar's chips with one id and !important.
+        var chip = ':is([data-question-id],#lg-studio-canvas-render#lg-funnel-root) :is([data-l1-chip="' + key + '"],[data-l1-sample-chip="' + key + '"])';
         style(host!, "font-size:0!important;background:none!important;border:0!important;padding:0!important", chip);
         style(host!, 'content:"' + value + '";font-size:' + (row ? "1rem" : "28px"), chip + "::after");
         return value;
@@ -420,8 +421,12 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     if (show && show.mode === "collapsible" && dyn.display_details) {
       var size: Record<string, string> = { small: ".875rem", medium: "1rem", large: "1.25rem" };
       var details = dyn.display_details;
+      var titles = '[data-component-type="TextBlock"],[data-component-type="QuestionHeadline"],[data-component-type="Subheadline"]';
+      // As on the visitor's page: with no title inside any child, the children fold as one item under the first text part.
+      var flat = slots.some(function (slot) { return slot.querySelector(titles); }) ? [] : slots.filter(function (slot) { return slot.getAttribute("data-component-type"); });
+      var first = flat.length > 1 && flat.find(function (slot) { return ["TextBlock", "QuestionHeadline", "Subheadline"].indexOf(slot.getAttribute("data-component-type")!) !== -1; });
       slots.forEach(function (slot, i) {
-        var title = slot.querySelector('[data-component-type="TextBlock"],[data-component-type="QuestionHeadline"],[data-component-type="Subheadline"]');
+        var title = slot === first ? slot : slot.querySelector(titles);
         if (title && details.title_size_px) style(title, "font-size:var(--lg-fold-title-size)!important");
         else if (title && size[details.title_size]) style(title, "font-size:" + size[details.title_size] + "!important");
         if (title && details.title_weight) style(title, "font-weight:var(--lg-fold-title-weight)!important");

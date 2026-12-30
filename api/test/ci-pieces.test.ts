@@ -128,6 +128,7 @@ describe("the merged result", () => {
       return [...new Set(names)].map(n => `${n} x${names.filter(m => m === n).length}`).join("\n");
     };
     writeFileSync(at("test/known-red.txt"), states(/ = fail$/));
+    writeFileSync(at("test/may-be-red.txt"), "# none\n");
     writeFileSync(at("test/known-skip.txt"), states(/ = (skip|todo)$/));
     rmSync(at(".vitest-reports"), { recursive: true, force: true });
     mkdirSync(at(".vitest-reports"));

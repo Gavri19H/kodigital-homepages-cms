@@ -223,7 +223,7 @@ it.each(writers)("%s uses only %s to write state", (file, setter, receivers, ...
 });
 
 let kit: Awaited<ReturnType<typeof openKit>>;
-let saved: string, quote: string, funnel: string, product: string;
+let saved: string, quote: string, funnel: string, variant: string, product: string;
 beforeAll(async () => {
   kit = await openKit();
   const data = await kit.quote("Marks", [{ headline: "Hello", parts: [
@@ -236,6 +236,7 @@ beforeAll(async () => {
   saved = "sections/" + data.sections[0] + "/edit";
   quote = "quotes/" + data.id + "/edit";
   funnel = data.funnel;
+  variant = data.variant;
   await kit.send("POST", "/quotes/" + data.id + "/funnels", { funnel_name: "Second way" });
   kit.live(data);
   // The Save journey must start with a placement that can actually be copied.
@@ -258,11 +259,32 @@ afterAll(async ({}, file) => {
   expect(ran, "Skipped fixed-marks browser cases").toBe(cases.length);
 });
 
-async function html(path: string) {
-  const response = await kit.ask("/admin/leadgen/" + path, { method: "GET" });
+async function adminHtml(path: string) {
+  const response = await kit.ask(path, { method: "GET" });
   expect(response.status, path).toBe(200);
   return response.text();
 }
+
+function html(path: string) {
+  return adminHtml("/admin/leadgen/" + path);
+}
+
+it("serves rules 512–516 only in their own pages’ stylesheets", async () => {
+  const auction = kit.database.prepare("SELECT public_id FROM leadgen_auctions ORDER BY id LIMIT 1").get().public_id;
+  const offer = kit.database.prepare("SELECT public_id FROM leadgen_offers ORDER BY id LIMIT 1").get().public_id;
+  const pages: [string, number[]][] = [
+    ["/admin/leadgen/auction/" + auction + "/edit", [512]],
+    ["/admin/leadgen/offers/" + offer + "/edit", [513, 514]],
+    ["/admin/leadgen/quotes", [515]],
+    ["/admin/settings", [516]],
+  ];
+  for (const [path, expected] of pages) {
+    const page = (await adminHtml(path)).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+    const css = Array.from(page.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi), m => m[1]).join("\n");
+    const served = pairs.filter(({ id, current }) => id >= 512 && id <= 516 && css.includes(current + "{"));
+    expect(served.map(rule => rule.id), path).toEqual(expected);
+  }
+});
 
 const marks = ["data-lg-editor", "data-here-open", "data-live-notice", "data-funnel-open",
   "data-connectors-active", "data-event-plan", "data-preview-error",
@@ -751,8 +773,12 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])(browse
     await page.locator("#lg-section-save").click();
     await page.locator(dialog + " [data-insp-edit-copy]").waitFor();
     await compare(page, "Save for all again");
-    await press(page, dialog + " [data-insp-edit-copy]");
-    await page.locator(dialog + " [data-personal-list]").waitFor({ state: "attached" });
+    await page.locator(dialog + " [data-insp-edit-copy]").click();
+    const chooser = page.locator(dialog + " select[data-personal-list]:not([hidden])");
+    await chooser.waitFor({ state: "visible" });
+    await chooser.click();
+    await page.keyboard.press("Enter");
+    expect(await chooser.inputValue()).toBe(variant);
     await compare(page, "Edit a copy");
 
     // Hold the page on the copied section by refusing the follow-up save. No
@@ -763,7 +789,7 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])(browse
       public_id: copy, swapped: { variant_public_id: r.request().postDataJSON().for_variant },
     } }));
     await page.route("**/sections/" + copy + "**", r => r.fulfill({ status: 503, json: {} }));
-    await press(page, dialog + " .studio-message-button.is-main");
+    await page.locator(dialog).getByRole("button", { name: "Copy", exact: true }).click();
     await page.waitForFunction(id => (globalThis as any).__LG_INSPECTOR__.studio.state().public_id === id, copy);
     await compare(page, "copy replaces live original", ["data-live-notice", "never cleared", 155]);
   });

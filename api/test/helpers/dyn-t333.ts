@@ -126,8 +126,8 @@ export async function drawn(r: IconRow, widths = [390,1280], canvases = widths):
 }
 export const plain = (v: string) => { const m = /^(?:own_|#)([0-9a-f]{6})$/i.exec(v); return m ? "own_" + m[1]!.toLowerCase() : v; };
 export async function picked(r: IconRow): Promise<string> {
-  const v = await r.control.locator("select").first().inputValue();
-  // The look's row keeps a colour of one's own in its hex box; the list then stands on nothing.
+  const list = await r.control.locator("select").first().inputValue(), v = list === "off-theme" ? "" : list;
+  // The look's row keeps a colour of one's own in its hex box; the list then stands on "Off theme" or on nothing.
   const hex = r.part === "choice" ? await r.control.locator("[data-insp-hex]").first().inputValue() : "";
   if (!v && /^#[0-9a-f]{6}$/i.test(hex)) return plain(hex);
   if (!v || /^Theme/.test(v)) return "theme";

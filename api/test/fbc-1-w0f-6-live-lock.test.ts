@@ -92,6 +92,7 @@ async function openChoice(id: number, confirmSaveMigrationLoss = () => true) {
     between(script, "  function findBoundNode(", "  // The FIRST (top-most) unbound node"),
     between(script, "  function nodeRowId(", "  function countRowMembersInList("),
     between(script, "  function collectSection()", "  // §8.2 save-time warning"),
+    "  var inlineEditing = false;", // no text is being typed on the canvas
     between(script, "  var saveBtn =", "  var archiveBtn ="),
     "var part = state.content.components.find(function (node) { return node.type === 'ButtonAnswerGroup'; });",
     "var selectedQuestionId = part.question_id;",

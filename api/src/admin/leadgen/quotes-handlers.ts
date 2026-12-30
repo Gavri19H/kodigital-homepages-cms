@@ -236,6 +236,7 @@ import type {
   LeadgenSectionRow,
   LeadgenSiteQuoteRow,
 } from "./db-types";
+import { withRequestReadCache } from "./request-read-cache";
 
 // ---------------------------------------------------------------------------
 // small local helpers
@@ -7838,6 +7839,7 @@ interface SectionContentRow {
   public_id: string;
   section_name: string;
   content_json: string;
+  design_overrides_json: string | null;
 }
 
 // Section content rows for MANY sections in ONE round trip.
@@ -7862,7 +7864,7 @@ async function readSectionContentRows(
     if (chunk.length === 0) continue;
     const rows = await db
       .prepare(
-        `SELECT id, public_id, section_name, content_json FROM leadgen_sections WHERE id IN (${chunk.map(() => "?").join(",")})`,
+        `SELECT id, public_id, section_name, content_json, design_overrides_json FROM leadgen_sections WHERE id IN (${chunk.map(() => "?").join(",")})`,
       )
       .bind(...chunk)
       .all<SectionContentRow>();
@@ -7940,6 +7942,14 @@ async function readSelectedOfferIdsBySection(
   return out;
 }
 
+/** The rows `select` finds for these ids, by id: one read however many there are (one JSON value, not one bound value per id). */
+async function readRowsById<T extends { id: number }>(db: D1Database, select: string, ids: Iterable<number>): Promise<Map<number, T>> {
+  const wanted = [...new Set(ids)];
+  if (wanted.length === 0) return new Map();
+  const { results } = await db.prepare(`${select} WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(wanted)).all<T>();
+  return new Map((results ?? []).map((row) => [row.id, row]));
+}
+
 function createDynamicFieldLookup(db: D1Database, quoteId: number) {
   // All variants in this preflight share the quote's provider fields. Load them
   // only if a condition needs a field outside the registered evaluator prefixes.
@@ -8010,6 +8020,15 @@ async function sectionPreflightBlocks(
     readAnswerMapRowsBySection(db, activeSectionIds),
     readSelectedOfferIdsBySection(db, activeSectionIds),
   ]);
+  // Every section's offers in one read, then their active schemas in one.
+  const offerRows = await readRowsById<PreflightOfferRef>(
+    db, "SELECT id, public_id, offer_name, calls_provider_api, active_payload_schema_id FROM leadgen_offers",
+    activeSectionIds.flatMap((id) => [...(selectedOffersBySection.get(id) ?? []), ...(mapRowsBySection.get(id) ?? []).map((r) => r.offer_id)]),
+  );
+  const schemaRows = await readRowsById<{ id: number; public_id: string; schema_json: string | null }>(
+    db, "SELECT id, public_id, schema_json FROM leadgen_offer_payload_schemas",
+    [...offerRows.values()].flatMap((offer) => offer.active_payload_schema_id ?? []),
+  );
 
   for (const s of activeSections) {
     const content = contentRows.get(s.section_id);
@@ -8053,28 +8072,15 @@ async function sectionPreflightBlocks(
     const offerIds = [...new Set([...selectedOfferIds, ...mappedOfferIds])];
     if (offerIds.length === 0) continue;
 
-    // Offer refs + active-schema info (chunked ≤80 — D1 binding rule).
+    // Offer refs + active-schema info. An offer that is gone has neither.
     const offerRefs = new Map<number, PreflightOfferRef>();
-    for (let i = 0; i < offerIds.length; i += 80) {
-      const ids = offerIds.slice(i, i + 80);
-      const marks = ids.map(() => "?").join(",");
-      const rows = await db
-        .prepare(
-          `SELECT id, public_id, offer_name, calls_provider_api, active_payload_schema_id FROM leadgen_offers WHERE id IN (${marks})`,
-        )
-        .bind(...ids)
-        .all<PreflightOfferRef>();
-      for (const r of rows.results ?? []) offerRefs.set(r.id, r);
+    for (const id of offerIds) {
+      const ref = offerRows.get(id);
+      if (ref !== undefined) offerRefs.set(id, ref);
     }
     const offerSchemas = new Map<number, OfferSchemaInfo>();
     for (const [offerId, ref] of offerRefs) {
-      let schemaRow: { public_id: string; schema_json: string | null } | null = null;
-      if (ref.active_payload_schema_id !== null) {
-        schemaRow = await db
-          .prepare("SELECT public_id, schema_json FROM leadgen_offer_payload_schemas WHERE id = ? LIMIT 1")
-          .bind(ref.active_payload_schema_id)
-          .first<{ public_id: string; schema_json: string | null }>();
-      }
+      const schemaRow = ref.active_payload_schema_id === null ? undefined : schemaRows.get(ref.active_payload_schema_id);
       const info = schemaInfoFromJson(schemaRow?.schema_json ?? null);
       offerSchemas.set(offerId, {
         status: "active",
@@ -8164,10 +8170,16 @@ async function computeVariantPreflightBlocks(
   variant: LeadgenFunnelVariantRow,
   hasDynamicField: (field: string) => Promise<boolean>,
 ): Promise<QuoteActivationBlock[]> {
-  const sections = await readVariantSections(db, variant.id);
-  const activeSections = sections.filter((s) => s.status === "active");
-  const blocks = await sectionPreflightBlocks(db, activeSections, hasDynamicField);
+  const [sectionBlocks, auctionBlocks] = await Promise.all([
+    readVariantSections(db, variant.id)
+      .then((sections) => sectionPreflightBlocks(db, sections.filter((s) => s.status === "active"), hasDynamicField)),
+    auctionPreflightBlocks(db, variant),
+  ]);
+  return [...sectionBlocks, ...auctionBlocks];
+}
 
+async function auctionPreflightBlocks(db: D1Database, variant: LeadgenFunnelVariantRow): Promise<QuoteActivationBlock[]> {
+  const blocks: QuoteActivationBlock[] = [];
   // §5.2 "the final auction config invalid" + "any participating dynamic
   // Offer ineligible (§5.1)".
   if (variant.auction_id !== null) {
@@ -8347,7 +8359,8 @@ export async function computeQuoteActivationPreflight(
   db: D1Database, quote: LeadgenQuoteRow, now: number = Date.now(),
   opts?: { site_id?: string | null; cache?: KVNamespace; live?: boolean },
 ): Promise<QuoteActivationPreflight> {
-  const watched = watchReads(db);
+  // Versions and rules ask much the same: one check sends the same read once. Nothing is kept after it.
+  const watched = watchReads(withRequestReadCache(db));
   const isLive = async () => opts?.live || await import("./dynamic/check/live").then(m => m.isLiveQuote(db, quote.id)).catch(() => false);
   let preflight: QuoteActivationPreflight;
   try {
@@ -9243,9 +9256,12 @@ async function computeVariantV25Problems(
   const problems: Problem[] = [];
   // F18: the Vehicle database link / order checks run beside the Maps
   // escalation (independent reads, overlapped), rows in a fixed order.
-  const [mapsProblems, vehicleProblems] = await Promise.all([
+  const [mapsProblems, vehicleProblems, frameSections] = await Promise.all([
     computeMapsNoJobProblems(db, variant),
     computeVehicleLinkProblems(db, quote.id, variant.id),
+    state.frameConfigured ? readVariantSections(db, variant.id).then(async (refs) => ({
+      refs, rows: await readSectionContentRows(db, refs.filter((r) => r.status === "active").map((r) => r.section_id)),
+    })) : null,
   ]);
   problems.push(...mapsProblems, ...vehicleProblems);
   // §10/S5.1: the route_funnel_variant save-time conflict-flag row
@@ -9357,18 +9373,13 @@ async function computeVariantV25Problems(
   // --- section rows — ONLY when the funnel has a configured frame (§14.4:
   // every new check is conditional on the new data existing; with a NULL
   // frame, chrome-in-section stays the save-time warning it is today).
-  if (!state.frameConfigured) return problems;
+  if (frameSections === null) return problems;
 
-  const orderedRefs = await readVariantSections(db, variant.id);
+  const { refs: orderedRefs, rows: sectionRows } = frameSections;
   for (let i = 0; i < orderedRefs.length; i++) {
     const ref = orderedRefs[i];
     if (ref === undefined || ref.status !== "active") continue;
-    const row = await db
-      .prepare(
-        "SELECT public_id, section_name, content_json, design_overrides_json FROM leadgen_sections WHERE id = ? LIMIT 1",
-      )
-      .bind(ref.section_id)
-      .first<Pick<LeadgenSectionRow, "public_id" | "section_name" | "content_json" | "design_overrides_json">>();
+    const row = sectionRows.get(ref.section_id) ?? null;
     if (row === null) continue;
     const slide = i + 1;
     const fixSection = SECTION_EDIT_LINK(row.public_id);

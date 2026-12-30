@@ -1,3 +1,4 @@
+import { until } from "./helpers/page-ready";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding } from "./helpers/cms-design";
@@ -172,7 +173,7 @@ async function design(page: Page, screen: Screen, state = "") {
   const where = file + " " + width + " ";
   await page.evaluate("document.fonts.ready.then(() => window.scrollTo({top:0,behavior:'instant'}))");
   await saveButton(page).scrollIntoViewIfNeeded({ timeout: 6000 });
-  await page.waitForFunction(`(async () => {
+  await until(page, `(async () => {
     const save = [...document.querySelectorAll('button[data-insp-host-save]')].find(e => e.checkVisibility());
     if (!save) return false;
     const before = save.getBoundingClientRect();
@@ -180,7 +181,7 @@ async function design(page: Page, screen: Screen, state = "") {
     const after = save.getBoundingClientRect();
     return after.top >= 0 && after.bottom <= innerHeight && after.top === before.top &&
       after.left === before.left && window.scrollY === 0;
-  })()`, undefined, { timeout: 6000 });
+  })()`, 6000);
   await paint(page);
   const root = await page.locator("[data-builder]:visible").count() ? "[data-builder]" : "body";
   // Offer tabs have their own names. Only the one-row test applies here.

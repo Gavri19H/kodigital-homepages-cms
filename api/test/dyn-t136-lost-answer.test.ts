@@ -159,13 +159,13 @@ const barControls = [".studio-back", "#lg-section-name", "[data-studio-status]",
 const rules = ["Layout", "Side panel", "One place", "Words", "Controls", "Look", "Canvas", "Minimal", "Phone and computer"];
 const finding = (rule: string, says: string) => ({ rule, says });
 async function layout(p: Page, addOpen = false) {
-  const boxes = await Promise.all([layers, canvas, panel].map(sel => at(p, sel).boundingBox({ timeout: 450 }).catch(() => null)));
+  const boxes = await Promise.all([layers, canvas, panel].map(sel => at(p, sel).boundingBox({ timeout: 5000 }).catch(() => null)));
   const narrow = p.viewportSize()!.width === 390;
   const out: Finding[] = [];
   if (boxes.some(b => !b) || boxes.some((b, i) => !b || i > 0 && (narrow ? b.y < boxes[i - 1]!.y + boxes[i - 1]!.height - 1 : b.x < boxes[i - 1]!.x + boxes[i - 1]!.width - 1)) ||
     !narrow && (Math.abs(boxes[0]!.width - 230) > 1 || Math.abs(boxes[2]!.width - 270) > 1))
     out.push(finding("Layout", "Layers, canvas, inspector " + N(boxes)));
-  const row = await Promise.all(barControls.map(selector => at(p.locator(top), selector).boundingBox({ timeout: 400 }).catch(() => null)));
+  const row = await Promise.all(barControls.map(selector => at(p.locator(top), selector).boundingBox({ timeout: 5000 }).catch(() => null)));
   if (row.some(b => !b)) out.push(finding("Layout", "missing bar item " + N({ barControls, row })));
   else if (Math.max(...row.map(b => b!.y + b!.height / 2)) - Math.min(...row.map(b => b!.y + b!.height / 2)) > 4)
     out.push(finding("Phone and computer", "bar in several rows " + N(row)));

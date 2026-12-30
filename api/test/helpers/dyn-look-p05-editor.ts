@@ -64,10 +64,26 @@ export async function startEditor(): Promise<Editor> {
     if (req.isNavigationRequest() && req.frame() === page.mainFrame()) reloading = true;
   });
   page.on("load", () => { reloading = false; });
+  // Leaving the editor sends one request with keepalive, the removal of an empty pop-up. It reaches a real server: 200 of 200
+  // departures. This stand-in for the network goes with the page and handed on 4 of 200, so that one is handed on here.
+  const sent = new Set<unknown>();
+  await page.addInitScript(() => {
+    const { fetch } = globalThis as any;
+    (globalThis as any).fetch = (url: any, init?: any) => fetch(url, init?.keepalive ? { ...init, headers: { ...init.headers, "x-test-keepalive": "1" } } : init);
+  });
+  page.on("requestfailed", req => {
+    const url = new URL(req.url());
+    if (sent.has(req) || url.origin !== ORIGIN || !url.pathname.endsWith("/dyn/l7/new-popup/remove") || !req.headers()["x-test-keepalive"]) return;
+    sent.add(req);
+    writes.push({ method: req.method(), path: url.pathname, body: req.postData() ?? "" });
+    void request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
+  });
   await page.route("**/*", async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.pathname.startsWith("/media/")) return route.fulfill({ contentType: "image/svg+xml", body: PICTURE });
     if (url.origin !== ORIGIN || !url.pathname.includes("/admin/leadgen/")) return route.abort();
+    if (sent.has(req)) return route.abort();
+    sent.add(req);
     if (req.method() !== "GET") writes.push({ method: req.method(), path: url.pathname, body: req.postData() ?? "" });
     const use = req.method() === "POST" && url.pathname === "/api/admin/leadgen/dyn/r6-m02/funnel-look" && req.postDataJSON().save;
     const answer = async () => {

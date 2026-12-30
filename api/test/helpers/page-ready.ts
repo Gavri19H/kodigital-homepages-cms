@@ -154,19 +154,16 @@ export async function ready(page: Page, { most = MOST } = {}): Promise<boolean> 
   } finally { clearTimeout(alarm!); }
 }
 
-const original = Symbol("original frame wait");
+// A fixed wait is only a fixed wait: a test that needs the page at rest calls ready() itself.
 export function exactWait(target: Page | Frame, ms: number): Promise<void> {
-  const frame = "mainFrame" in target ? target.mainFrame() : target;
-  return ((frame as any)[original] ?? frame.waitForTimeout).call(frame, ms);
+  return target.waitForTimeout(ms);
 }
 
-// Page delegates to its main frame. Hook the shared Frame prototype only once.
-export function wrapWait(page: Page, missed: () => void) {
-  const proto = Object.getPrototypeOf(page.mainFrame());
-  if (proto[original]) return;
-  proto[original] = proto.waitForTimeout;
-  proto.waitForTimeout = async function (this: Frame, ms: number) {
-    await exactWait(this, ms);
-    if (!await ready(this.page())) missed();
-  };
+// For a condition that itself takes a few frames. waitForFunction takes the promise of an async function for a yes and
+// never waits (measured 30 Dec); this asks again until the answer is true.
+export async function until(page: Page, condition: string, most: number): Promise<void> {
+  for (const end = performance.now() + most; !await page.evaluate(condition);) {
+    if (performance.now() > end) throw new Error(`not true within ${most} ms: ${condition}`);
+    await exactWait(page, 20);
+  }
 }

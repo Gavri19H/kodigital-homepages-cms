@@ -132,7 +132,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
 
   it("a line break typed into the title stays, in the editor and on the page", async () => {
     await typeTitle("Get your", "gift cards");
-    await save();
+    await Promise.all([waitForSectionSaved(page, 20_000, true), save()]);
     expect.soft((db.prepare("SELECT headline_text FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).headline_text, "stored").toBe("Get your\ngift cards");
     await soon("the editor's page", () => canvasTitle().evaluate(linesOf), ["Get your", "gift cards"]);
     const { preview } = await send("POST", `/variants/${variant}/preview`, { mode: "all", width });
@@ -151,7 +151,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   it("a title with quotes, an ampersand and a closing tag comes back exactly as typed", async () => {
     const words = `5 "best" cards & </textarea> 'more' &amp; <b>`;
     await typeTitle(words);
-    await save();
+    await Promise.all([waitForSectionSaved(page, 20_000, true), save()]);
     expect.soft((db.prepare("SELECT headline_text FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).headline_text, "stored").toBe(words);
     await page.reload();
     await page.locator("[data-outline-path]").first().waitFor();
@@ -272,7 +272,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       await type("Gift card");
       await page.keyboard.press("Enter");
       await soon("its row", async () => /Gift card/.test(await row().innerText()), true);
-      await save();
+      await Promise.all([waitForSectionSaved(page, 20_000, true), save()]);
       expect(name()).toBe("Gift card");
       await page.reload();
       await soon("its row, opened again", async () => /Gift card/.test(await row().innerText().catch(() => "")), true);
@@ -317,12 +317,16 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const part = () => (JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).content_json).components as Obj[]).find(p => p.question_id === "q_pick")!;
     const stored = () => ({ labels: part().choices.map((c: Obj) => c.label), size: part().look?.[ROLE]?.[KEY] });
     const act = (name: string) => page.locator(`[data-studio-act="${name}"]`).first().evaluate((el: any) => el.click());
-    /** Holds back what `mine` names until let go. */
-    const hold = async (url: string, mine: (method: string, body: Obj) => boolean) => {
+    /** Holds back what `mine` names until let go. The page gives a call up after 15 s; that clock stands still from here on:
+     *  the answer waits for the test, however slow the machine, and an answer that never comes is another case. */
+    const hold = async (url: string, mine: (method: string, body: Obj) => boolean, status?: number) => {
+      await page.evaluate("AbortSignal.timeout = () => new AbortController().signal");
       let go = () => {}, held = 0; const gate = new Promise<void>(done => { go = done; });
       await page.route(url, async route => {
-        if (mine(route.request().method(), JSON.parse(route.request().postData() || "{}"))) { held++; await gate; }
-        return route.fallback();
+        if (!mine(route.request().method(), JSON.parse(route.request().postData() || "{}"))) return route.fallback();
+        held++;
+        await gate;
+        return status ? route.fulfill({ status }) : route.fallback();
       });
       return { go, held: () => held };
     };
@@ -378,6 +382,80 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       answer.go();
       await save();
       await expect.poll(stored).toEqual({ labels: ["Orange juice", "Two"], size: 27 });
+    }, 120_000);
+
+    const refuseSize = () => hold("**/looks/plan", (_method, body) =>
+      body?.part?.questionId === "q_pick" && body.role === ROLE && body.changes?.[KEY] === 27, 500);
+    const sizeFailure = () => here().locator(`[data-look-key="${KEY}"] [data-look-status]`).filter({ hasText: "Not changed. Try again." });
+
+    it("Content stays open when a value is refused and through Undo and Redo", async () => {
+      const answer = await refuseSize();
+      const failure = sizeFailure();
+      const content = page.locator('[data-insp-entry="part-choice"]:visible [data-insp-tab="Content"]');
+      await value("27");
+      await expect.poll(answer.held).toBe(1);
+      await tab("Content");
+      expect(await content.isVisible()).toBe(true);
+      answer.go();
+      await failure.waitFor({ state: "attached" });
+      expect(await content.isVisible(), "Content after refusal").toBe(true);
+      expect(await size().inputValue()).toBe("27");
+      expect(await shown()).toEqual(["One", "Two"]);
+      await label(0, "Orange juice");
+      expect(await content.isVisible()).toBe(true);
+      expect(await shown()).toEqual(["Orange juice", "Two"]);
+      for (const [action, first] of [["undo", "One"], ["redo", "Orange juice"]] as const) {
+        await act(action);
+        // The labels can appear before the panel has finished loading the same refusal.
+        await failure.waitFor({ state: "attached" });
+        expect(await content.isVisible(), "Content after " + action).toBe(true);
+        expect(await shown()).toEqual([first, "Two"]);
+      }
+      await pick("q_text");
+      await page.locator('[data-insp-entry="part-text"]').waitFor();
+      await pick("q_pick");
+      await failure.waitFor();
+      expect(await size().isVisible()).toBe(true);
+      expect(await size().inputValue()).toBe("27");
+    }, 120_000);
+
+    it("Save while Undo reads the panel opens Style on the refused size", async () => {
+      const answer = await refuseSize();
+      answer.go();
+      await value("27");
+      await sizeFailure().waitFor();
+      await tab("Content");
+      await label(0, "Orange juice");
+      const read = await hold("**/looks/plan", (_method, body) =>
+        body.part?.questionId === "q_pick" && body.role === ROLE && !body.changes);
+      try {
+        await act("undo");
+        await expect.poll(read.held).toBe(1);
+        expect(await shown()).toEqual(["One", "Two"]);
+        expect(await size().count()).toBe(0);
+        await page.locator("#lg-section-save").click();
+        await expect.poll(answer.held).toBe(2);
+        // Save has heard the refusal again, but the row for it is still missing.
+        await here().locator("[data-look-status]").filter({ hasText: "Not changed. Try again." }).waitFor({ state: "attached" });
+        await page.locator("[data-insp-save-status]").filter({ hasText: /^Waiting for Different here:/ }).waitFor({ state: "hidden" });
+      } finally { read.go(); }
+      await sizeFailure().waitFor({ state: "attached" });
+      expect(await here().isVisible()).toBe(true);
+      expect(await sizeFailure().isVisible()).toBe(true);
+      expect(await size().inputValue()).toBe("27");
+      expect(stored()).toEqual({ labels: ["One", "Two"], size: undefined });
+
+      // With the rows already there, Save must not leave a reveal for the next Undo.
+      await tab("Content");
+      await page.locator("#lg-section-save").click();
+      await sizeFailure().waitFor();
+      await tab("Content");
+      await label(0, "Apple juice");
+      await act("undo");
+      await sizeFailure().waitFor({ state: "attached" });
+      expect(await here().isVisible()).toBe(false);
+      expect(await shown()).toEqual(["One", "Two"]);
+      expect(stored()).toEqual({ labels: ["One", "Two"], size: undefined });
     }, 120_000);
 
     it("labels typed while a Save runs stay and belong to the next Save", async () => {

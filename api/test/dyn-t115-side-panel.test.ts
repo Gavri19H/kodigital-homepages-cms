@@ -19,7 +19,6 @@ import { MAP_ROWS } from "../src/public/leadgen/look/map"
 import { previewRequestBody } from "../src/admin/leadgen/studio/preview"
 const mapping = new Map(MAP_ROWS.map(row => [row.control, row]))
 const widths = [1280, 390] as const
-const groupCount = 16
 type Width = typeof widths[number]
 const partTabs = ["Content", "Style", "Animation", "Show when"]
 const sectionTabs = ["Content", "Timing", "Show when"]
@@ -97,8 +96,15 @@ const viewEntries = new Set(["part-answers-table", "part-answer-toast", "part-po
 const kinds = sample.screens.map(x => x.entry).filter(e => e.startsWith("part-") && e !== "part-defaults")
 const samples = [...kinds, "step", "badge"]
 const sweepParts = [...samples, "Section"]
-const groupSize = Math.ceil(sweepParts.length / groupCount)
-const groupParts = (group:number) => sweepParts.slice(group*groupSize,(group+1)*groupSize)
+// Four neighbours share a sample page (groupedFixture). A case judges all four, or
+// fewer where four take over about 100 seconds: the key is the first of the four.
+const pageSize = 4
+const caseSize: Record<string, number> = {"part-button":1,"part-yes-no":2,"part-date":2,"part-address":2,"part-car":2,
+  "part-headline":2,"part-iconlist":2,"part-create-account":2}
+const slices = (list:string[], size:number) => Array.from({length:Math.ceil(list.length/size)},(_,i)=>list.slice(i*size,(i+1)*size))
+const groups = slices(sweepParts,pageSize).flatMap(four=>slices(four,caseSize[four[0]!] ?? pageSize))
+const groupCount = groups.length
+const groupParts = (group:number) => [...groups[group]!]
 const twiceFor=new Set(["part-headline","part-choice","part-card","part-answer-toast","Section"])
 const location = new Map<string, { screen: string; qid: string }>()
 const keyOf = (part: string) => part.replace(/^part-/, "")
@@ -107,7 +113,8 @@ for (const width of widths) describe(width + "px", () => {
   const sampleCase = (name:string, part:string, tab:string, work:(p:Studio)=>Promise<void>) =>
     caseOf(name,async()=>{ const p = await pick(width,part,tab); await work(p); noSaves(p) })
   if (width===390) sampleCase("T115.1 row 2 Title tabs fit","Title","Content",p=>tabs(p,partTabs))
-  for (const [row, title, key] of [
+  // Group by group: a machine that runs only a piece of this file walks few groups again.
+  for (let group = 0; group < groupCount; group++) for (const [row, title, key] of [
     ["1.1", "all Layers picks fit the 270px panel", "fit"],
     ["1.3", "ordered nonempty tabs and no note-only Step style", "tabs"],
     ["1.7", "twice pressed tabs stay picked without saves", "press"],
@@ -126,17 +133,14 @@ for (const width of widths) describe(width + "px", () => {
   ] as const) {
     if (row === "1.1" && width !== 1280) continue
     const [task, n] = row.split(".")
-    for (let group = 0; group < groupCount; group++) {
-      if(key==="press" && !groupParts(group).some(part=>twiceFor.has(part))) continue
-      // The first metric owns each independent editor. Subsequent rows only
-      // read the completed report. Vitest joins this concurrent block first.
-      const runGroup = key===(width===390 ? "tabs" : "fit") ? it.concurrent : it
-      runGroup("T115." + task + " row " + n + " " + title + " group " + (group + 1), async ({signal}) => {
-        const report = await allParts(width, group, signal)
-        if (report[key].size) throw Error(title + " — " + JSON.stringify(
-          [...report[key]].map(([fault,parts])=>({parts:[...parts],fault}))))
-      }, 600_000)
-    }
+    if(key==="press" && !groupParts(group).some(part=>twiceFor.has(part))) continue
+    // The first metric to run walks the group, later rows only read its report.
+    // One walk at a time: side by side each case also waits for the others.
+    it("T115." + task + " row " + n + " " + title + " group " + (group + 1), async ({signal}) => {
+      const report = await allParts(width, group, signal)
+      if (report[key].size) throw Error(title + " — " + JSON.stringify(
+        [...report[key]].map(([fault,parts])=>({parts:[...parts],fault}))))
+    }, 600_000)
   }
   caseOf("T115.1 row 4 Which funnel has space before the panel heading",async()=>{
     const place=await makeLive(false)
@@ -1069,7 +1073,7 @@ function groupedFixture() {
   for (const [index, id] of samples.entries()) {
     const source = fixture.screens.find(x => x.entry === id)!
     const node = (source.section.content_json as Obj).components[1]
-    const group = Math.floor(index / groupSize)
+    const group = Math.floor(index / pageSize)
     if (!single.has(id) && !leaders.has(group)) leaders.set(group, id)
     const screen = single.has(id) ? id : leaders.get(group)!
     location.set(id, { screen, qid: node.question_id })
@@ -1924,13 +1928,21 @@ async function timingTimeout(p:Studio){
     noSaves(p)
   }finally{release()}
 }
+type Held={failure():unknown;existingResponse():unknown}
+// The page gives a request up after 15 seconds (looks-copy/studio.ts). Answering it later shows nothing about a late answer.
+function alive(request:Held|undefined){
+  const lost=request?.failure()
+  check(request && !lost && !request.existingResponse(),"the held answer was given up by the page before it was let go",
+    request ? lost ?? "already answered" : "no request held")
+}
 async function holdChange(p:Studio,qid:string,key:string){
-  let held=false,done=false,release!:()=>void
+  let held=false,done=false,release!:()=>void,asked!:Held
   const gate=new Promise<void>(ok=>{release=ok})
   await p.route("**/looks/plan*",async route=>{
     const request=route.request(),body=request.postDataJSON()
     if(held || body.part?.questionId!==qid || !Object.hasOwn(body.changes ?? {},key))return route.fallback()
     held=true
+    asked=request
     const response=await s.ask(new URL(request.url()).pathname,{method:request.method(),headers:request.headers(),body:request.postData()})
     const answer=await response.text()
     await gate
@@ -1938,7 +1950,7 @@ async function holdChange(p:Studio,qid:string,key:string){
     done=response.ok && !JSON.parse(answer).refused?.length
   })
   return {release,ready:()=>expect.poll(()=>held,{message:"hold "+key}).toBe(true),
-    finish:async()=>{release();await expect.poll(()=>done,{message:"successful "+key+" response"}).toBe(true);await idlePaint(p)}}
+    finish:async()=>{alive(asked);release();await expect.poll(()=>done,{message:"successful "+key+" response"}).toBe(true);await idlePaint(p)}}
 }
 async function pressedDesktop(device:Locator){
   const state=await device.evaluate((e:any)=>{
@@ -1951,7 +1963,8 @@ async function pressedDesktop(device:Locator){
   same(state,["true","rgb(234, 240, 246)",navy,navy,navy,navy,navy],"Look pressed Desktop colours")
 }
 
-async function retryName(p:Studio,lateEdit?:(first:string)=>Promise<(saved:boolean)=>Promise<void>>){
+// lateEdit does all that is slow before the retry leaves, and hands back the edit itself and what must stand after the answer.
+async function retryName(p:Studio,lateEdit?:(first:string)=>Promise<{edit:()=>Promise<void>;kept:(committed:boolean)=>Promise<void>}>){
   const path=API+"/sections/"+p.place.sec, name=p.locator("#lg-section-name"), save=p.locator("#lg-section-save")
   const otherWrite=async()=>{
     const other=await studio(p.wide,p.place,"live")
@@ -1998,7 +2011,7 @@ async function retryName(p:Studio,lateEdit?:(first:string)=>Promise<(saved:boole
       statuses.push(result.status)
       if(writes.length===1)return route.abort("failed")
     }
-    // Keep the retry in flight while the operator types, even when a read settles it.
+    // Keep the retry in flight while the late edit goes in, even when a read settles it.
     if(lateEdit || method==="PATCH"){
       held=method
       await gate
@@ -2042,9 +2055,11 @@ async function retryName(p:Studio,lateEdit?:(first:string)=>Promise<(saved:boole
     }
     else await name.fill(next)
     const before=stored(p)
+    if(lateEdit)same(before.content.components[2].choices[0].label,"Other window","other label stored")
+    const late=await lateEdit?.(first)
     await press()
     await expect.poll(()=>held).not.toBe("")
-    if(!lateEdit){
+    if(!late){
       same(reads,confirmed,"read the editor view first")
       check(revision && matches[1]===revision,"use the revision just read",{revision,matches})
       same(statuses,[200,200],"both names saved")
@@ -2055,23 +2070,23 @@ async function retryName(p:Studio,lateEdit?:(first:string)=>Promise<(saved:boole
       same(stored(p),{...before,section_name:next},"Medium kept")
       return
     }
-    same(before.content.components[2].choices[0].label,"Other window","other label stored")
-    const retained=await lateEdit(first)
     const clash=line(p,"Changed in another window. Copy your change, reload, then save again.")
+    // The page gives an answer up after 15 seconds (save-fetch.ts): only this one step stands between the retry and its answer.
+    await late.edit()
     const response=p.waitForResponse(r=>new URL(r.url()).pathname===path && r.request().method()==="GET")
     release()
     await (await response).finished()
     await expect.poll(async()=>await clash.count() ? "conflict" : await save.isEnabled() ? "ready" : "").toBe("ready")
     await mark(p)
     same([reads,writes,stored(p)],[confirmed,[{section_name:first}],before],"retry confirms the lost Save without another write")
-    await retained(false)
+    await late.kept(false)
     same(await clash.count(),0,"no conflict on retry")
     await Promise.all([p.waitForEvent("load"),press()])
     await visible(p,"[data-outline-current-section]").first().waitFor()
     same([await stands(line(p,saved)),await clash.count()],["",0],"saved without a warning")
-    await retained(true)
+    await late.kept(true)
     await reopen(p)
-    await retained(true)
+    await late.kept(true)
     check(messages.some(text=>text.includes(saved)) && !messages.some(text=>text.includes("Changed in another window")),
       "observed Saved. and never a conflict from the retry onward",messages)
     same([writes.length,statuses],[2,[200,200]],"one write for the name and one for the later edit")
@@ -2112,46 +2127,50 @@ async function lateSectionSave(width:Width,view:"Answers table"|"Answer toast",r
     const labels=beforeRetry.choices.map((c:Obj)=>c.label)
     const values=beforeRetry.choices.map((c:Obj)=>c.value)
     const draft=table ? p.locator("#lg-section-name") : field
-    if(table)await draft.fill("Evening shore")
     await open()
-    if(!table)await draft.fill("Evening shore")
     const shownName=()=>visible(p,"#lg-section-name").inputValue()
     const ownName=table ? "Evening shore" : first
-    same([await shownName(),await field.inputValue()],[ownName,table ? originalLabel : "Evening shore"],"draft before the retry returns")
-    return async committed=>{
-      const record=stored(p)
-      const lists=record.content.components.filter((node:Obj)=>Array.isArray(node.choices))
-      same(lists.map((node:Obj)=>node.choices.map((c:Obj)=>c.value)),[values],"one stored answer list without duplicates")
-      const current=lists[0]
-      same(current.choices.map((c:Obj)=>c.label),labels,"other window's label kept in storage")
-      same(record.section_name,committed ? ownName : first,"stored name")
-      if(!table)same(current.props.dyn.after_answer.messages[values[0]]?.text,
-        committed ? "Evening shore" : beforeRetry.props.dyn.after_answer.messages[values[0]].text,"stored toast")
-      same(await shownName(),ownName,"name on the page")
-      if(!committed){
-        check(await field.isVisible(),view+" still open after retry",await area(p).innerText())
-        same(await draft.inputValue(),"Evening shore","late draft kept in "+view+" before Save for all")
-        if(table){
-          const label=await field.inputValue()
-          check(label.trim(),"open table label is not blank after retry",label)
-          same(label,choice.choices[0].label,"open table kept its original label before Save for all")
+    return {
+      edit:async()=>{
+        await draft.fill("Evening shore")
+        same(await draft.inputValue(),"Evening shore","late edit in the draft")
+        same([await shownName(),await field.inputValue()],[ownName,table ? originalLabel : "Evening shore"],"draft before the retry returns")
+      },
+      kept:async committed=>{
+        const record=stored(p)
+        const lists=record.content.components.filter((node:Obj)=>Array.isArray(node.choices))
+        same(lists.map((node:Obj)=>node.choices.map((c:Obj)=>c.value)),[values],"one stored answer list without duplicates")
+        const current=lists[0]
+        same(current.choices.map((c:Obj)=>c.label),labels,"other window's label kept in storage")
+        same(record.section_name,committed ? ownName : first,"stored name")
+        if(!table)same(current.props.dyn.after_answer.messages[values[0]]?.text,
+          committed ? "Evening shore" : beforeRetry.props.dyn.after_answer.messages[values[0]].text,"stored toast")
+        same(await shownName(),ownName,"name on the page")
+        if(!committed){
+          check(await field.isVisible(),view+" still open after retry",await area(p).innerText())
+          same(await draft.inputValue(),"Evening shore","late draft kept in "+view+" before Save for all")
+          if(table){
+            const label=await field.inputValue()
+            check(label.trim(),"open table label is not blank after retry",label)
+            same(label,choice.choices[0].label,"open table kept its original label before Save for all")
+          }
+          return
         }
-        return
-      }
-      if(!await field.isVisible())await open()
-      same(await field.inputValue(),table ? "Other window" : "Evening shore","open field on the page")
-      if(!table){
-        const qid=current.question_id
-        await chooseRow(p,qid,"part-choice")
-        const parent=partRow(p,qid)
-        if(await parent.getAttribute("aria-expanded")==="false")await parent.locator("..").locator("[data-outline-toggle]").click()
-        await answers(p)
-        await openTab(p,"Content")
-        await unfoldAll(p)
-      }
-      const shown=visible(area(p),'[data-insp-entry="part-answers-table"] [data-choice-field="label"]')
-      await shown.first().waitFor()
-      same(await shown.evaluateAll((es:any[])=>es.map(e=>e.value)),labels,"one visible answer list with the other window's label")
+        if(!await field.isVisible())await open()
+        same(await field.inputValue(),table ? "Other window" : "Evening shore","open field on the page")
+        if(!table){
+          const qid=current.question_id
+          await chooseRow(p,qid,"part-choice")
+          const parent=partRow(p,qid)
+          if(await parent.getAttribute("aria-expanded")==="false")await parent.locator("..").locator("[data-outline-toggle]").click()
+          await answers(p)
+          await openTab(p,"Content")
+          await unfoldAll(p)
+        }
+        const shown=visible(area(p),'[data-insp-entry="part-answers-table"] [data-choice-field="label"]')
+        await shown.first().waitFor()
+        same(await shown.evaluateAll((es:any[])=>es.map(e=>e.value)),labels,"one visible answer list with the other window's label")
+      },
     }
   })
   const snapshot=async()=>{
@@ -2166,12 +2185,15 @@ async function lateSectionSave(width:Width,view:"Answers table"|"Answer toast",r
         if(node.scrollHeight>node.clientHeight+4 && node.scrollTop<4)node.scrollTop=4
         scroll.push({node,top:node.scrollTop})
       }
+      // Where the field stands on the screen, not how far the page is scrolled: on a slow computer the preview above says
+      // "Could not load the page frame in time." after the Save, 49 px high, and the browser scrolls by as much to hold the field.
+      const at=el.getBoundingClientRect().top
       const value=el.value,start=el.selectionStart,end=el.selectionEnd
       return ()=>({sameBox:el.isConnected && el===doc.activeElement,letters:el.value===value,
         caret:el.selectionStart===start && el.selectionEnd===end,
         folds:folds.length>0 && folds.every(e=>e.isConnected && (e.querySelector(":scope > summary") || e).checkVisibility() &&
           (e.open || e.getAttribute("aria-expanded")==="true")),
-        scroll:scroll.some(s=>s.top>2) && scroll.every(s=>s.node.isConnected && Math.abs(s.node.scrollTop-s.top)<=2)})
+        scroll:scroll.some(s=>s.top>2) && scroll.every(s=>s.node.isConnected) && Math.abs(el.getBoundingClientRect().top-at)<=2})
     })
     return async()=>same([await nested.isVisible(),await back.isVisible(),await read.evaluate(fn=>fn())],
       [true,true,{sameBox:true,letters:true,caret:true,folds:true,scroll:true}],"Controls late Save keeps "+view)
@@ -2252,6 +2274,16 @@ async function nestedTiming(width:Width,view:"Answers table"|"Answer toast",edit
   const choice=structuredClone((sample.screens.find(x=>x.entry===id)!.section.content_json as Obj).components[1])
   const qid=choice.question_id
   const p=await timingTitle(width,"edit",false,choice)
+  const nested=visible(area(p),'[data-insp-entry="'+id+'"]')
+  const field=visible(nested,view==="Answers table" ? '[data-choice-field="label"]' : 'textarea[data-l2="after-message"]').first()
+  const back=button(area(p),/^‹?\s*Back\b/i)
+  // The first opening is slow. It is done here, so that only the short way back to the field stands inside the hold.
+  await selectPart(p,view,"Content")
+  const before=await field.inputValue()
+  const letters=edit ? (view==="Answers table" ? "Morning answer" : "Morning message") : before
+  if(edit)check(letters!==before,"nested edit needs new letters",before)
+  await selectPart(p,"Title","Animation")
+  await awaitLooks(p)
   await jumpToTiming(p)
   await timingDevice(p,false)
   const {wait}=await titleControls(p)
@@ -2260,16 +2292,13 @@ async function nestedTiming(width:Width,view:"Answers table"|"Answer toast",edit
   try{
     await wait.fill("1.6")
     await held.ready()
-    await selectPart(p,view,"Content")
-    const nested=visible(area(p),'[data-insp-entry="'+id+'"]')
-    const field=visible(nested,view==="Answers table" ? '[data-choice-field="label"]' : 'textarea[data-l2="after-message"]').first()
-    const back=button(area(p),/^‹?\s*Back\b/i)
+    // Its row stands open since the first visit and leads straight there.
+    await visible(p,'[data-outline-view="'+id+'"]').first().click()
+    await nested.waitFor()
+    await openTab(p,"Content")
     await field.click()
     const original=(await field.elementHandle())!
-    const before=await field.inputValue()
-    const letters=edit ? (view==="Answers table" ? "Morning answer" : "Morning message") : before
     if(edit){
-      check(letters!==before,"nested edit needs new letters",before)
       await field.selectText()
       await p.keyboard.insertText(letters)
     }
@@ -2277,9 +2306,12 @@ async function nestedTiming(width:Width,view:"Answers table"|"Answer toast",edit
     const position=edit ? 4 : 1
     await caret(field,position)
     const measure=async()=>{
-      const state=await original.evaluate((el:any)=>[el.isConnected,el===el.ownerDocument.activeElement,
-        el.value,el.selectionStart,el.selectionEnd])
-      same([...state,await nested.isVisible(),await back.isVisible()],[true,true,letters,position,position,true,true],
+      const [state,open,canGoBack]=await Promise.all([
+        original.evaluate((el:any)=>[el.isConnected,el===el.ownerDocument.activeElement,
+          el.value,el.selectionStart,el.selectionEnd]),
+        nested.isVisible(),back.isVisible(),
+      ])
+      same([...state,open,canGoBack],[true,true,letters,position,position,true,true],
         "Controls nested focus "+view)
     }
     await measure()
@@ -2410,8 +2442,8 @@ async function pendingHistory(p:Studio){
     await wait.fill("1.8")
     same(await draft(),[1800],"shared Wait while focused")
     await hold.ready()
-    await pickTiming(p,"Button")
-    const again=await pickTiming(p,"Title")
+    await openTiming(p,"Button")
+    const again=await openTiming(p,"Title")
     await proveFault(p,"Controls","lose shared Wait on remount","shared Wait on remount",again,e=>{
       const old=e.value;e.value="0.2";return ()=>{e.value=old}
     },async()=>same(await again.inputValue(),"1.8","Controls shared Wait on remount"))
@@ -2605,8 +2637,9 @@ async function lateTiming(p:Studio,reopenSame=false){
   const qid=location.get(titleEntry)!.qid
   let allowRead!:()=>void,reading=false
   const initial=new Promise<void>(resolve=>{allowRead=resolve})
-  let release!:()=>void, held=false, answered=false
+  let release!:()=>void, held=false, answered=false, asked!:Held
   const gate=new Promise<void>(done=>{release=done})
+  const letGo=()=>{alive(asked);release()}
   await p.route("**/looks/plan*",async route=>{
     const req=route.request(), body=req.postDataJSON()
     if(!reading && !body.changes && body.part?.questionId===qid){
@@ -2616,6 +2649,7 @@ async function lateTiming(p:Studio,reopenSame=false){
     }
     if(held || !body.changes || body.part?.questionId!==qid) return route.fallback()
     held=true
+    asked=req
     const response=await s.ask(new URL(req.url()).pathname,{method:req.method(),headers:req.headers(),body:req.postData()})
     const reply=await response.text()
     await gate
@@ -2654,7 +2688,7 @@ async function lateTiming(p:Studio,reopenSame=false){
       await fresh.fill("1.7")
       await fresh.press("Tab")
       await idlePaint(p)
-      release()
+      letGo()
       await expect.poll(()=>answered,{message:"older Wait released last"}).toBe(true)
       await idlePaint(p)
       await saveReload(p)
@@ -2667,7 +2701,7 @@ async function lateTiming(p:Studio,reopenSame=false){
       },async()=>same(await saved.inputValue(),"1.7","Controls latest Wait after reload"))
       return
     }
-    release()
+    letGo()
     await expect.poll(()=>answered,{message:"Title timing reply delivered"}).toBe(true)
     await idlePaint(p)
     await proveFault(p,"Controls","restore stale Wait while typing","late Title Wait",wait,e=>{
@@ -2836,7 +2870,11 @@ function timelineLabel(p:Page,part:"Title"|"Button"){
   const caption=part==="Button" ? /^Button\s*[-·–]\s*Continue/ : /^Title\s*[-·–]\s*Sample headline/
   return visible(area(p),"[data-timing-part]>[role=button]").filter({hasText:caption})
 }
-async function pickTiming(p:Studio,part:"Title"|"Button",enter=false){
+async function onTimeline(p:Studio,part:"Title"|"Button"){
+  const names=await titleTimeline(p).allInnerTexts()
+  check(names.length===1 && names[0]!.includes(part),"Controls timeline selection "+part,names)
+}
+async function openTiming(p:Studio,part:"Title"|"Button",enter=false){
   const label=timelineLabel(p,part)
   if(enter){
     const action=label.locator("xpath=ancestor-or-self::*[self::button or @tabindex or @role='button'][1]")
@@ -2848,16 +2886,17 @@ async function pickTiming(p:Studio,part:"Title"|"Button",enter=false){
     .locator("xpath=ancestor-or-self::*[.//*[@data-timing-starts] and .//*[@data-timing-wait]][1]")
   await visible(row,"select[data-timing-starts],[data-timing-starts] + [data-choice-bar]").waitFor()
   await expect.poll(()=>visible(row,"[data-timing-desktop]").isEnabled(),{message:part+" Timing supported"}).toBe(true)
-  const selected=titleTimeline(p)
-  await proveFault(p,"Controls","lose timeline selection on "+(enter?"Enter":"click"),"timeline selection",selected,e=>{
-    e.removeAttribute("aria-current")
-    return ()=>e.setAttribute("aria-current","true")
-  },async()=>{
-    const names=await selected.allInnerTexts()
-    check(names.length===1 && names[0]!.includes(part),"Controls timeline selection "+part,names)
-  })
+  await onTimeline(p,part)
   const wait=visible(row,"[data-timing-wait] input,input[data-timing-wait]")
   await wait.waitFor()
+  return wait
+}
+async function pickTiming(p:Studio,part:"Title"|"Button",enter=false){
+  const wait=await openTiming(p,part,enter)
+  await proveFault(p,"Controls","lose timeline selection on "+(enter?"Enter":"click"),"timeline selection",titleTimeline(p),e=>{
+    e.removeAttribute("aria-current")
+    return ()=>e.setAttribute("aria-current","true")
+  },()=>onTimeline(p,part))
   return wait
 }
 async function lateRefusal(p:Studio,destination:"Button Wait"|"Button Content"){
@@ -2876,7 +2915,11 @@ async function lateRefusal(p:Studio,destination:"Button Wait"|"Button Content"){
   try{
     await jumpToTiming(p)
     await timingDevice(p,false)
-    if(timing)await pickTiming(p,"Title")
+    // The page gives an answer up after 15 seconds: the planted loss of the selection is shown before the Title change leaves.
+    if(timing){
+      await pickTiming(p,"Button")
+      await pickTiming(p,"Title")
+    }
     const {wait}=await titleControls(p)
     await wait.fill("1.3")
     await wait.press("Tab")
@@ -2886,14 +2929,14 @@ async function lateRefusal(p:Studio,destination:"Button Wait"|"Button Content"){
       await chooseRow(p,"next","part-button")
       await openTab(p,"Content")
     }
-    const field=timing ? await pickTiming(p,"Button") : label
+    const field=timing ? await openTiming(p,"Button") : label
     if(timing)same(Number(await field.inputValue()),.6,"Button Wait before late refusal")
     await field.fill(typed)
     const original=await field.elementHandle()
-    check(original,"missing focused "+destination,await seen(area(p)))
     const response=p.waitForResponse(r=>r.url().includes("/looks/plan") && r.status()===500 &&
       r.request().postDataJSON().part?.questionId===qid)
     release()
+    check(original,"missing focused "+destination,await seen(area(p)))
     await (await response).finished()
     await idlePaint(p)
     const intact=async()=>{
@@ -2990,12 +3033,13 @@ async function failedDesktop(p:Studio){
 }
 
 async function focusedCard(p:Studio){
-  let release!:()=>void,held=false,delivered=false
+  let release!:()=>void,held=false,delivered=false,asked!:Held
   const gate=new Promise<void>(ok=>{release=ok})
   await p.route("**/looks/plan*",async route=>{
     const req=route.request(), body=req.postDataJSON()
     if(held || body.changes || body.part?.questionId!=="first_card") return route.fallback()
     held=true
+    asked=req
     const response=await s.ask(new URL(req.url()).pathname,{method:req.method(),headers:req.headers(),body:req.postData()})
     const reply=await response.text()
     await gate
@@ -3011,6 +3055,7 @@ async function focusedCard(p:Studio){
     await field.fill("3")
     const original=await field.elementHandle()
     check(original,"Missing original Border width",await seen(area(p)))
+    alive(asked)
     release()
     await expect.poll(()=>delivered,{message:"Card look returned"}).toBe(true)
     await idlePaint(p)
@@ -3074,11 +3119,12 @@ async function namedRefusal(p:Studio){
 async function raceCards(p: Studio, mode: "late" | "cut") {
   function signal() { let resolve!:()=>void; const wait = new Promise<void>(ok=>{resolve=ok}); return {wait,resolve} }
   const gate = signal(), held = signal(), done = signal()
-  let caught = false
+  let caught = false, asked!: Held
   await p.route("**/looks/plan*", async route => {
     const req = route.request(), body = req.postDataJSON()
     if (caught || body.part?.questionId !== "first_card" || body.changes) return route.fallback()
     caught = true
+    asked = req
     const res = await s.ask(new URL(req.url()).pathname, { method: req.method(), headers: req.headers(), body: req.postData() })
     const reply = await res.text()
     held.resolve(); await gate.wait
@@ -3091,6 +3137,7 @@ async function raceCards(p: Studio, mode: "late" | "cut") {
     await openTab(p, "Style")
     await Promise.race([held.wait, exactWait(p, 15_000).then(() => { throw Error("No settings read for first Card " + JSON.stringify(p.sent)) })])
     await cardStyle(p,2); await oneValue(p,"Corners","13")
+    alive(asked)
   } finally { gate.resolve() }
   await done.wait; await awaitLooks(p)
 }

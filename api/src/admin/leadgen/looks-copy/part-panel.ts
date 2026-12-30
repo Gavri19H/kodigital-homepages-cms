@@ -105,7 +105,18 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       }
     }
     const entry = panel.dataset.inspEntry;
-    panel.querySelectorAll("[data-insp-look-held]").forEach((el: any) => { el.hidden = false; });
+    // T320 replaces this list. Picture's Exact height stays visible because Height → Custom focuses its input.
+    const cards = ["exact-card-width", "exact-card-height", "minimum-answer-height"];
+    const masked: Record<string, string[]> = {
+      "part-choice": [...cards, "answer-text-size"], "part-picture-answers": cards, "part-multi-select": cards,
+      "part-yes-no": ["exact-card-width"], "part-dropdown": ["box-fill", "box-text-size", "box-text-weight", "corners"],
+      "part-email": ["exact-box-height", "label-size", "label-weight"], "part-free-text": ["box-fill", "box-corner-radius"], "part-highlight": ["exact-number-size"],
+    };
+    for (const id of masked[entry] || []) {
+      const field = panel.querySelector('[data-insp-control="' + entry + '/style/' + id + '"]');
+      if (field) field.partHeld = field.parentElement.hasAttribute("data-insp-look-held");
+    }
+    panel.querySelectorAll("[data-insp-look-held]").forEach((el: any) => { el.hidden = !!el.firstElementChild?.partHeld; });
     panel.querySelector("[data-insp-look-held-note]")?.remove();
     // The Show when switch already edits dyn.hidden.
     const hide = panel.querySelector('[data-insp-control$="/hide-on-this-screen-the-text-is-kept"]');
@@ -248,6 +259,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     }
   }
   function hold(field: any, permanent = false) {
+    if (field.partHeld !== undefined) return; // The engine owns this row's visibility for the life of the panel.
     let box = field.parentElement;
     if (!box.hasAttribute("data-insp-look-held")) {
       box = doc.createElement("div");
@@ -332,6 +344,13 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     // An enum and its named shortcuts are one choice. Include any values
     // offered only by the exact list (e.g. Justify) in the same bar/list.
     for (const tab of data.model.tabs) for (const preset of tab.presets) {
+      // The shell's empty preset clears the border keys together. Forwarding Theme to the
+      // original instead leaves a touched clear that the inspector replays on the next pick.
+      if (preset.options.some((o: any) => Object.hasOwn(o.values, "box.border.colour")) &&
+          !preset.options.some((o: any) => o.label === "Theme") &&
+          panel.querySelector('[data-insp-control="' + preset.control + '"] [data-insp-option="Theme"]')) {
+        preset.options.push({ label: "Theme", values: {} });
+      }
       const key = preset.field;
       const exact = tab.keys.find((k: any) => k.key === key);
       // The unit list already offers every named gap as well as exact px.
@@ -395,7 +414,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     }
     const single = new Set<any>(); // older fields that stand behind the one control of a Text
     function attachShortcut(field: any, exact: any) {
-      if (single.has(field)) return;
+      if (single.has(field) || field.partHeld) return;
       const marker = doc.createComment("original field");
       const owner = field.parentElement.hasAttribute("data-insp-look-held") ? field.parentElement : field;
       owner.before(marker);
@@ -885,6 +904,12 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (preset) {
         const bar = preset.querySelector('[data-look-control="chips"]');
         if (!bar) continue;
+        const theme = bar.querySelector('[data-look-chip="Theme"]');
+        if (theme && preset.dataset.lookKey === "box.border.colour") {
+          preset.querySelector("[data-look-desktop]")?.addEventListener("click", () => {
+            theme.hidden = preset.dataset.lookEditing.endsWith("@desktop");
+          });
+        }
         const height: any = field.querySelector('[data-insp-widget-slot="r6-m04"]');
         if (height && !bar.heightChips) {
           bar.heightChips = true;

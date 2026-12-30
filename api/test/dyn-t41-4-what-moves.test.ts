@@ -110,11 +110,11 @@ describe.skipIf(!hasSqlite)("T41.4", () => {
     }), T);
     it("row 5", () => run(`4 row 5 at ${width}`, async c => {
       c.look(ed);
+      // The editor still draws after the Save of the set-up; those drawings go through the same spy as the page's.
+      c.ok("the editor has come to rest", await ready(ed));
       for (const [state, on] of [["untouched", null], ["on", true], ["off", false]] as const) {
         if (on !== null) { await settings(ed, f.id, f.funnel, "part-defaults", "Motion"); if (on) { await flip(ed, REDUCE, false); await flip(ed, REDUCE, true); } else await flip(ed, REDUCE, false); await saveSettings(ed); }
         const word = on === false ? "always moves" : "respects"; c.note(`${state}: stored ${JSON.stringify(funnelRow(s, f.funnel).theme.dyn ?? null)}`);
-        // The editor still draws after its own Save; those drawings are not this page's (all of them go through one spy).
-        c.ok(`${state}: the editor has come to rest`, await ready(ed));
         given.length = 0; const p = await s.open(width, 844); await p.goto(`https://one.test/lg/${slug}`); await p.waitForTimeout(500); c.is(`${state}, page`, told(), [`page ${word}`]); await p.context().close();
         ed.sent.length = 0; await openPart(ed, two, f.id, "h2"); // The canvas' own request: a preview of another place can be sent after it.
         for (const drawn of ed.sent.filter(x => /preview$/.test(x.path)).reverse()) { given.length = 0; await s.ask(drawn.path, { method: "POST", headers: { "content-type": "application/json" }, body: drawn.body }); if (told().some(x => x.startsWith("canvas"))) break; }

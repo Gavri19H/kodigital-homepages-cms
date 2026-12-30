@@ -1179,8 +1179,9 @@ describe("look tabs by keyboard and the control-kind helpers (WI-39)", () => {
     choose(roles(), "text muted");
     enter(hex(), "#12ab");
     enter(hex(), "#12abef");
-    expect([roles().value, hex().value]).toEqual(["", "#12ABEF"]);
+    expect([picked(roles()), hex().value]).toEqual(["Off theme · #12ABEF", "#12ABEF"]);
     enter(hex(), "");
+    expect(roles().value).toBe("");
     expect(written).toEqual([["box.fill.colour", "text_muted"], ["box.fill.colour", "#12ABEF"], ["box.fill.colour", null]]);
   });
 

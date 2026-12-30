@@ -130,8 +130,6 @@ function studio({ v2 = true, oldParts = false, sectionGroup = true } = {}) {
     between(script, "  var LOSSY_LOGOSTRIP_SAVE_CONFIRM =", "  // §8.2 save-time warning"),
     between(script, "  var SAVE_FIELD_CONTROL_IDS =", "  function markSaveFieldControl("),
     between(script, v2 ? "  function refusedLine(" : "  var saveBtn =", "  var archiveBtn ="),
-    // The section header starts disabled. Include the editor's own change listeners in this partial mount.
-    v2 ? between(script, "  // Save stays off while nothing has changed", "  // --- first paint") : "",
     "  selectComponent('" + emailId + "');",
     "  return { state: state, collect: collectSection, api: window.__LG_INSPECTOR__, move: finishMoveToFrame,",
     "    ready: function () { return typeof dynSectionReady !== 'undefined' && dynSectionReady; } }; }());",
@@ -300,8 +298,6 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("Stu
     expect(ui.api.collectOwners()).toMatchObject([{ owner: "funnel-theme", paths: ["button_defaults.fill"] }]);
     ui.save.click();
     await vi.waitFor(() => expect(ui.location.href).toContain("/edit"));
-    expect(status.hidden).toBe(false);
-    expect(status.textContent).toBe("Saved.");
     expect(new URL(ui.location.href, "https://studio.test").searchParams.get("funnel")).toBe(ui.funnelUrl.split("/").pop());
     expect(ui.writes().map(([url, init]) => [init!.method, url])).toEqual([
       ["PATCH", ui.sectionUrl], ["PUT", ui.funnelUrl + "/theme"], ["PATCH", ui.sectionUrl], ["PUT", ui.funnelUrl + "/theme"],

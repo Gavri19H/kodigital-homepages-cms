@@ -138,6 +138,7 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
     // Only the first-save scenario needs a planted form with warnings.
     creating ? "" : between(script, "  function collectSection()", "  function renderZeroOffersWarning()"),
     between(script, "  function appendContinueToSectionLink(", "  // Scalar strip fields"),
+    "  var inlineEditing = false;", // no text is being typed on the canvas
     between(script, "  var saveBtn =", "  var archiveBtn ="),
   ].join("\n"), {
     document, window: { location, history: { replaceState }, addEventListener: listen, AbortSignal }, state, URL, URLSearchParams,

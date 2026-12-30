@@ -79,3 +79,27 @@ for (const width of [390, 1280]) {
     } finally { await stage.close(); }
   }, 40_000);
 }
+
+for (const width of [320, 390, 1280]) {
+  it(`the first press on a part leaves the canvas in its place at ${width}, with wider letters too`, async () => {
+    const stage = await openStage({ seedOffers: false });
+    try {
+      const page = await openAt(stage, editSection(await stage.section("Before", [words("Hello"), next()])), width, "#lg-section-save");
+      const canvas = page.locator("#lg-studio-canvas-frame"), text = page.frameLocator("#lg-studio-canvas-frame").locator('[data-question-id="t_words1"]');
+      await text.waitFor();
+      // GitHub's and Windows' letters are wider than a Mac's: there the row of tools broke and the canvas dropped by 32 px.
+      await page.addStyleTag({ content: ".studio-canvas-controls button,.studio-canvas-controls span{letter-spacing:1px!important}" });
+      expect(await ready(page)).toBe(true);
+      const top = (await canvas.boundingBox())!.y;
+      await text.click();
+      await page.locator('[data-toolbar-cluster="structure"] [data-studio-act="move-up"]').waitFor();
+      expect((await canvas.boundingBox())!.y).toBe(top);
+      // Everything in the row stands inside the desk, nothing is cut or lies over its neighbour.
+      expect(await page.locator(".studio-canvas-controls").evaluate(row => {
+        const desk = row.closest(".builder-desk")!.getBoundingClientRect(), all = [...row.querySelectorAll("button")].filter(b => b.getClientRects().length);
+        return all.flatMap((b, i) => { const r = b.getBoundingClientRect(), before = all[i - 1]?.getBoundingClientRect();
+          return r.left < desk.left || r.right > desk.right || b.scrollWidth > b.clientWidth + 1 || before && r.left < before.right - 1 ? [b.textContent + " " + Math.round(r.left) + "-" + Math.round(r.right)] : []; });
+      })).toEqual([]);
+    } finally { await stage.close(); }
+  }, 40_000);
+}

@@ -1899,12 +1899,12 @@ export function renderStudioCanvas(
       // Start with the HTML. The widget script can block Preview from mounting.
       frame.openingTimer = setTimeout(function () {
         frame.style.visibility = '';
-        if (frame.onFrameTimeout) frame.onFrameTimeout();
+        if (frame.onOpeningSlow) frame.onOpeningSlow();
         else {
           frame.openingTimer = 0;
           document.querySelector('[data-preview-status]').textContent = 'Still loading the page frame…';
         }
-      }, 3000);
+      }, 701); // Give fast frames a chance to draw first, but show the section within a second on slow reads.
     })(document.getElementById('lg-studio-canvas-frame'));
     </script>` : renderFrameHintSkeleton("bottom")}
     <div class="studio-canvas-empty" data-studio-canvas-empty${empty ? "" : " hidden"}>${workspace ? "Empty section" : `<p>No components yet.</p><p class="form-help">Add a component from the library on the left, or drag one in.</p>`}</div>
@@ -4932,7 +4932,6 @@ ${ENGINE_WAY_SCRIPT}
   }
   // Register before the adapter's capture listener, which collects the selected part.
   var studioSaveButton = document.getElementById('lg-section-save');
-  var saveOffUnchanged = !!state.public_id;
   var guardInspectorSave;
   var saveWaits = false;
   // From the press until every record of it is answered. Save is off that long; what is typed meanwhile waits for the next press.
@@ -6969,7 +6968,7 @@ ${ENGINE_WAY_SCRIPT}
   // S2-R6-2 (check 7: the canvas is one of the four places): with a funnel picked in the Preview pane and its "Page
   // frame" on, the canvas draws that funnel's frame around the section, as the Preview pane does; else the frameless
   // card. An unresolved choice (undefined) is distinct from a settled frameless choice ('null').
-  var canvasFrameKey;
+  var canvasFrameKey, canvasShownKey; // the choice being drawn, and the one of the drawing that stands
   function canvasFrameContext() {
     var funnel = document.querySelector('[data-preview-in]'), toggle = document.querySelector('[data-preview-frame]');
     if (!funnel || !trimStr(funnel.value) || !toggle || !toggle.checked) { return null; }
@@ -6982,13 +6981,20 @@ ${ENGINE_WAY_SCRIPT}
   function redrawCanvasDraft() {
     if (!drawingCanvasDraft && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
   }
-  inspectorApi.studio.previewContextChanged = function (ready, frameless) {
-    var key = ready ? JSON.stringify(frameless ? null : canvasFrameContext()) : undefined;
-    if (key !== canvasFrameKey) {
+  inspectorApi.studio.typingOnCanvas = function () { return inlineEditing; };
+  inspectorApi.studio.canvasStands = function (funnel) {
+    if (funnel === undefined) { return canvasShownKey !== undefined; }
+    var frame = canvasShownKey && JSON.parse(canvasShownKey);
+    return !!frame && frame.funnel_public_id === funnel;
+  };
+  inspectorApi.studio.previewContextChanged = function (ready, frameless, again) {
+    // Until the next choice is known the canvas stays in the frame it stands in, and draws edits there.
+    var key = ready ? JSON.stringify(frameless ? null : canvasFrameContext()) : canvasShownKey;
+    if (again || key !== canvasFrameKey) {
       canvasFrameKey = key;
       // Invalidate in-flight and press-held paints as soon as the choice changes.
-      if (!ready) { canvasModelRev += 1; return true; }
       scheduleCanvasRender();
+      if (!ready) { return true; }
       inspectorApi.studio.flushCanvas();
       return true;
     } else if (ready && /"(button_look|hidden_typing|Checkout|Visual|Rating)"/.test(JSON.stringify(state.content))) {
@@ -10688,8 +10694,10 @@ ${inspector ? `  function renderBindBanner() {
   // would paint older content and wind the shown revision back, so the
   // canvas stayed "behind" and ignored every click (review 7 F7-1).
   function acceptCanvasPaint(rev) {
-    if (rev < canvasShownRev${inspector ? " || rev < canvasModelRev || inlineEditing" : ""}) { return false; }
-    canvasShownRev = rev;
+    if (rev < canvasShownRev${inspector ? " || rev < canvasModelRev" : ""}) { return false; }
+${inspector ? `    // Words being typed on the canvas are never drawn over: it is drawn again when they are done.
+    if (inlineEditing) { scheduleCanvasRender(); return false; }
+` : ""}    canvasShownRev = rev;
     return true;
   }
   // A choice action on a canvas that is behind is not taken — and says so.
@@ -10798,7 +10806,7 @@ ${inspector ? `  function renderBindBanner() {
       }
       var paintNow = function () {
         if (typeof acceptCanvasPaint !== 'undefined' && !acceptCanvasPaint(renderingRev)) { return; }
-${inspector ? "        region.drawnParts = res.body.preview.drawn_parts;\n" : ""}        region.innerHTML = '<style>' + res.body.preview.css + '</style>' + (res.body.preview.html || res.body.preview.desktop || '');
+${inspector ? "        region.drawnParts = res.body.preview.drawn_parts;\n        canvasShownKey = canvasFrameKey;\n" : ""}        region.innerHTML = '<style>' + res.body.preview.css + '</style>' + (res.body.preview.html || res.body.preview.desktop || '');
         if (typeof canvasPaintedJson !== 'undefined') { canvasPaintedJson = canvasBody.content_json; }
         if (typeof canvasBehindNoted !== 'undefined' && canvasBehindNoted && canvasIsCurrent()) { clearCanvasBehindNote(); }
         applyCanvasDecoration();
@@ -24387,6 +24395,7 @@ ${inspector ? `    archiveBtn.addEventListener('click', function () {
       return now[key] !== undefined && JSON.stringify(now[key]) !== JSON.stringify(savedSectionBody[key]);
     });
   }
+  var saveOffUnchanged = false;
   // FULL-U4 (sweep B3b): an edit still half-filled (Create account › Show when › "+ Add condition" before its field)
   // makes collectOwners refuse with its reason, which the field already shows. Asking whether Save has something
   // to write never throws that at the page: nothing is ready to save until the field is picked (or the row removed).

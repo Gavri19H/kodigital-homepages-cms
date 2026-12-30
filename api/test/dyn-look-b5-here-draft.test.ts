@@ -6,6 +6,7 @@ import { headlineStyle, revealSetting, sizeRefusal, colourRefusal, stoppedAt } f
 import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import "../src/admin/router";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Request } from "playwright";
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
 import { SECTION_CHANGED_MESSAGE } from "../src/admin/leadgen/section-revision";
 import { CHANGED_ELSEWHERE } from "../src/admin/leadgen/save-fetch";
@@ -293,18 +294,20 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
   const rows = () => editor.page.locator("[data-outline-qid]").count();
   const press = () => editor.page.locator("#lg-section-save").click();
   const refusedSave = () => stoppedAt(editor.page, "Not changed. Try again.");
+  /** The page gives a request up after 15 s (looks-copy/studio.ts, save-fetch.ts): a later answer shows nothing. */
+  const alive = (asked: Request[]) => expect(asked.map(r => r.failure()), "the held answer was given up by the page before it was let go").toEqual(asked.map(() => null));
   describe.each(["slow", "broken"])("server %s", server => {
-    let answer = () => {};
+    let answer = () => {}; const asked: Request[] = [];
     const cut = async () => {
-      const open = new Promise<void>(done => { answer = done; });
+      asked.length = 0; const open = new Promise<void>(done => { answer = done; });
       await editor.page.route("**/looks/plan", async route => {
         if (!JSON.parse(route.request().postData() ?? "{}").changes) return route.fallback();
         if (server === "broken") return route.abort();
-        await open;
+        asked.push(route.request()); await open;
         return route.fallback();
       });
     };
-    const mend = async () => { answer(); await editor.page.unroute("**/looks/plan"); };
+    const mend = async () => { alive(asked); answer(); await editor.page.unroute("**/looks/plan"); };
     /** Stopped with its reason, or waiting and saying so; stored once the server answers again. */
     const storedAtLast = async (value: number) => {
       if (server === "broken") {
@@ -345,7 +348,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       const was = await rows();
       await act("delete");
       await expect.poll(rows).toBe(was - 1);
-      if (server === "slow") { answer(); await exactWait(editor.page, 300); }
+      if (server === "slow") { alive(asked); answer(); await exactWait(editor.page, 300); }
       await editor.page.locator("[data-studio-undo-toast] button").click();
       await expect.poll(rows).toBe(was);
       await editor.page.locator(`[data-outline-qid="${editor.part(PART).question_id}"] [data-outline-row]`).first().evaluate((el: any) => el.click());
@@ -442,13 +445,13 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     /** Holds back the answers to values typed here, or the section's own save, until let go. */
     const hold = async (what: "answer" | "save") => {
       let go = () => {}; const gate = new Promise<void>(done => { go = done; }), url = what === "answer" ? "**/looks/plan" : "**/sections/lgs_*";
-      let held = 0;
+      let held = 0; const asked: Request[] = [];
       await editor.page.route(url, async route => {
         const req = route.request();
-        if (what === "save" ? req.method() === "PATCH" : JSON.parse(req.postData() ?? "{}").changes) { held++; await gate; }
+        if (what === "save" ? req.method() === "PATCH" : JSON.parse(req.postData() ?? "{}").changes) { held++; asked.push(req); await gate; }
         return route.fallback();
       });
-      return { held: () => held, go: async () => { go(); await editor.page.waitForTimeout(600); await editor.page.unroute(url); } };
+      return { held: () => held, go: async () => { alive(asked); go(); await editor.page.waitForTimeout(600); await editor.page.unroute(url); } };
     };
     const startSave = async () => {
       const save = await hold("save");
@@ -528,15 +531,15 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     const drawnAs = async () => (await Promise.all(editor.page.frames().map(frame => frame.locator("h1, h2, .lg-headline").evaluateAll((els: any[]) => els.map(el => { const css = (globalThis as any).getComputedStyle(el); return css.fontSize + " " + css.fontWeight; })).catch(() => [] as string[])))).flat();
     /** One Save whose answer is held back until let go; then it is the server's own, a refusal (nothing written) or none at all. */
     const lateAnswer = async (ends: "stored" | "refused" | "lost before it was written" | "lost after it was written") => {
-      let go = () => {}, held = 0; const gate = new Promise<void>(done => { go = done; });
+      let go = () => {}, held = 0; const gate = new Promise<void>(done => { go = done; }), late: Request[] = [];
       await editor.page.route("**/sections/lgs_*", async route => {
         if (held || route.request().method() !== "PATCH") return route.fallback();
         if (ends === "refused" || ends === "lost before it was written") {
-          held++; await gate;
+          held++; late.push(route.request()); await gate;
           return ends === "refused" ? route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"Busy. Try again."}' }) : route.abort();
         }
         const fulfill = route.fulfill.bind(route); // the server has written by the time it answers
-        route.fulfill = async options => { held++; await gate; return ends === "stored" ? fulfill(options) : route.abort(); };
+        route.fulfill = async options => { held++; late.push(route.request()); await gate; return ends === "stored" ? fulfill(options) : route.abort(); };
         return route.fallback();
       });
       await press();
@@ -544,7 +547,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       await expect.poll(async () => { if (await all.isVisible()) await all.click(); return held; }).toBe(1);
       expect(plans().map(w => JSON.parse(w.body).changes)).toEqual([{ "text.weight": 700 }]);
       /** Lets the answer go 600 ms later; gives the number of questions asked until then. */
-      return async () => { await exactWait(editor.page, 600); const asked = questions(); go(); return asked; };
+      return async () => { await exactWait(editor.page, 600); const asked = questions(); alive(late); go(); return asked; };
     };
     const reopened = async () => { await editor.open(PART, width); await editor.tab("Style"); await ready(); };
 

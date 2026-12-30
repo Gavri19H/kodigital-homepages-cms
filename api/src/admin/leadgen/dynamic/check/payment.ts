@@ -60,34 +60,32 @@ export const providerIds: CheckRule = async (model, ctx) => {
   ensureDynamicRegistered();
   // Activation can call checkQuoteProblems(db, quote) with no request context.
   const env = ctx.env ?? { ...(await import("cloudflare:workers")).env as Env, DB: ctx.db, ...(ctx.cache && { CACHE: ctx.cache }) };
-  const splits = new Map<string, string[]>();
-  const byOffer = new Map<string, Awaited<ReturnType<typeof offerIdProblems>>>();
+  // The splits side by side, then every offer side by side, each once. The rows keep the order of the Checkouts.
+  const splits = new Map(await Promise.all([...new Set(checkouts.flatMap(({ source }) => "auction" in source ? [source.auction] : []))].map(async id => {
+    const { readAuction } = await import("../l8/auction-handlers");
+    const split = await readAuction(ctx.db, id);
+    // l8/resolve.ts:116–131 resolves active members of an active split, including forced offers.
+    return [id, split?.status === "active" ? split.members.filter(m => m.status === "active").map(m => m.offer) : []] as const;
+  })));
+  const offersOf = (source: CheckoutSource) => "offer" in source ? [source.offer] : splits.get(source.auction)!;
+  const { loadProductOffer } = await import("../../../../public/leadgen/dynamic/l8/store");
+  const byOffer = new Map(await Promise.all([...new Set(checkouts.flatMap(({ source }) => offersOf(source)))]
+    .map(async id => {
+      const [problems, offer] = await Promise.all([offerIdProblems(env, id), loadProductOffer(ctx.db, id)]);
+      const currency = offer?.settings?.currency;
+      return [id, { problems, missingRates: currency?.show === "visitor" && !currency.rates?.length }] as const;
+    })));
   const findings: CheckFinding[] = [];
+  const warned = new Set<string>();
   for (const { section, part, qid, source } of checkouts) {
-    let ids: string[];
-    if ("offer" in source) ids = [source.offer];
-    else {
-      if (!splits.has(source.auction)) {
-        const { readAuction } = await import("../l8/auction-handlers");
-        const split = await readAuction(ctx.db, source.auction);
-        // l8/resolve.ts:116–131 resolves active members of an active split, including forced offers.
-        splits.set(source.auction, split?.status === "active" ? split.members.filter(m => m.status === "active").map(m => m.offer) : []);
+    for (const id of offersOf(source)) {
+      const { problems, missingRates } = byOffer.get(id)!;
+      if (missingRates && !warned.has(id)) {
+        warned.add(id);
+        findings.push({ rule: "provider_id", key: `provider_id.${section}.${part}.${id}.currency`,
+          level: "warning", message: "No exchange rates for the visitor’s currency.", section, qid, tab: "content" });
       }
-      ids = splits.get(source.auction)!;
-    }
-    for (const id of ids) {
-      if (!byOffer.has(id)) {
-        const problems = await offerIdProblems(env, id);
-        const { loadProductOffer } = await import("../../../../public/leadgen/dynamic/l8/store");
-        const offer = await loadProductOffer(ctx.db, id);
-        const currency = offer?.settings?.currency;
-        if (currency?.show === "visitor" && !currency.rates?.length) {
-          findings.push({ rule: "provider_id", key: `provider_id.${section}.${part}.${id}.currency`,
-            level: "warning", message: "No exchange rates for the visitor’s currency.", section, qid, tab: "content" });
-        }
-        byOffer.set(id, problems);
-      }
-      for (const { path, level, message } of byOffer.get(id)!) {
+      for (const { path, level, message } of problems) {
         findings.push({ rule: "provider_id", key: `provider_id.${section}.${part}.${id}.${path}`,
           level, message, section, qid, tab: "content" });
       }
@@ -118,25 +116,25 @@ async function paymentKeyProblem(id: string, ctx: CheckContext, split = false): 
 
 export const paymentKeys: CheckRule = async (model: CheckModel, ctx) => {
   const findings: CheckFinding[] = [];
-  const problems = new Map<string, string | null>();
+  const checkouts: { section: string; index: number; offer: string; qid?: string }[] = [];
   // A saved section can appear in more than one funnel or variant.
   const sections = new Map(model.screens.map(screen => [screen.section, screen.nodes]));
   for (const [section, nodes] of sections) {
-    const checkouts: { offer: string; qid?: string }[] = [];
+    let index = 0;
     walkNodes(nodes, node => {
       const source = node.props?.source;
       if (node.type !== "Checkout" || !isRecord(source) || "auction" in source || "follow_payment" in source) return;
-      if (typeof source.offer === "string" && source.offer) checkouts.push({ offer: source.offer, qid: node.question_id });
+      if (typeof source.offer === "string" && source.offer) checkouts.push({ section, index: ++index, offer: source.offer, qid: node.question_id });
     });
-
-    for (const [index, { offer, qid }] of checkouts.entries()) {
-      if (!problems.has(offer)) problems.set(offer, await paymentKeyProblem(offer, ctx));
-      const message = problems.get(offer);
-      if (message) findings.push({
-        rule: "payment_keys", level: "block", message, section, qid, tab: "content",
-        key: `payment_keys.${section}.${qid || `#${index + 1}`}`,
-      });
-    }
+  }
+  const problems = new Map(await Promise.all([...new Set(checkouts.map(({ offer }) => offer))]
+    .map(async offer => [offer, await paymentKeyProblem(offer, ctx)] as const)));
+  for (const { section, index, offer, qid } of checkouts) {
+    const message = problems.get(offer);
+    if (message) findings.push({
+      rule: "payment_keys", level: "block", message, section, qid, tab: "content",
+      key: `payment_keys.${section}.${qid || `#${index}`}`,
+    });
   }
   return findings;
 };

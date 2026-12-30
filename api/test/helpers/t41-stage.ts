@@ -1,6 +1,6 @@
 // T41: what an operator does in the section editor and in the funnel's settings, by the names on the screen, and what
 // canvas, Preview, Play and the visitor's page draw. On T39's stage (real admin and visitor routers, one store, Chromium).
-import { saveSection } from "./dyn-look-section-save";
+import { waitForSectionSaved } from "./dyn-look-section-save";
 import { mkdirSync } from "node:fs";
 import type { Frame, Locator, Page } from "playwright";
 import { EDITOR, editSection, go, openStage, run as runLine, unfold, type Case, type Obj, type Sent } from "./t39-stage";
@@ -65,8 +65,12 @@ export async function chosen(p: Page, id: string): Promise<string> {
 }
 /** Save in the top bar, for everyone when a live funnel uses the section. */
 export async function save(p: Tab, everyone = true) {
-  const was = p.sent.length;
-  await saveSection(p, { timeout: 6000, everyone });
+  const was = p.sent.length, loaded = waitForSectionSaved(p, 6000).catch(() => null);
+  await p.locator("#lg-section-save").click();
+  const all = eyes(p, "[data-insp-save-all]");
+  if (everyone) await all.waitFor({ timeout: 1500 }).then(() => all.click(), () => {});
+  await loaded;
+  await p.waitForTimeout(900);
   const mine = p.sent.slice(was).filter(x => x.method !== "GET" && !/preview|\/plan\b|check-save|compare/.test(x.path));
   if (mine.some(x => x.status >= 400)) throw new Error(`the save was refused: ${JSON.stringify(mine.map(x => [x.method, x.path, x.status]))}`);
   if (!mine.length) throw new Error(`Save sent nothing; the page says: ${(await p.locator("[role=status],[role=alert],#lg-section-error").filter({ visible: true }).allInnerTexts()).join(" / ").slice(0, 300)}`);

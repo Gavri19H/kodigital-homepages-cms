@@ -78,6 +78,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const api = "/api/admin/leadgen";
   let generation = 0, editing: any;
   let typing = false, own = false, running = false, tried = false, showing = "", loading = false, reload: (kindOnly?: boolean) => void = () => {};
+  let lastLoad: { qid: string; role: string } | undefined;
   /** What was typed here and is not in the section yet, per part and element. The list lives in the page's own history
    *  (studio.hold: a step the moment it is typed; studio.settle: the server's answer completes that step). So Undo, Redo
    *  and a part that is deleted and brought back need no rule of their own. */
@@ -245,6 +246,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         }
         const rest = all().filter(one => one !== now);
         if (left) { const kept = { ...h, edits: left }; reasons[id(kept)] = message; rest.push(kept); }
+        inspector.lookAccepted?.(h.qid, h.role, h.edits, left);
         own = true;
         try { studio.settle(rest, h.qid, reply.node); } finally { own = false; }
       }
@@ -713,6 +715,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     while (root.firstChild) root.removeChild(root.firstChild);
     setHereOpen(false);
     const selected = studio.selected();
+    if (!home || selected?.question_id !== lastLoad?.qid) lastLoad = undefined;
     if (!selected || (!home && root.closest?.("[data-builder-studio]"))) return;
     const open = studio.state();
     const targetId = open.public_id;
@@ -934,6 +937,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         onRedraw: panel.sync,
         onTyping(active) { typing = active; unsettled(); },
         onChange(key, value) {
+          inspector.lookPicked?.(qid, role, key, data.controls ?? []);
           oldColours.delete(key);
           if (home?.isAnswerHeight?.(role, key)) home.writeAnswerHeight(() => change(at, key, value));
           else change(at, key, value);
@@ -983,7 +987,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       }
       for (const key of twins) home.querySelector('[data-look-key="' + key + '"] [data-look-desktop]')?.click();
       report(still && reasons[id(still)] || "");
-      if (still && status.textContent) panel.reveal(editedKey(still));
+      if (lastLoad?.qid !== qid || lastLoad?.role !== role) {
+        lastLoad = { qid, role };
+        if (still && status.textContent) panel.reveal(editedKey(still));
+      }
     }
     async function fail(error: Error, mine: number) {
       await waitToDraw(mine);
@@ -1041,6 +1048,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const active = root.ownerDocument.activeElement;
     if (active?.closest?.("[data-part-start]") || home?.contains(active) && active.matches("input,textarea,select,[contenteditable]")) active.blur();
     leave();
+    // A Wait field that went with its panel was left without a word: the page still counted as being typed in, and the save as unfinished.
+    unsettled();
     if (typing) { event.cancel(merged ? "Finish editing, then save again." : "Different here: a value is still being typed. Leave its field, then press again."); return; }
     const left = live();
     // Once per press: what fails during this press is not asked for again.
@@ -1063,6 +1072,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     else if (showing !== last.role) select();
     else {
       show(last.qid, last.role, reasons[id(last)]!);
+      // Undo can still be rebuilding the rows. Let that load reveal the refusal when it finishes.
+      if (loading) lastLoad = undefined;
       panel.reveal(editedKey(last));
     }
   });

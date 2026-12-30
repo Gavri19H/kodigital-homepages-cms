@@ -201,8 +201,8 @@ describe.skipIf(!hasSqlite)("T10.1 one of two partners fails", () => {
     await ctx.route("**/*", (r) => (/^(data|blob|about):/.test(r.request().url()) || local(r.request().url()) ? r.continue() : r.abort()));
     const page = await ctx.newPage(), errors: string[] = []; page.setDefaultTimeout(8000);
     page.on("pageerror", (e) => errors.push(String(e).slice(0, 160)));
-    let answered = false;
-    page.on("requestfinished", (r) => { if (r.method() === "POST" && /auction/.test(new URL(r.url()).pathname)) answered = true; });
+    let answered = 0; // when the auction's answer was in; of several the last one, since each can still change the page
+    page.on("requestfinished", (r) => { if (r.method() === "POST" && /auction/.test(new URL(r.url()).pathname)) answered = Date.now(); });
     const res = await page.goto(`${origin}/lg/t10`);
     if (res?.status() !== 200) throw new Error("visitor page: " + res?.status());
     await page.locator("button:visible, a:visible").filter({ hasText: /^\s*Start\s*$/ }).first().click();
@@ -221,10 +221,10 @@ describe.skipIf(!hasSqlite)("T10.1 one of two partners fails", () => {
       ctx, page, errors, start, gap, t0,
       /** ms from the (first) press until the words stand on the screen, or -1 after `most`. */
       async until(words: string, most: number) { while (Date.now() - t0 < most) { if ((await seen(page)).words.includes(words)) return Date.now() - t0; await pause(20); } return -1; },
-      /** The page that stays: the auction has answered and nothing changes for 1.2 seconds. */
+      /** The page that stays: the auction has answered, and nothing changes for 1.2 seconds after that answer or the last change, whichever is later. */
       async rest(most = 12_000) {
         let now = await seen(page), since = Date.now(), came = Date.now() - t0;
-        while (Date.now() - t0 < most && !(answered && Date.now() - since > 1200 && now.words)) { await pause(60); const next = await seen(page); if (next.look !== now.look) { now = next; since = Date.now(); came = since - t0; } }
+        while (Date.now() - t0 < most && !(answered && Date.now() - Math.max(answered, since) > 1200 && now.words)) { await pause(60); const next = await seen(page); if (next.look !== now.look) { now = next; since = Date.now(); came = since - t0; } }
         return { ...now, came, path: new URL(page.url()).pathname };
       },
       picture: async (name: string) => { if (process.env.T10_PICS) { mkdirSync(process.env.T10_PICS, { recursive: true }); await page.screenshot({ path: `${process.env.T10_PICS}/${name}-${width}.png`, fullPage: true }); } }
@@ -298,6 +298,7 @@ describe.skipIf(!hasSqlite)("T10.1 one of two partners fails", () => {
         const before = v.start.words.split(" | "), fresh = calm.words.split(" | ").filter((w) => !before.includes(w));
         console.log(`T10.1 row 6 | A and B: each ${WAYS[way]} | ${width} | stands after ${calm.came} ms at ${calm.path} | ${asked(from)} | errors ${v.errors.length} | new words: ${fresh.join(" | ").slice(0, 220) || "NONE"}`);
         for (const p of [A, B]) expect(tries.slice(from), "the case is real: both were asked").toContain(p.url());
+        expect(calm.words, "the waiting page has gone").not.toContain("Matching you with top providers");
         expect(calm.words, "the question has gone").not.toContain(QUESTION);
         expect(fresh.join(" ").split(/\s+/).filter((w) => /[a-z]{2}/i.test(w)).length, "a page in words").toBeGreaterThan(3);
         expect(calm.words + calm.points, "no offer and nothing of a partner").not.toMatch(/alpha|beta/i);

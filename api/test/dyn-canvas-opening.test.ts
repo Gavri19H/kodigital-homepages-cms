@@ -21,11 +21,11 @@ async function fixture(stage: Stage) {
 const catalogue = /\/quotes\?page_size=100&page=1$/;
 
 // Sample each distinct visible drawing, including any temporary frameless card.
-// The canvas shows its card without the frame once three seconds have passed. The cases that ask what is drawn BEFORE that
+// The canvas shows its card without the frame after 701 ms. The cases that ask what is drawn BEFORE that
 // hold this one deadline, however slow the computer is; what happens AT the deadline is asked with the page's own clock below.
 function holdDeadline() {
   const w = globalThis as any, set = w.setTimeout.bind(w);
-  w.setTimeout = (run: any, ms?: number, ...rest: any[]) => set(run, ms === 3000 ? 600_000 : ms, ...rest);
+  w.setTimeout = (run: any, ms?: number, ...rest: any[]) => set(run, ms === 701 ? 600_000 : ms, ...rest);
 }
 function watchOpening({ width, funnel, variant }: { width: number; funnel?: string; variant?: string }) {
   const w = globalThis as any;
@@ -172,10 +172,15 @@ for (const width of WIDTHS) {
         await reading;
         const retry = page.locator("[data-preview-retry]");
         if (fault.startsWith("held")) {
-          await page.clock.fastForward(2999);
+          await page.clock.fastForward(700);
           expect(await page.evaluate("window.readCanvas()")).toBeUndefined();
           expect(await retry.isHidden()).toBe(true);
           await page.clock.fastForward(1);
+          // Slow is no failure: the canvas stands without its frame, the line says quietly that it still loads.
+          expect(await page.evaluate("window.readCanvas()")).toMatchObject({ framed: false, viewport: width, padding: "3px" });
+          expect(await page.locator('[data-preview-status][role="status"]').innerText()).toMatch(/still loading the page frame/i);
+          expect(await retry.isHidden()).toBe(true);
+          await page.clock.fastForward(20_000 - 701);
         }
         await retry.waitFor();
         const reason = fault.startsWith("held") ? /page frame in time/i : fault === "refused site" ? /site branding/i
@@ -237,7 +242,7 @@ for (const width of WIDTHS) {
 }
 
 for (const width of WIDTHS) {
-  it(`slow widgets reveal the server card at three seconds and keep the selection ${width}`, async () => {
+  it(`slow widgets reveal the server card at 701 ms and keep the selection ${width}`, async () => {
     const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
@@ -254,7 +259,7 @@ for (const width of WIDTHS) {
       await reading;
       const canvas = page.frameLocator("#lg-studio-canvas-frame");
       await canvas.locator(".lg-preview .lg-card-panel").waitFor({ state: "attached" });
-      await page.clock.fastForward(2999);
+      await page.clock.fastForward(700);
       expect(await page.evaluate("window.readCanvas()")).toBeUndefined();
       await page.clock.fastForward(1);
       expect(await page.evaluate("window.readCanvas()")).toMatchObject({ framed: false });
@@ -319,7 +324,7 @@ for (const width of WIDTHS) {
       const first = page.waitForRequest(r => /\/sections\/preview$/.test(r.url()) && r.postDataJSON()?.picture_editor && !r.postDataJSON()?.frame_context);
       await page.locator("[data-preview-frame]").evaluate((el: any) => el.click());
       await first;
-      await page.clock.fastForward(3000);
+      await page.clock.fastForward(20_000);
       expect(await status.innerText()).toMatch(/page frame in time/i);
       await page.locator("[data-preview-retry]").click();
       await canvas.locator(".lg-preview .lg-card-panel").waitFor();
@@ -361,6 +366,10 @@ for (const width of WIDTHS) {
       const status = page.locator("[data-preview-status]");
       expect(await status.innerText()).toMatch(/updating page frame/i);
       await page.clock.fastForward(3000);
+      expect(await previous!.isVisible()).toBe(true);
+      expect(await status.innerText()).toMatch(/updating page frame/i);
+      expect(await page.locator("[data-preview-retry]").isHidden()).toBe(true);
+      await page.clock.fastForward(17_000);
       expect(await previous!.isVisible()).toBe(true);
       expect(await status.innerText()).toMatch(/page frame in time/i);
       expect(await page.locator("[data-preview-retry]").isVisible()).toBe(true);

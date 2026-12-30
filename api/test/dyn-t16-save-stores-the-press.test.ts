@@ -6,6 +6,7 @@
 // theme ("Stays for" in the group "Answer message" of an answers part, seconds 2-10).
 import type { Page, Route } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { run as runRow, type Case } from "./helpers/dyn-t03-rows";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -150,6 +151,24 @@ async function press(t: Tab): Promise<boolean> {
   await yes(t.page).click();
   return true;
 }
+async function pressAndWaitForSaved(t: Tab) {
+  const [, asked] = await Promise.all([waitForSectionSaved(t.page, 15_000, true), press(t)]);
+  return asked;
+}
+/** The route records a status even while the browser is still waiting for the answer. */
+async function finishSectionSave(t: Tab, held?: Held) {
+  const answered = t.page.waitForEvent("requestfinished", r =>
+    r.method() === "PATCH" && new URL(r.url()).pathname === `${API}/sections/${t.at.section}`);
+  held?.release();
+  await answered;
+  // Save stays busy through the other writes. If the editor reopens, the old body
+  // is inert before that flag clears, so only the fully loaded new page qualifies.
+  await t.page.waitForFunction(() => {
+    const doc = (globalThis as any).document;
+    const button = doc.querySelector("body:not([inert]) #lg-section-save");
+    return doc.readyState === "complete" && !!button && !button.lgSaveRunning;
+  });
+}
 async function came(h: Held) {
   let clock!: ReturnType<typeof setTimeout>;
   await Promise.race([h.came, new Promise<never>((_, no) => { clock = setTimeout(() => no(new Error("set-up: the section's request never came")), 15_000); })]);
@@ -157,13 +176,16 @@ async function came(h: Held) {
 }
 /** Waits until nothing was sent, loaded or shown for a while. */
 async function quiet(t: Tab, ms = 2500) {
-  const state = () => `${t.sent.map(s => s.status)}|${t.loads}|${t.seen.length}`;
+  const state = () => `statuses [${t.sent.map(s => s.status)}], loads ${t.loads}, observations ${t.seen.length}`;
   const end = Date.now() + 20_000;
-  for (let was = state(), since = Date.now(); Date.now() < end && Date.now() - since < ms;) {
+  let was = state(), since = Date.now(), change = was;
+  while (Date.now() < end) {
     await t.page.waitForTimeout(100);
     const now = state();
-    if (now !== was) { was = now; since = Date.now(); }
+    if (now !== was) { change = `${was} -> ${now}`; was = now; since = Date.now(); }
+    else if (Date.now() - since >= ms) return;
   }
+  throw new Error(`T16 still changing after 20 s: ${change}, last seen ${JSON.stringify(t.seen.at(-1))}`);
 }
 const standing = (t: Tab, s: Setting) => s.box(t.page).inputValue({ timeout: 1000 }).catch(() => "(field gone)");
 /** What stands in the field where the person left it; when the page has put it away, it is opened again to read it. */
@@ -204,7 +226,7 @@ const typedMeanwhile = (rowName: string, s: Setting, first: string | null, half:
   await s.show(p);
   await typeOver(p, s.box(p), half);
   c.is("set-up: what the person typed", await standing(t, s), half);
-  h.release();
+  await finishSectionSave(t, h);
   await quiet(t);
   const got = list(t, 0), dot = last(t).dot, saved = savedShown(t, seen), stands = await stood(t, s, c), there = await afterReload(t.at, TEXT, s);
   c.note(`first press sent [${got.join(", ")}], then the field shows ${JSON.stringify(stands)}, dot ${dot}, 'Saved' ${saved}, page loaded again ${t.loads > loads}, a fresh page shows ${JSON.stringify(there)}`);
@@ -220,7 +242,7 @@ const typedMeanwhile = (rowName: string, s: Setting, first: string | null, half:
   await p.keyboard.type(rest, { delay: 20 });
   await p.waitForTimeout(300);
   c.is("sent before the second press", list(t, from), []);
-  c.ok("the live question did not come at the second press", await press(t));
+  c.ok("the live question did not come at the second press", await pressAndWaitForSaved(t));
   await quiet(t);
   c.note(`second press sent [${list(t, from).join(", ")}], 'Saved' ${savedShown(t, seen2)}`);
   c.is("sent for the second press", list(t, from).filter(x => x.startsWith(s.name)), [`${s.name}=${done}`]);
@@ -255,7 +277,7 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     const seen = t.seen.length;
     await COUNTER.show(p);
     await typeOver(p, COUNTER.box(p), "10");
-    h.release();
+    await finishSectionSave(t, h);
     await quiet(t);
     const got = list(t, from), dot = last(t).dot, saved = savedShown(t, seen), stands = await stood(t, COUNTER, c), there = await afterReload(t.at, TEXT, COUNTER);
     c.note(`first press sent [${got.join(", ")}], field ${JSON.stringify(stands)}, dot ${dot}, 'Saved' ${saved}, a fresh page shows ${JSON.stringify(there)}`);
@@ -286,7 +308,7 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     await back.click();
     await p.waitForTimeout(300);
     c.is("set-up: 'Back to a chosen screen' is on", await back.getAttribute("aria-pressed"), "true");
-    h.release();
+    await finishSectionSave(t, h);
     await quiet(t);
     const on = await back.getAttribute("aria-pressed", { timeout: 1000 }).catch(() => "(gone)");
     c.note(`sent [${list(t, 0).join(", ")}], page loaded again ${t.loads > loads}, 'Saved' ${savedShown(t, seen)}, dot ${last(t).dot}, the choice stands ${on}, to read: ${JSON.stringify(last(t).notes)}`);
@@ -319,7 +341,7 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     const pick = await chosen(p).locator("option").evaluateAll((all: any[]) => all.map(o => o.value).find(Boolean) as string);
     await chosen(p).selectOption(pick);
     await p.waitForTimeout(400);
-    const off = await p.locator("#lg-section-save").isDisabled(), asked = await press(t);
+    const off = await p.locator("#lg-section-save").isDisabled(), asked = await pressAndWaitForSaved(t);
     await quiet(t);
     const bodies = t.sent.slice(from).filter(s => COUNTER.path.test(s.path));
     c.note(`Save off before the pick ${offBefore}, after it ${off}; question ${asked}; sent ${t.sent.slice(from).map(s => `${s.method} ${s.path.slice(API.length)} ${s.status}`).join(", ")}; 'Saved' ${savedShown(t, seen)}, dot ${last(t).dot}, to read ${JSON.stringify(last(t).notes)}`);
@@ -344,7 +366,8 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     await change(t, COUNTER, "12");
     t.refuse = { path: COUNTER.path };
     const seen = t.seen.length;
-    c.ok("the live question did not come at the first press", await press(t));
+    const [, asked] = await Promise.all([finishSectionSave(t), press(t)]);
+    c.ok("the live question did not come at the first press", asked);
     await quiet(t);
     const said = [...new Set(t.seen.slice(seen).flatMap(s => s.notes))];
     const counter = await standing(t, COUNTER);
@@ -361,7 +384,7 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     c.ok("no orange dot although the number is unsaved", last(t).dot);
     c.ok("'Saved' was shown", !savedShown(t, seen));
     const again = t.sent.length, seen2 = t.seen.length;
-    c.ok("the live question did not come at the second press", await press(t));
+    c.ok("the live question did not come at the second press", await pressAndWaitForSaved(t));
     await quiet(t);
     c.note(`second press sent [${list(t, again).join(", ")}], 'Saved' ${savedShown(t, seen2)}`);
     c.is("sent for the second press", list(t, again).filter(x => x.startsWith("Counter")), ["Counter number=12"]);
@@ -376,7 +399,7 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     await change(t, STAYS, "5");
     await change(t, COUNTER, "12");
     const seen = t.seen.length;
-    c.ok("the live question did not come", await press(t));
+    c.ok("the live question did not come", await pressAndWaitForSaved(t));
     await quiet(t);
     c.note(`sent [${list(t, 0).join(", ")}], 'Saved' ${JSON.stringify(t.seen.slice(seen).find(s => s.saved)?.saved ?? "")}, dot ${last(t).dot}`);
     c.is("sent", list(t, 0).sort(), ["Counter number=12", "Stays for=5", `text=${NEW_TEXT}`]);
@@ -396,7 +419,10 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     value: (_, body) => JSON.parse(body).dyn?.shape?.radius_px,
   };
   const FRAME = /\/funnels\/[^/]+\/frame$/;
-  const brand = (p: Page) => p.locator('[data-insp-control="theme-frame/background/style"] [data-insp-option="Brand"]');
+  // Holding GET /frame reproduced (a)–(d): Brand was visible but disabled under “Loading…” with no style selected.
+  // In (c) the funnel's stored frame_background["place.variant"] and GET both said "brand". Releasing the GET
+  // enabled Brand and set aria-pressed in the same update. Wait for the button to be usable, then check its value.
+  const brand = (p: Page) => p.locator('[data-insp-control="theme-frame/background/style"] [data-insp-option="Brand"]:enabled');
   const showBrand = (p: Page) => until(p, brand(p), () => p.locator("[data-insp-screen=theme-frame]:visible").first().click());
   const save = (t: Tab) => t.page.locator("[data-insp-host-save]:visible");
   let themeBody: Obj | null = null;
