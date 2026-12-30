@@ -2140,6 +2140,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var from = roles.kinds[before || 'heading'] || roles.role;
     var to = roles.kinds[after || 'heading'] || roles.role;
     if (from === to || !record.look[from]) return;
+    if (own(record.look[to], 'text.size') || own(record.look[to], 'text.size@phone') || own(record.look[to], 'text.size@desktop')) return;
     ['text.size', 'text.size@phone', 'text.size@desktop'].forEach(function (key) {
       if (!own(record.look[from], key)) return;
       if (!record.look[to]) record.look[to] = {};
