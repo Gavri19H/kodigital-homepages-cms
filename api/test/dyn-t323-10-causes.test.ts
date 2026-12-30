@@ -689,11 +689,7 @@ function motion(picks, theme = {}) {
   console.log("D", s.stored, s.shown("Backdrop fade"), times, d.ms);
   return { d, times };
 }
-it("D1 standalone fade controls opening and (if intended) closing", () => {
-  const { times, d } = motion({ "Backdrop fade": "920" });
-  expect(times[0]).toEqual(["lg-dyn-l7-shade-in", 920]);
-  expect([times[1], d.ms]).toEqual([["lg-dyn-l7-out", 920], 920]);
-});
+// D1, Backdrop fade alone, stands in dyn-backdrop-fade-alone-closing.test.ts: red until S0:BACKDROP-FADE-ALONE-CLOSING is repaired.
 it("D2 explicit or inherited exit gives a closing fade and waits for the longer animation", () => {
   for (const args of [[{ "Backdrop fade": 920, "Sheet slides down": 600 }], [{ "Backdrop fade": 920 }, { exit_ms: 600 }]]) {
     const { times, d } = motion(...args);
