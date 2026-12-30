@@ -112,10 +112,12 @@ function store(initial = { v: 1 }) {
   return { writes, read: () => JSON.parse(json), async request(_url, options) {
     if (options) {
       expect(options.method).toBe("PUT");
+      const match = options.headers?.["If-Match"];
+      if (match && match !== json) throw Object.assign(new Error("stale"), { status: 412 });
       json = encodeFlow(options.body);
       writes.push(json);
     }
-    return { body: { settings: JSON.parse(json), screens: [], rule_fields: [] } };
+    return { etag: json, body: { settings: JSON.parse(json), screens: [], rule_fields: [] } };
   } };
 }
 

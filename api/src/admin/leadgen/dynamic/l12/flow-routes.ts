@@ -7,6 +7,7 @@ import { OPENED_WITH_BACK_FIELD } from "../../../../public/leadgen/dynamic/l12/r
 import { registerDynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { testVisitSecret } from "../../../../public/leadgen/dynamic/shared/test-visit-server";
 import { idSelector, parseJsonColumn, type AdminContext } from "../../offers-handlers";
+import { recordTag, recordTagMatches, tagStored } from "../../record-etag";
 import type { RuleBuilderField } from "../../rule-fields";
 
 const MAX_SETTINGS_BYTES = 64 * 1024;
@@ -239,6 +240,7 @@ async function getFlow(c: AdminContext): Promise<Response> {
     quoteQuestions(db, quote.id),
     screenRuleFields(db, quote.id),
   ]);
+  await tagStored(c, stored?.json ?? null);
   return c.json({
     settings: stored?.settings ?? { v: 1 }, screens, activations, has_signing_key: secret !== null, questions: questions.fillable,
     versions: versions.filter(version => version.status === "active")
@@ -295,6 +297,18 @@ async function putFlow(c: AdminContext): Promise<Response> {
   const issues = flowArea.validate(settings);
   if (issues.length) return c.json({ issues }, 400);
   const { links, screens: screenSettings, ab_names: abNames, prefill } = settings as L12Settings;
+  const ifMatch = c.req.header("If-Match")?.trim();
+  const match = ifMatch === "*" ? undefined : ifMatch;
+  const checked = match === undefined ? undefined : await readStoredFlow(c.env.DB, quote.id);
+  async function changed(current: typeof checked) {
+    const present = current?.settings ?? { v: 1 };
+    await tagStored(c, current?.json ?? null);
+    if (sameRowKey(present) === sameRowKey(settings) || (!current && isEmptyFlow(settings as L12Settings))) {
+      return c.json({ settings: present });
+    }
+    return c.json({ settings: present }, 412);
+  }
+  if (match !== undefined && !recordTagMatches(match, await recordTag(checked?.json ?? null))) return changed(checked);
   if (prefill?.length) {
     const { fillable, hidden } = await quoteQuestions(c.env.DB, quote.id);
     const ids = new Set(fillable.map(question => question.id));
@@ -337,7 +351,7 @@ async function putFlow(c: AdminContext): Promise<Response> {
     }
     // The Flow tab sends back stored rows for screens it no longer lists.
     // Keep exact matches on every save, including a repeat save.
-    const storedRow = await readStoredFlow(c.env.DB, quote.id);
+    const storedRow = match === undefined ? await readStoredFlow(c.env.DB, quote.id) : checked;
     const kept = new Set<string>();
     if (storedRow) {
       const offBoard = (id: string | undefined) => id !== undefined && !screenIds.has(id);
@@ -370,7 +384,7 @@ async function putFlow(c: AdminContext): Promise<Response> {
   }
   if (issues.length) return c.json({ issues }, 400);
   const json = JSON.stringify(settings);
-  const stored = await c.env.DB.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+  const stored = match !== undefined ? checked : await c.env.DB.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
     .bind(quote.id, L12_AREA).first<{ json: string }>();
   if (stored?.json === json) return c.json({ settings });
   // A stored Flow row turns the dynamic engine on for a live classic funnel.
@@ -380,11 +394,18 @@ async function putFlow(c: AdminContext): Promise<Response> {
   const { engineSwitchRefusal } = await import("../../../../public/leadgen/look/engine-guard");
   const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: quote.id, area: L12_AREA, json }] });
   if (refused) return c.json(refused, 409);
-  const write = await c.env.DB.prepare(`
+  const write = match === undefined ? await c.env.DB.prepare(`
     INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
     ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
     WHERE leadgen_dyn_quote_settings.json <> excluded.json
+  `).bind(quote.id, L12_AREA, json).run() : checked ? await c.env.DB.prepare(`
+    UPDATE leadgen_dyn_quote_settings SET json = ?, updated_at = datetime('now')
+    WHERE quote_id = ? AND area = ? AND json = ?
+  `).bind(json, quote.id, L12_AREA, checked.json).run() : await c.env.DB.prepare(`
+    INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
+    ON CONFLICT(quote_id, area) DO NOTHING
   `).bind(quote.id, L12_AREA, json).run();
+  if (match !== undefined && !write.meta.changes) return changed(await readStoredFlow(c.env.DB, quote.id));
   if (write.meta.changes) {
     forgetConnectorsArea(quote.public_id);
     c.set("l12SavedQuoteId", quote.id);

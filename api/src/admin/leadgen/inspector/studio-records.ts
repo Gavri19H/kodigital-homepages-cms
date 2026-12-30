@@ -1,5 +1,5 @@
 import { FLOW_READ_ERROR } from "../dynamic/l12/flow-editor";
-import { SAVE_FETCH } from "../save-fetch";
+import { CHANGED_ELSEWHERE, SAVE_FETCH } from "../save-fetch";
 import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
 import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
 import { INLINE_THEME_LABELS, inlineThemeRefusal } from "../../../public/leadgen/designs/theme-display";
@@ -705,7 +705,13 @@ export function studioRecordsScript(): string {
           if (current !== pending) return pending;
           etag = reply.etag;
           renewTag = progress && !etag;
-          var fresh = remember(def.read(reply.body, also && also.body));
+          var opened = def.read(reply.body, also && also.body);
+          // A new copy starts without a Flow row. Anything already there on this first read is another edit.
+          if (flow && inspector.screenId && opened.screens) {
+            var copyId = inspector.studio.state().public_id;
+            opened.screens = opened.screens.filter(function (row) { return row.section !== copyId; });
+          }
+          var fresh = remember(opened);
           if (stillShown && fresh.id === JSON.parse(stillShown).id) snapshot = stillShown;
           stillShown = null;
           return fresh;
@@ -771,6 +777,16 @@ export function studioRecordsScript(): string {
         if (!failedFramePaths && !onSavedTheme && JSON.stringify(next) === snapshot) return;
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
+        var screenEdits = flow && paths.indexOf('screens') !== -1 && inspector.mergeFlowScreenEdits;
+        var screenError, checks, confirmed, races = 0;
+        if (screenEdits) paths = paths.filter(function (path) { return path !== 'screens'; });
+        function acknowledge(saved) {
+          remember(confirmed || (flow || progress || popupRules ? submitted : saved), saved, paths);
+          if (screenError) {
+            screenError.stored = { record: confirmed, paths: ['screens'].concat(paths) };
+            throw screenError;
+          }
+        }
         var themeOwner = owner === 'theme' || owner === 'funnel-theme';
         function send(currentTheme, again) {
           var headers = { 'Content-Type': 'application/json' };
@@ -780,15 +796,38 @@ export function studioRecordsScript(): string {
           var body = def.body ? def.body(next, JSON.parse(snapshot), paths, funnel, currentTheme) : next;
           var method = typeof def.method === 'function' ? def.method(funnel, paths) : def.method || 'PUT';
           var target = def.target ? def.target(funnel, paths) : url;
+          function verifyScreens() {
+            var failure = Object.assign(new Error('Save not confirmed. Try again.'), { unconfirmed: true });
+            // Repeat only a lost request. A response, including a mismatch, ends the check.
+            return request(target, { cache: 'no-store' }, function (path, options) {
+              return saveFetch(path, options).catch(function () { return saveFetch(path, options); });
+            }).then(function (reply) {
+              var saved = reply.body && reply.body.settings;
+              if (!isObject(saved) || saved.v !== 1) throw failure;
+              var rows = saved.screens === undefined ? [] : saved.screens;
+              if (!Array.isArray(rows) || !rows.every(function (row) { return row && typeof row.section === 'string'; })) throw failure;
+              var baseline = JSON.parse(snapshot);
+              checks.forEach(function (check) {
+                if (!check(rows, baseline)) screenError = screenError || failure;
+              });
+              confirmed = baseline;
+              acknowledge(saved);
+            }, function () { throw failure; });
+          }
           function accepted(reply) {
             var saved = next;
             if (reply.body !== null) saved = def.saved ? def.saved(reply.body, next, funnel, paths) : def.read(reply.body);
+            var key = inspector.flowKey || JSON.stringify;
+            if (flow && (!reply.body || key(saved) !== key(next))) {
+              if (screenEdits) return verifyScreens();
+              throw Object.assign(new Error(couldNotLoad), { unconfirmed: true });
+            }
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
             // This page shows its own rules only: with others in the stored list, the next save reads the list again.
             if (popupRules && JSON.stringify(saved) !== JSON.stringify(submitted)) renewTag = true;
             var before = etag;
             etag = reply.etag;
-            remember(flow || progress || popupRules ? submitted : saved, saved, paths);
+            acknowledge(saved);
             if (popupRules && quoteEditor && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('lg:popup-panel-saved', { detail: { rules: JSON.parse(JSON.stringify(saved.rules)), before: before, tag: etag } }));
           }
           return request(target, { method: method, headers: headers, body: JSON.stringify(body) }).then(function (reply) {
@@ -797,7 +836,7 @@ export function studioRecordsScript(): string {
             if (reply.body === null && owner === 'frame' && quoteEditor && quoteEditor.acceptPageFrame) {
               return request(target).then(accepted, function () { accepted(reply); });
             }
-            accepted(reply);
+            return accepted(reply);
           }, function (error) {
             if (owner === 'frame' && (!error.status || error.status === 412)) {
               failedFramePaths = paths;
@@ -806,11 +845,13 @@ export function studioRecordsScript(): string {
             }
             if (owner !== 'frame' && etag && error.status === 412) {
               renewTag = true;
+              if (flow) { races++; return renew(); }
               // The section, saved just before in the same Save, can change the quote's screen list (its name, or Show as
               // a pop-up), which the progress tag covers. The settings stand as this page read them: send once more.
               // The pop-up rules likewise: a menu can add its own between the read and this write.
               if ((progress || popupRules) && !again) return renew(error);
             }
+            if (screenEdits && error.unconfirmed) return verifyScreens();
             throw error;
           });
         }
@@ -864,9 +905,12 @@ export function studioRecordsScript(): string {
             var before = progress ? confirmedProgress : JSON.parse(snapshot);
             var freshText = JSON.stringify(fresh);
             if (refused && !popupRules && freshText !== JSON.stringify(before)) throw refused;
-            if (flow && paths.indexOf('screens') !== -1 && inspector.mergeFlowScreenEdits) {
-              inspector.mergeFlowScreenEdits(fresh, before, submitted);
-              paths = paths.filter(function (path) { return path !== 'screens'; });
+            if (flow) next = submitted;
+            if (screenEdits) {
+              checks = [];
+              screenError = screenEdits(fresh, before, submitted, races >= 3, checks);
+              confirmed = JSON.parse(JSON.stringify(submitted));
+              copyPath(confirmed, before, ['screens'], 0);
             }
             if (popupRules) {
               mergeRuleEdits(fresh, before, submitted);
@@ -894,9 +938,10 @@ export function studioRecordsScript(): string {
             if (JSON.stringify(next) === freshText) {
               renewTag = progress && JSON.stringify(submitted) !== freshText;
               if (owner === 'frame') def.saved(reply.body, next, funnel, paths);
-              remember(flow || progress ? submitted : next, next, paths);
+              acknowledge(next);
               return;
             }
+            if (flow && races >= 3) throw Object.assign(new Error('${CHANGED_ELSEWHERE}'), { status: 412 });
             return send(undefined, true);
           });
         }

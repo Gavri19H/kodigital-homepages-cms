@@ -45,12 +45,15 @@ export function staleRecord(c: AdminContext): Response {
   return c.json({ error: "Someone else made changes, so nothing was saved. Reload and retry." }, 412);
 }
 
+export const recordTagMatches = (match: string, current: string): boolean =>
+  match.split(",").some(tag => tag.trim().replace(/^W\//, "") === current);
+
 // As for sections, only a specific matching revision needs an in-write guard.
 export async function guardRecord(c: AdminContext, stored: StoredRecord, theme?: string | null): Promise<boolean | Response> {
   const match = c.req.header("If-Match")?.trim();
   if (match === undefined || match === "*") return false;
   const current = await recordTag(stored, theme);
-  if (!match.split(",").some(tag => tag.trim().replace(/^W\//, "") === current)) return staleRecord(c);
+  if (!recordTagMatches(match, current)) return staleRecord(c);
   return true;
 }
 

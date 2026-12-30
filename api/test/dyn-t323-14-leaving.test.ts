@@ -23,7 +23,7 @@ beforeAll(() => {
   boot = new Script(source.slice(0, end) + "return { api: inspectorApi, ready: loadUsage() }; }());");
 });
 
-async function open({ loseFlowReply = false } = {}) {
+async function open({ loseFlowReply = false, loseChecks = false } = {}) {
   const section = { public_id: id, section_name: "Height", headline_text: "Height", subheadline_text: null,
     activity: "quote_funnel", vertical: "life", section_settings_loaded: true,
     content: { components: [rating("one"), rating("two")] } };
@@ -61,6 +61,7 @@ async function open({ loseFlowReply = false } = {}) {
         flow = submitted;
         if (loseFlowReply) throw new TypeError("Lost Flow response");
       }
+      if (loseChecks && puts.length) throw new TypeError("Lost Flow check");
       return Response.json({ settings: flow, screens: [], rule_fields: [] });
     }
     if (init.method === "PATCH" && path.endsWith("/sections/" + id)) {
@@ -117,8 +118,19 @@ async function open({ loseFlowReply = false } = {}) {
   };
 }
 
-it("returning Header to Theme after a stored Save with a lost reply keeps both departure warnings", async () => {
+it("a confirmed Header needs no departure warning until another edit", async () => {
   const ui = await open({ loseFlowReply: true });
+  ui.hide();
+  await ui.save();
+  expect(ui.puts).toEqual([hidden]);
+  expect(ui.el("#lg-section-error").hidden).toBe(true);
+  await ui.check([], false);
+  ui.pick("look/header", "Theme");
+  await ui.check(["screens"], true);
+});
+
+it("returning Header to Theme after losing the reply and both checks keeps both departure warnings", async () => {
+  const ui = await open({ loseFlowReply: true, loseChecks: true });
   ui.hide();
   await ui.save();
   expect(ui.puts).toEqual([hidden]);

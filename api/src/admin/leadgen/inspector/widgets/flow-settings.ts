@@ -1,6 +1,7 @@
 import { FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "../../../../public/leadgen/designs/theme";
 import { escapeHtml } from "../../../templates/layout";
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
+import { CHANGED_ELSEWHERE } from "../../save-fetch";
 import { registerInspectorWidget } from "../adapter";
 import { CATALOGUE } from "../catalogue.generated";
 import { screenLookKeys } from "../screen-settings";
@@ -358,42 +359,73 @@ const backgroundHtml = `
 // Called by the Studio flow provider after its fresh GET. The PUT replaces the area,
 // whereas a widget owns just the local before/after difference on a specific screen.
 const mergeFlowScript = `
-  inspector.mergeFlowScreenEdits = function (fresh, before, edited) {
-    var previous = before.screens || [];
-    var next = edited.screens || [];
-    var rows = fresh.screens || [];
-    var hadRows = rows.length > 0;
-    var ids = new Set(previous.concat(next).map(function (row) { return row.section; }));
-    ids.forEach(function (id) {
-      var oldRow = screenRow(previous, id) || {};
-      var newRow = screenRow(next, id) || {};
-      var target = screenRow(rows, id);
-      var fields = new Set(Object.keys(oldRow).concat(Object.keys(newRow)).filter(function (key) {
-        return key !== 'section' && JSON.stringify(oldRow[key]) !== JSON.stringify(newRow[key]);
-      }));
-      if (!fields.size) return;
-      // A single catalogue choice can use mutually exclusive stored keys. Drop its
-      // inactive companions even when one was introduced since this screen was opened.
-      [['back', 'stay'], ${jsonForScriptTag(screenLookKeys.background)}].forEach(function (group) {
-        if (group.some(function (key) { return fields.has(key); })) {
-          group.forEach(function (key) { fields.add(key); });
-        }
-      });
-      fields.forEach(function (key) {
-        if (newRow[key] === undefined) {
-          if (target) delete target[key];
-        } else {
-          if (!target) {
-            target = { section: id };
-            rows.push(target);
-          }
-          target[key] = newRow[key];
-        }
-      });
-      if (target && Object.keys(target).length === 1) rows.splice(rows.indexOf(target), 1);
+  var flowConflict = ${jsonForScriptTag(CHANGED_ELSEWHERE)};
+  var flowViews = new Map(), refusedFields = new Set();
+  function flowNotice(view) {
+    return refusedFields.has(view.id + ':' + view.key) ? flowConflict : '';
+  }
+  inspector.flowKey = function (record) {
+    // Conditions can arrive with their object keys in a different order.
+    return JSON.stringify(record, function (_, value) {
+      return value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.keys(value).sort().map(function (key) { return [key, value[key]]; })) : value;
     });
-    if (rows.length) fresh.screens = rows;
-    else if (hadRows) delete fresh.screens;
+  };
+  function groupValue(row, keys) {
+    return inspector.flowKey(keys.map(function (key) { return row && row[key]; }));
+  }
+  function setFields(record, id, keys, source) {
+    if (!keys.length) return;
+    var rows = record.screens || [], row = screenRow(rows, id);
+    if (!row) rows.push(row = { section: id });
+    keys.forEach(function (key) {
+      if (source[key] === undefined) delete row[key];
+      else row[key] = source[key];
+    });
+    if (Object.keys(row).length === 1) rows.splice(rows.indexOf(row), 1);
+    if (rows.length) record.screens = rows;
+    else delete record.screens;
+  }
+  // Build two views: the outgoing record and the local baseline if it is acknowledged.
+  inspector.mergeFlowScreenEdits = function (fresh, before, edited, exhausted, checks) {
+    var previous = before.screens || [], next = edited.screens || [];
+    var groups = Object.values(${jsonForScriptTag(screenLookKeys)}).concat([['back', 'stay']]);
+    var refused = new Set();
+    new Set(previous.concat(next).map(function (row) { return row.section; })).forEach(function (id) {
+      var oldRow = screenRow(previous, id) || {}, mine = screenRow(next, id) || {};
+      var target = screenRow(fresh.screens || [], id);
+      var write = [], accept = [];
+      var fields = new Set(Object.keys(oldRow).concat(Object.keys(mine)));
+      fields.delete('section');
+      fields.forEach(function (key) {
+        var keys = groups.find(function (group) { return group.includes(key); }) || [key];
+        keys.forEach(function (field) { fields.delete(field); });
+        var opened = groupValue(oldRow, keys), draft = groupValue(mine, keys);
+        if (opened === draft) return;
+        var now = groupValue(target, keys);
+        if (now !== draft && (exhausted || now !== opened)) {
+          refused.add((inspector.screenId || id) + ':' + keys[0]);
+          return;
+        }
+        if (now !== draft) write.push.apply(write, keys);
+        accept.push(keys);
+      });
+      // Remove empty rows only after all their fields are applied, preserving the latest order.
+      setFields(fresh, id, write, mine);
+      setFields(before, id, accept.flat(), mine);
+      // Check only this press's accepted groups, including clears and already-equal choices.
+      if (accept.length) checks.push(function (rows, baseline) {
+        var stored = screenRow(rows, id);
+        var found = accept.filter(function (keys) { return groupValue(stored, keys) === groupValue(mine, keys); });
+        setFields(baseline, id, found.flat(), mine);
+        return found.length === accept.length;
+      });
+    });
+    refusedFields = refused;
+    flowViews.forEach(function (view) {
+      if (view.ready && (!view.note.textContent || view.note.textContent === flowConflict)) view.note.textContent = flowNotice(view);
+    });
+    if (refused.size) return Object.assign(new Error(flowConflict), { status: 412 });
   };
 `;
 
@@ -526,6 +558,8 @@ const flowScript = `
       select.disabled = true;
     }
     if (!view.field) return;
+    flowViews.set(view.controlId, view);
+    view.note.textContent = flowNotice(view);
     var row = screenRow(record.screens || [], view.id) || {};
     switch (view.key) {
       case 'show_when':
@@ -537,7 +571,7 @@ const flowScript = `
           if (view.key === 'show_when') ruleEditor(view, body, row.show_when);
           else back(view, external, body, row);
           view.field.hidden = false;
-          view.note.textContent = '';
+          view.note.textContent = flowNotice(view);
           view.ready = true;
         }, function (error) {
           if (slot.screenView === view) view.note.textContent = error.message;
@@ -580,7 +614,7 @@ const flowScript = `
     if (!view || !view.ready) return;
     var rows = record.screens || [];
     var row = screenRow(rows, view.id) || { section: view.id };
-    view.note.textContent = '';
+    view.note.textContent = flowNotice(view);
     switch (view.key) {
       case 'show_when':
         optional(row, 'show_when', view.readRule());

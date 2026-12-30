@@ -5696,11 +5696,14 @@ ${ENGINE_WAY_SCRIPT}
   };
   // The server copies no setting of the quote with a section. In the panels screenId stands for the copy: it gets entries of its own, all others stay.
   var copyProviders = {};
+  function copyScreens(record, stored, from, to) {
+    record.screens = (stored.screens || []).filter(function (row) { return row.section !== to; }).concat((record.screens || [])
+      .filter(function (row) { return row.section === from; }).map(function (row) { return Object.assign({}, row, { section: to }); }));
+    if (!record.screens.length) { delete record.screens; }
+  }
   function copyRecord(record, stored, paths, from) {
     var to = state.public_id, counter = stored.counter || {}, steps = stored.sections || {}, old = steps.segments || [];
-    record.screens = (stored.screens || []).filter(function (row) { return row.section !== to; }).concat((record.screens || [])
-      .filter(function (row) { return row.section === from; }).map(function (row) { return Object.assign(row, { section: to }); }));
-    if (!record.screens.length) { delete record.screens; }
+    copyScreens(record, stored, from, to);
     function names(group, key, was, path) {
       if (!group || !group[key]) { return; }
       var list = group[key] = group[key].map(function (id) { return id === from ? to : id; });
@@ -5730,8 +5733,16 @@ ${ENGINE_WAY_SCRIPT}
         };
         provider.write = function (record, paths) {
           return Promise.resolve(inspectorApi.screenId && provider.read()).then(function (stored) {
-            if (stored) { record = copyRecord(cloneJson(record), stored, paths = paths.slice(), inspectorApi.screenId); }
-            return write.call(provider, record, paths);
+            if (!stored) return write.call(provider, record, paths);
+            paths = paths.slice();
+            var copy = copyRecord(cloneJson(record), stored, paths, inspectorApi.screenId);
+            return write.call(provider, copy, paths).catch(function (error) {
+              // The panel still addresses the copy by its source id, including after a partial save.
+              if (owner === 'quote-area:flow' && error.stored) {
+                copyScreens(error.stored.record, record, state.public_id, inspectorApi.screenId);
+              }
+              throw error;
+            });
           });
         };
       }
@@ -6760,7 +6771,10 @@ ${ENGINE_WAY_SCRIPT}
       if (!result.failed.length && !(inspectorApi.unread && inspectorApi.unread().length) && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
-        error.textContent = result.unconfirmed ? 'Section saved. Other changes not confirmed. Try again.'
+        var flowFailure = result.failed.find(function (item) {
+          return item.owner === 'quote-area:flow' && (item.status === 412 || item.message === 'Save not confirmed. Try again.');
+        });
+        error.textContent = flowFailure ? flowFailure.message : result.unconfirmed ? 'Section saved. Other changes not confirmed. Try again.'
           : 'Section saved. Other changes not saved. Try again.';
         error.hidden = false;
       }
