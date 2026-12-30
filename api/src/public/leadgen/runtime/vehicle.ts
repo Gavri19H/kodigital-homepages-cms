@@ -18,6 +18,7 @@
 // question into its typed-answer box, saving to the same field — the visitor
 // can always go on.
 
+import { attr, near, qs, qsa, setAttr } from "./short";
 import type { LgComponentConfig } from "./state";
 import { applySelectionClasses, toggleHidden } from "./render";
 
@@ -88,8 +89,8 @@ function refill(sel: HTMLSelectElement, text: string, v: string): void {
 // typed or vehicle): typing narrows the list to the options whose label
 // contains the typed text, ignoring case.
 export function lgSearch(box: HTMLInputElement): void {
-  const w = box.closest("[data-lg-searchable]");
-  const sel = w && w.querySelector("select");
+  const w = near(box, "[data-lg-searchable]");
+  const sel = w && qs<HTMLSelectElement>(w, "select");
   if (!sel) return;
   if (!lists.has(sel)) lists.set(sel, Array.from(sel.options).slice(1));
   refill(sel, box.value.toLowerCase(), sel.value);
@@ -102,13 +103,13 @@ export function lgSearch(box: HTMLInputElement): void {
 // list, shown only when a saved year is in it).
 export function vehicleFill(q: Element, opts: LgOpt[] | null, saved: unknown): void {
   const s = saved == null ? "" : "" + saved;
-  const slots = q.querySelectorAll("[data-lg-vslot]");
+  const slots = qsa(q, "[data-lg-vslot]");
   const rest = opts ? opts.slice(slots.length) : [];
-  const box = q.querySelector("[data-lg-dropdown-search]") as HTMLInputElement | null;
-  const text = q.querySelector("[data-lg-vtext]") as HTMLInputElement | null;
-  const trig = q.querySelector("[data-lg-other-trigger]");
+  const box = qs(q, "[data-lg-dropdown-search]") as HTMLInputElement | null;
+  const text = qs(q, "[data-lg-vtext]") as HTMLInputElement | null;
+  const trig = qs(q, "[data-lg-other-trigger]");
   // The box and, in a "Go to next" Section, its own Continue ([data-lg-vgo]).
-  q.querySelectorAll("[data-lg-vtext],[data-lg-vgo]").forEach((e) => toggleHidden(e, !opts));
+  qsa(q, "[data-lg-vtext],[data-lg-vgo]").forEach((e) => toggleHidden(e, !opts));
   // A saved model id is never shown as typed text.
   if (text && !opts && !/^m_/.test(s)) text.value = s;
   if (box) toggleHidden(box, !!opts);
@@ -117,13 +118,13 @@ export function vehicleFill(q: Element, opts: LgOpt[] | null, saved: unknown): v
     const o = opts && opts[i];
     toggleHidden(b, !!o);
     if (o) {
-      b.setAttribute("data-lg-choice", o[1]);
+      setAttr(b, "data-lg-choice", o[1]);
       // The slot's label box: a card's / card-layout button's title, or a
       // plain button's .lg-vlabel (presets.ts) — never the ✓ marker spans.
-      (b.querySelector(".lg-card-title,.lg-tscard-title,.lg-vlabel") as Element).textContent = o[0];
+      (qs(b, ".lg-card-title,.lg-tscard-title,.lg-vlabel") as Element).textContent = o[0];
     } else b.removeAttribute("data-lg-choice");
   });
-  q.querySelectorAll("select").forEach((sel) => {
+  qsa<HTMLSelectElement>(q, "select").forEach((sel) => {
     if (opts) {
       lists.set(sel, rest.map((o) => new Option(o[0], o[1])));
       refill(sel, box ? box.value.toLowerCase() : "", s);
@@ -136,8 +137,8 @@ export function vehicleFill(q: Element, opts: LgOpt[] | null, saved: unknown): v
 // The vehicle questions — all of them, or (`only`) those whose answer depends
 // on that field (its Make or Year question).
 export function vehicleQs(root: Element, only?: string): Element[] {
-  return Array.from(root.querySelectorAll("[data-lg-vehicle]")).filter(
-    (q) => only === undefined || q.getAttribute("data-lg-vmake") === only || q.getAttribute("data-lg-vyear") === only,
+  return Array.from(qsa(root, "[data-lg-vehicle]")).filter(
+    (q) => only === undefined || attr(q, "data-lg-vmake") === only || attr(q, "data-lg-vyear") === only,
   );
 }
 
@@ -153,17 +154,17 @@ export function vehicleNames(root: Element, ans: Record<string, unknown>): void 
   let make = "car";
   let year = "";
   for (const q of vehicleQs(root)) {
-    const a = ans[q.getAttribute("data-lg-field") || ""];
+    const a = ans[attr(q, "data-lg-field") || ""];
     if (a == null || a === "") continue;
     const s = "" + a;
-    const k = q.getAttribute("data-lg-vehicle");
+    const k = attr(q, "data-lg-vehicle");
     if (k === "year") year = s;
     else if (k === "make") {
-      const c = /^\d+$/.test(s) && q.querySelector(`[data-lg-choice="${s}"],option[value="${s}"]`);
+      const c = /^\d+$/.test(s) && qs(q, `[data-lg-choice="${s}"],option[value="${s}"]`);
       make = c ? (c.textContent || "").trim() : s;
     }
   }
-  root.querySelectorAll(".lg-headline,.lg-subheadline").forEach((h) => {
+  qsa(root, ".lg-headline,.lg-subheadline").forEach((h) => {
     let t = tpls.get(h);
     if (t === undefined) tpls.set(h, (t = h.textContent || ""));
     if (/\{(make|year)\}/.test(t)) {
@@ -191,13 +192,13 @@ export function vehicleScan(
 ): void {
   if (!v) return;
   for (const q of vehicleQs(root, only)) {
-    const at = (n: string): string => q.getAttribute("data-lg-" + n) || "";
+    const at = (n: string): string => attr(q, "data-lg-" + n) || "";
     const field = at("field");
     const mk = at("vmake");
     const asks = at("vehicle");
     if (asks === "make") {
       const s = "" + ans()[field];
-      q.querySelectorAll("select").forEach((sel) => {
+      qsa<HTMLSelectElement>(q, "select").forEach((sel) => {
         sel.value = s;
         if (sel.value !== s) sel.value = "";
         else toggleHidden(sel, true);
@@ -213,7 +214,7 @@ export function vehicleScan(
     // An unanswered Make / Year is waited for (no choices) while its question
     // is right here; otherwise — skipped or typed — the typed-answer box.
     const wait = (f: string): boolean =>
-      ans()[f] == null && vehicleQs(root).some((e) => e.getAttribute("data-lg-field") === f);
+      ans()[f] == null && vehicleQs(root).some((e) => attr(e, "data-lg-field") === f);
     const make = "" + ans()[mk];
     if (!/^\d+$/.test(make)) {
       set(wait(mk) ? [] : null);
