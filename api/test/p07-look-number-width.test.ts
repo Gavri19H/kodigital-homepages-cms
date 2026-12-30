@@ -5,6 +5,7 @@ import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { miniDocument } from "./helpers/mini-dom";
 import { lookPanelRole } from "../src/admin/leadgen/look-panel/model";
 import { lookTabs } from "../src/admin/leadgen/look-panel/shell";
+import { partPanel } from "../src/admin/leadgen/looks-copy/part-panel";
 
 // S0, REQUESTS line 1963, follow-up 2: the Studio's look panel cuts the value of "Border width" ("2 p" for the theme's 2 px).
 // The value with its unit must be fully visible at 390 and 1280. Driven in a real browser; what counts is the ink on the
@@ -20,6 +21,78 @@ const DELAY = "motion.in.delay_ms";
 const LONGEST_MOTION: Field[] = [["motion", "motion.in.distance", -400], ["motion", DELAY, 30000]];
 const longestByRole = [["answer_card", LONGEST], ["answer_list", LONGEST_MOTION]] as const;
 let db: CatalogueDb, ui: Awaited<ReturnType<typeof adminBrowser>>;
+
+function textPanel(values = {}, grey = {}, studio = true) {
+  const doc = miniDocument(`<div ${studio ? "data-builder-studio" : ""}><section data-insp-entry="part-text">
+    <div data-insp-tab="Style">
+      <div data-insp-control="part-text/style/size"></div>
+      <div data-insp-control="part-text/style/exact-size"><input type="number" value="20"></div>
+    </div><div id="panel"></div></section></div>`);
+  const host = doc.querySelector("#panel")!;
+  const data = { role: "body_text", model: lookPanelRole("body_text"), values, grey, onChange: vi.fn() };
+  lookTabs(host, data);
+  const size = host.querySelector('[data-look-key="text.size"]')!;
+  const unit = () => size.querySelector("[data-look-input] select")!;
+  const number = () => size.querySelector('input[type="number"]');
+  return { doc, host, data, size, unit, number };
+}
+
+it.each([true, false])("text size waits for a unit (Studio %s)", studio => {
+  const { host, data, unit, number } = textPanel({}, {}, studio);
+  expect(unit().value).toBe("");
+  expect(unit().querySelector("option")!.textContent).toBe("Not set");
+  expect(number()).toBeNull();
+  expect(host.querySelector('[data-look-key="text.letter_spacing"] input[type="number"]')).toBeTruthy();
+  unit().value = unit().querySelectorAll("option").find(o => o.textContent === "em")!.value;
+  unit().fire("change");
+  expect(number()!.value).toBe("");
+  expect(data.onChange).not.toHaveBeenCalled();
+  number()!.value = "1.5";
+  number()!.fire("change");
+  expect(data.onChange.mock.calls.at(-1)?.slice(0, 2)).toEqual(["text.size", "1.5em"]);
+});
+
+it("shows inherited text size without choosing a unit, including on Desktop", () => {
+  const theme = textPanel({}, { "text.size": 18 });
+  expect(theme.unit().value).toBe("");
+  expect(theme.unit().querySelector("option")!.textContent).toBe("Theme: 18");
+  const { size, unit, number, data } = textPanel({ "text.size": "2em" });
+  size.querySelector("[data-look-desktop]")!.click();
+  expect(unit().value).toBe("");
+  expect(unit().querySelector("option")!.textContent).toBe("Theme: 2em");
+  expect(number()).toBeNull();
+  expect(data.onChange).not.toHaveBeenCalled();
+});
+
+it.each([[16, "px", "16"], ["1.2rem", "rem", "1.2"], ["1.4em", "em", "1.4"]] as const)(
+  "reads stored text size %s", (value, label, digits) => {
+    const { unit, number } = textPanel({ "text.size": value });
+    expect(unit().querySelectorAll("option").find(o => o.selected)?.textContent).toBe(label);
+    expect(number()!.value).toBe(digits);
+  });
+
+it("shows an older exact text size as 20 px without writing it", () => {
+  const { doc, host, size, data, unit, number } = textPanel();
+  const panel = doc.querySelector("section")!;
+  host.replaceChildren(size);
+  // Supply the DOM properties used by the part's combined Size row.
+  Object.assign(panel, { dataset: { inspEntry: "part-text" } });
+  Object.assign(host, { parentElement: panel });
+  Object.assign(doc.querySelector("[data-insp-tab]")!, { dataset: { inspTab: "Style" } });
+  for (const field of doc.querySelectorAll("[data-insp-control]"))
+    Object.assign(field, { parentElement: field.parentNode, dataset: {} });
+  Object.assign(size, { dataset: { lookKey: "text.size", lookEditing: "text.size" },
+    prepend: (child: typeof size) => size.insertBefore(child, size.firstChild) });
+  Object.assign(doc.defaultView, { Event });
+  const list = unit();
+  Object.assign(list, { dispatchEvent: (e: Event) => list.fire(e.type) });
+  partPanel(doc, {}).arrange(panel, host, { ...data, kind: true });
+  expect(size.querySelector('select[aria-label="Text size"]')!.value).toBe("unit:px");
+  expect(list.querySelectorAll("option").find(o => o.selected)?.textContent).toBe("px");
+  expect(number()!.hidden).toBe(false);
+  expect(number()!.value).toBe("20");
+  expect(data.onChange).not.toHaveBeenCalled();
+});
 
 // Exercise the real Studio shell without a browser. The viewport tests below also check the final placement and ink.
 it.each([BORDER, ...LONGEST, ...LONGEST_MOTION])("Studio shell separates %s field %s (%i) from its unit", (group, key, value) => {

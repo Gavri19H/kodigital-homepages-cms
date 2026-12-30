@@ -349,8 +349,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         clear(slot);
         if (c && c.word === undefined) slot.appendChild(input(c.alt, v, undefined, done));
       };
-      // Keep the empty pixels field available on older numeric controls.
-      if (!picked && choices.some(c => c.label === "rem") && choices.some(c => c.label === "em"))
+      // Only letter spacing starts with an empty px box. Text size waits for a choice.
+      if (!picked && o.model.tabs.some(tab => tab.keys.some(k => k.key === "text.letter_spacing" && k.control === control)))
         picked = choices.find(c => c.label === "px");
       unitPick.value = picked ? picked.id : "";
       drawAlt(picked, value);

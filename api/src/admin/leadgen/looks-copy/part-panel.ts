@@ -627,9 +627,9 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const olderNumber = () => number ? olderBox().value : pressed() && custom(pressed()) ? olderBox()?.value || "" : "";
       // The look's value may only be read out of the older field. That is the phone's: a change on the computer leaves it.
       let old = data.sources?.[key]?.from === "old", look = false, moving = false, asked = "", seen: any = null;
-      const fire = (field: any, value: string) => {
+      const fire = (field: any, value: string, bubbles = true) => {
         field.value = value;
-        field.dispatchEvent(new doc.defaultView.Event("change", { bubbles: true }));
+        field.dispatchEvent(new doc.defaultView.Event("change", { bubbles }));
       };
       const slotName = '[data-insp-widget-slot="r6-m05"]';
       const widthSlot: any = key === "size.max_width" && words
@@ -666,6 +666,10 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         if (!onDesktop()) old = false;
       };
       const unitOf = (option: any) => option.value.startsWith("a:") ? option.textContent.trim().replace(/^x$/, "×") : "";
+      const chooseUnit = (list: any, word: string, bubbles: boolean) => {
+        const option = Array.from<any>(list.options).find(o => unitOf(o) === word);
+        if (option && list.value !== option.value) fire(list, option.value, bubbles);
+      };
       const counts = () => {
         const word = onDesktop() ? null : pressed(), older = word && !custom(word) ? word.dataset.inspOption : "";
         if (asked) return "unit:" + asked;
@@ -734,6 +738,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           }));
         }
         pick.value = value;
+        // An older exact size already chose px. Draw its box without reporting an edit.
+        if (key === "text.size" && value === "unit:px" && !box() && own()) chooseUnit(own(), "px", false);
         const unit = value.startsWith("unit:"), input = box();
         for (const child of holder.children) child.hidden = !(unit && input && child.contains(input));
         for (const other of holder.querySelectorAll('select,[data-look-control="chips"]')) other.hidden = true;
@@ -758,10 +764,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         if (kind === "unit") {
           asked = word;
           const list = own();
-          if (list) {
-            const option = Array.from<any>(list.options).find(o => unitOf(o) === word);
-            if (option && list.value !== option.value) fire(list, option.value);
-          } else if (!look && box()) box().value = "";
+          if (list) chooseUnit(list, word, true);
+          else if (!look && box()) box().value = "";
           sync();
           box()?.focus();
           return;
