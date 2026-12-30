@@ -209,7 +209,7 @@ body[data-area]>#lg-dyn-var-picker [data-dyn-var-preview] output{font:400 11.5px
 [data-builder] :is(.alert,[role=alert],[data-insp-live-notice]){font-size:13px;line-height:1.45;border:0;border-radius:8px;padding:6px 0;margin:4px 0 8px;overflow-wrap:anywhere}
 [data-builder] :is(.alert,[role=alert]):where(.alert-error,.alert-warning,.alert-success,.studio-callout-blue,.studio-overrides-banner){padding-inline:8px}
 /* Field and row refusals share one line style. Page banners and live-use notices keep their own layout. */
-[data-builder] [role=alert]:not([hidden],:empty,[data-insp-live-notice],.alert-warning,.alert-success,.lg-rb-warning,[data-eligibility-banner],
+[data-builder] :is([role=alert],.l8-issue):not([hidden],:empty,[data-insp-live-notice],.alert-warning,.alert-success,.lg-rb-warning,[data-eligibility-banner],
   [data-insp-part-findings],[data-section-feedback] *,#lg-section-error,#lg-quote-error,
   #lg-tpl-bar-error,#lg-tpl-delete-guard,.studio-notice-stack *){
   color:#C0392B!important;font:600 11.5px/1.45 var(--a-font)!important;background:none!important;
