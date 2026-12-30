@@ -317,8 +317,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const part = () => (JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).content_json).components as Obj[]).find(p => p.question_id === "q_pick")!;
     const stored = () => ({ labels: part().choices.map((c: Obj) => c.label), size: part().look?.[ROLE]?.[KEY] });
     const act = (name: string) => page.locator(`[data-studio-act="${name}"]`).first().evaluate((el: any) => el.click());
-    /** Holds back what `mine` names until let go. */
+    /** Holds back what `mine` names until let go. The page gives a call up after 15 s; that clock stands still from here on:
+     *  the answer waits for the test, however slow the machine, and an answer that never comes is another case. */
     const hold = async (url: string, mine: (method: string, body: Obj) => boolean) => {
+      await page.evaluate("AbortSignal.timeout = () => new AbortController().signal");
       let go = () => {}, held = 0; const gate = new Promise<void>(done => { go = done; });
       await page.route(url, async route => {
         if (mine(route.request().method(), JSON.parse(route.request().postData() || "{}"))) { held++; await gate; }
