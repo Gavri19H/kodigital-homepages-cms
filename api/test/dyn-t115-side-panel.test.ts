@@ -1922,13 +1922,21 @@ async function timingTimeout(p:Studio){
     noSaves(p)
   }finally{release()}
 }
+type Held={failure():unknown;existingResponse():unknown}
+// The page gives a request up after 15 seconds (looks-copy/studio.ts). Answering it later shows nothing about a late answer.
+function alive(request:Held|undefined){
+  const lost=request?.failure()
+  check(request && !lost && !request.existingResponse(),"the held answer was given up by the page before it was let go",
+    request ? lost ?? "already answered" : "no request held")
+}
 async function holdChange(p:Studio,qid:string,key:string){
-  let held=false,done=false,release!:()=>void
+  let held=false,done=false,release!:()=>void,asked!:Held
   const gate=new Promise<void>(ok=>{release=ok})
   await p.route("**/looks/plan*",async route=>{
     const request=route.request(),body=request.postDataJSON()
     if(held || body.part?.questionId!==qid || !Object.hasOwn(body.changes ?? {},key))return route.fallback()
     held=true
+    asked=request
     const response=await s.ask(new URL(request.url()).pathname,{method:request.method(),headers:request.headers(),body:request.postData()})
     const answer=await response.text()
     await gate
@@ -1936,7 +1944,7 @@ async function holdChange(p:Studio,qid:string,key:string){
     done=response.ok && !JSON.parse(answer).refused?.length
   })
   return {release,ready:()=>expect.poll(()=>held,{message:"hold "+key}).toBe(true),
-    finish:async()=>{release();await expect.poll(()=>done,{message:"successful "+key+" response"}).toBe(true);await idlePaint(p)}}
+    finish:async()=>{alive(asked);release();await expect.poll(()=>done,{message:"successful "+key+" response"}).toBe(true);await idlePaint(p)}}
 }
 async function pressedDesktop(device:Locator){
   const state=await device.evaluate((e:any)=>{
@@ -2185,6 +2193,16 @@ async function nestedTiming(width:Width,view:"Answers table"|"Answer toast",edit
   const choice=structuredClone((sample.screens.find(x=>x.entry===id)!.section.content_json as Obj).components[1])
   const qid=choice.question_id
   const p=await timingTitle(width,"edit",false,choice)
+  const nested=visible(area(p),'[data-insp-entry="'+id+'"]')
+  const field=visible(nested,view==="Answers table" ? '[data-choice-field="label"]' : 'textarea[data-l2="after-message"]').first()
+  const back=button(area(p),/^‹?\s*Back\b/i)
+  // The first opening is slow. It is done here, so that only the short way back to the field stands inside the hold.
+  await selectPart(p,view,"Content")
+  const before=await field.inputValue()
+  const letters=edit ? (view==="Answers table" ? "Morning answer" : "Morning message") : before
+  if(edit)check(letters!==before,"nested edit needs new letters",before)
+  await selectPart(p,"Title","Animation")
+  await awaitLooks(p)
   await jumpToTiming(p)
   await timingDevice(p,false)
   const {wait}=await titleControls(p)
@@ -2193,16 +2211,13 @@ async function nestedTiming(width:Width,view:"Answers table"|"Answer toast",edit
   try{
     await wait.fill("1.6")
     await held.ready()
-    await selectPart(p,view,"Content")
-    const nested=visible(area(p),'[data-insp-entry="'+id+'"]')
-    const field=visible(nested,view==="Answers table" ? '[data-choice-field="label"]' : 'textarea[data-l2="after-message"]').first()
-    const back=button(area(p),/^‹?\s*Back\b/i)
+    // Its row stands open since the first visit and leads straight there.
+    await visible(p,'[data-outline-view="'+id+'"]').first().click()
+    await nested.waitFor()
+    await openTab(p,"Content")
     await field.click()
     const original=(await field.elementHandle())!
-    const before=await field.inputValue()
-    const letters=edit ? (view==="Answers table" ? "Morning answer" : "Morning message") : before
     if(edit){
-      check(letters!==before,"nested edit needs new letters",before)
       await field.selectText()
       await p.keyboard.insertText(letters)
     }
@@ -2215,7 +2230,6 @@ async function nestedTiming(width:Width,view:"Answers table"|"Answer toast",edit
       same([...state,await nested.isVisible(),await back.isVisible()],[true,true,letters,position,position,true,true],
         "Controls nested focus "+view)
     }
-    await measure()
     await held.finish()
     await proveFault(p,"Controls","lose Back after Title reply "+(edit ? "with edits in " : "in ")+view,"nested focus "+view,back,hideProbe,measure)
     if(edit)await proveFault(p,"Controls","move caret after Title reply in "+view,"nested focus "+view,field,e=>{
@@ -2343,8 +2357,8 @@ async function pendingHistory(p:Studio){
     await wait.fill("1.8")
     same(await draft(),[1800],"shared Wait while focused")
     await hold.ready()
-    await pickTiming(p,"Button")
-    const again=await pickTiming(p,"Title")
+    await openTiming(p,"Button")
+    const again=await openTiming(p,"Title")
     await proveFault(p,"Controls","lose shared Wait on remount","shared Wait on remount",again,e=>{
       const old=e.value;e.value="0.2";return ()=>{e.value=old}
     },async()=>same(await again.inputValue(),"1.8","Controls shared Wait on remount"))
@@ -2538,8 +2552,9 @@ async function lateTiming(p:Studio,reopenSame=false){
   const qid=location.get(titleEntry)!.qid
   let allowRead!:()=>void,reading=false
   const initial=new Promise<void>(resolve=>{allowRead=resolve})
-  let release!:()=>void, held=false, answered=false
+  let release!:()=>void, held=false, answered=false, asked!:Held
   const gate=new Promise<void>(done=>{release=done})
+  const letGo=()=>{alive(asked);release()}
   await p.route("**/looks/plan*",async route=>{
     const req=route.request(), body=req.postDataJSON()
     if(!reading && !body.changes && body.part?.questionId===qid){
@@ -2549,6 +2564,7 @@ async function lateTiming(p:Studio,reopenSame=false){
     }
     if(held || !body.changes || body.part?.questionId!==qid) return route.fallback()
     held=true
+    asked=req
     const response=await s.ask(new URL(req.url()).pathname,{method:req.method(),headers:req.headers(),body:req.postData()})
     const reply=await response.text()
     await gate
@@ -2587,7 +2603,7 @@ async function lateTiming(p:Studio,reopenSame=false){
       await fresh.fill("1.7")
       await fresh.press("Tab")
       await idlePaint(p)
-      release()
+      letGo()
       await expect.poll(()=>answered,{message:"older Wait released last"}).toBe(true)
       await idlePaint(p)
       await saveReload(p)
@@ -2600,7 +2616,7 @@ async function lateTiming(p:Studio,reopenSame=false){
       },async()=>same(await saved.inputValue(),"1.7","Controls latest Wait after reload"))
       return
     }
-    release()
+    letGo()
     await expect.poll(()=>answered,{message:"Title timing reply delivered"}).toBe(true)
     await idlePaint(p)
     await proveFault(p,"Controls","restore stale Wait while typing","late Title Wait",wait,e=>{
@@ -3016,11 +3032,12 @@ async function namedRefusal(p:Studio){
 async function raceCards(p: Studio, mode: "late" | "cut") {
   function signal() { let resolve!:()=>void; const wait = new Promise<void>(ok=>{resolve=ok}); return {wait,resolve} }
   const gate = signal(), held = signal(), done = signal()
-  let caught = false
+  let caught = false, asked!: Held
   await p.route("**/looks/plan*", async route => {
     const req = route.request(), body = req.postDataJSON()
     if (caught || body.part?.questionId !== "first_card" || body.changes) return route.fallback()
     caught = true
+    asked = req
     const res = await s.ask(new URL(req.url()).pathname, { method: req.method(), headers: req.headers(), body: req.postData() })
     const reply = await res.text()
     held.resolve(); await gate.wait
@@ -3033,6 +3050,7 @@ async function raceCards(p: Studio, mode: "late" | "cut") {
     await openTab(p, "Style")
     await Promise.race([held.wait, exactWait(p, 15_000).then(() => { throw Error("No settings read for first Card " + JSON.stringify(p.sent)) })])
     await cardStyle(p,2); await oneValue(p,"Corners","13")
+    alive(asked)
   } finally { gate.resolve() }
   await done.wait; await awaitLooks(p)
 }
