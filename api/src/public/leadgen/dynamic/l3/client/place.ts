@@ -70,7 +70,17 @@ function fitOnCorner(el: HTMLElement, slot: HTMLElement, above: HTMLElement, at:
   const plain = [look.paddingLeft, look.paddingRight, look.boxSizing, look.width, look.maxWidth, look.overflowWrap];
   const own = new Map<HTMLElement, { width: string; maxWidth: string }>();
   const parts: [HTMLElement, HTMLElement][] = [[slot, el]];
+  // A part that is still moving in is measured where it comes to rest: an important value outranks a running
+  // animation and does not restart it. One with a transition is left alone, as this would start that transition.
   const draw = () => {
+    const moving = [...new Set([outer, above, ...parts.flat()])].filter(one =>
+      one.getAnimations?.().length && !parseFloat(window.getComputedStyle(one).transitionDuration));
+    const before = moving.map(({ style }) => [style.getPropertyValue("transform"), style.getPropertyPriority("transform")] as const);
+    for (const { style } of moving) style.setProperty("transform", "none", "important");
+    lay();
+    moving.forEach(({ style }, i) => style.setProperty("transform", ...before[i]!));
+  };
+  const lay = () => {
     if (text) [look.paddingLeft, look.paddingRight, look.boxSizing, look.width, look.maxWidth, look.overflowWrap] = plain as [string, string, string, string, string, string];
     const box = above.getBoundingClientRect();
     if (!box.width) return;
@@ -125,6 +135,15 @@ function fitOnCorner(el: HTMLElement, slot: HTMLElement, above: HTMLElement, at:
   draw();
   window.addEventListener("resize", draw);
   void document.fonts?.ready.then(draw);
+  // A movement changes no size, so the observer does not see its end. Only one that carries these parts counts, and of
+  // the transitions only a movement: drawing itself may start one of the padding.
+  const rest = (event: Event) => {
+    const { propertyName } = event as TransitionEvent;
+    if (event.type === "transitionend" && !/^(transform|translate|scale|rotate)$/.test(propertyName)) return;
+    if ([above, ...parts.flat()].some(one => (event.target as Node).contains(one))) draw();
+  };
+  const box = frame.closest("[data-lg-section]") ?? frame.parentElement!;
+  for (const type of ["animationend", "animationcancel", "transitionend"]) box.addEventListener(type, rest);
   for (const one of [frame, frame.parentElement!, above, slot]) watcher?.observe(one);
 }
 
