@@ -148,7 +148,7 @@ export const module = {
     var structure = null;
     var savedSiteUnavailable = false;
     var catalogueWarning = '', detailWarning = '', screenWarning = '';
-    var choicesLoaded, choiceTimer, opened = false, drawAgain = false;
+    var choicesLoaded, choiceTimer, opened = false, drawAgain = false, keeps = false;
     var frameless = false, painting = false, canvasWarning = '';
     var ready = false, contextVersion = 0, renderVersion = 0, drawnVersion = -1, timer;
     var playControls = document.querySelector('[data-play-controls]');
@@ -1025,11 +1025,17 @@ export const module = {
     function failedChoices(reason) {
       if (choiceTimer) clearTimeout(choiceTimer);
       choiceTimer = null;
-      frameless = true;
+      withoutChoice(true);
       screen.value = '';
       showScreen();
       canvasWarning = reason;
       refresh(0);
+    }
+    // A choice that could not be read: a canvas that stands stays as it is. Only one that never stood is drawn without a frame.
+    function withoutChoice(failed) {
+      var stands = !!studio.canvasStands && studio.canvasStands();
+      frameless = failed && !stands;
+      keeps = failed && stands;
     }
     function timedOut() {
       choiceTimer = null;
@@ -1040,7 +1046,7 @@ export const module = {
     }
     // Three seconds after the page began (renderStudioCanvas) the canvas stands without its frame, and takes edits.
     function openingSlow() {
-      if (!ready && !opened) { frameless = true; refresh(0); }
+      if (!ready && !(studio.canvasStands && studio.canvasStands())) { frameless = true; refresh(0); }
       else showStatus();
     }
     if (editorFrame) editorFrame.onOpeningSlow = openingSlow;
@@ -1052,6 +1058,7 @@ export const module = {
         }
         canvasWarning = '';
         frameless = !studio.state().public_id;
+        keeps = false;
       }
       ready = false;
       refresh(0);
@@ -1059,10 +1066,7 @@ export const module = {
     function choicesReady() {
       ready = true;
       var selected = funnels[picker.value];
-      frameless = !!(detailWarning || screenWarning || selected && selected.partial);
-      // The canvas is drawn again also when the choice came back the same.
-      if (drawAgain && studio.previewContextChanged) studio.previewContextChanged(false);
-      drawAgain = false;
+      withoutChoice(!!(detailWarning || screenWarning || (selected ? selected.partial : catalogueWarning)));
       refresh(0);
     }
     function refresh(delay) {
@@ -1070,11 +1074,12 @@ export const module = {
       if (typeof clearTimeout === 'function') clearTimeout(timer);
       open.disabled = true;
       if (!delay) canvas.style.visibility = 'hidden';
-      var bare = frameless || !frameToggle.checked || (ready && !picker.value);
+      var bare = frameless || !frameToggle.checked || (ready && !picker.value && !keeps);
       if (bare && editorFrame) editorFrame.style.visibility = '';
-      // Until the new choice is known, a canvas that stands keeps its frame and draws edits in it.
-      if (!ready && !bare) drawAgain = true;
-      else if (studio.previewContextChanged && studio.previewContextChanged(true, frameless)) painting = true;
+      // The canvas is drawn again also when the choice came back the same.
+      var known = bare || ready && !keeps;
+      if (studio.previewContextChanged && studio.previewContextChanged(known, frameless, known && drawAgain)) painting = true;
+      drawAgain = !known;
       if (ready && !painting) settled();
       else {
         if (!choiceTimer && !canvasWarning && typeof setTimeout === 'function') choiceTimer = setTimeout(timedOut, HANGS);
@@ -1304,7 +1309,8 @@ export const module = {
         : Promise.resolve([]);
       // Use the inspector's opening choice, including its fallback for a stale address.
       var inspector = window.__LG_INSPECTOR__;
-      var context = !operatorPicked && inspector.funnelContext ? inspector.funnelContext() : null;
+      // A second reading (Retry, Save) asks again when the first question was never answered.
+      var context = !operatorPicked && inspector.funnelContext ? inspector.funnelContext(!!choicesLoaded) : null;
       // An unused section need not wait for the catalogue of unrelated funnels.
       if (id && context && !pick.funnel) context = context.then(function (row) {
         if (!row && ticket === contextVersion) { frameless = true; refresh(0); }

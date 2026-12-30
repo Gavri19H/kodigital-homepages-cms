@@ -176,7 +176,7 @@ for (const width of WIDTHS) {
           expect(await retry.isHidden()).toBe(true);
           await page.clock.fastForward(1);
           // Slow is no failure: the canvas stands without its frame, the line says quietly that it still loads.
-          expect(await page.evaluate("window.readCanvas()")).toMatchObject({ framed: false });
+          expect(await page.evaluate("window.readCanvas()")).toMatchObject({ framed: false, viewport: width, padding: "3px" });
           expect(await page.locator('[data-preview-status][role="status"]').innerText()).toMatch(/still loading the page frame/i);
           expect(await retry.isHidden()).toBe(true);
           await page.clock.fastForward(17_000);
@@ -365,6 +365,7 @@ for (const width of WIDTHS) {
       const status = page.locator("[data-preview-status]");
       expect(await status.innerText()).toMatch(/updating page frame/i);
       await page.clock.fastForward(3000);
+      expect(await previous!.isVisible()).toBe(true);
       expect(await status.innerText()).toMatch(/updating page frame/i);
       expect(await page.locator("[data-preview-retry]").isHidden()).toBe(true);
       await page.clock.fastForward(17_000);

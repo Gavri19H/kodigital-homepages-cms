@@ -6,6 +6,7 @@
 // theme ("Stays for" in the group "Answer message" of an answers part, seconds 2-10).
 import type { Page, Route } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { run as runRow, type Case } from "./helpers/dyn-t03-rows";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -150,6 +151,10 @@ async function press(t: Tab): Promise<boolean> {
   await yes(t.page).click();
   return true;
 }
+async function pressAndWaitForSaved(t: Tab) {
+  const [, asked] = await Promise.all([waitForSectionSaved(t.page, 15_000, true), press(t)]);
+  return asked;
+}
 async function came(h: Held) {
   let clock!: ReturnType<typeof setTimeout>;
   await Promise.race([h.came, new Promise<never>((_, no) => { clock = setTimeout(() => no(new Error("set-up: the section's request never came")), 15_000); })]);
@@ -157,13 +162,16 @@ async function came(h: Held) {
 }
 /** Waits until nothing was sent, loaded or shown for a while. */
 async function quiet(t: Tab, ms = 2500) {
-  const state = () => `${t.sent.map(s => s.status)}|${t.loads}|${t.seen.length}`;
+  const state = () => `statuses [${t.sent.map(s => s.status)}], loads ${t.loads}, observations ${t.seen.length}`;
   const end = Date.now() + 20_000;
-  for (let was = state(), since = Date.now(); Date.now() < end && Date.now() - since < ms;) {
+  let was = state(), since = Date.now(), change = was;
+  while (Date.now() < end) {
     await t.page.waitForTimeout(100);
     const now = state();
-    if (now !== was) { was = now; since = Date.now(); }
+    if (now !== was) { change = `${was} -> ${now}`; was = now; since = Date.now(); }
+    else if (Date.now() - since >= ms) return;
   }
+  throw new Error(`T16 still changing after 20 s: ${change}, last seen ${JSON.stringify(t.seen.at(-1))}`);
 }
 const standing = (t: Tab, s: Setting) => s.box(t.page).inputValue({ timeout: 1000 }).catch(() => "(field gone)");
 /** What stands in the field where the person left it; when the page has put it away, it is opened again to read it. */
@@ -220,7 +228,7 @@ const typedMeanwhile = (rowName: string, s: Setting, first: string | null, half:
   await p.keyboard.type(rest, { delay: 20 });
   await p.waitForTimeout(300);
   c.is("sent before the second press", list(t, from), []);
-  c.ok("the live question did not come at the second press", await press(t));
+  c.ok("the live question did not come at the second press", await pressAndWaitForSaved(t));
   await quiet(t);
   c.note(`second press sent [${list(t, from).join(", ")}], 'Saved' ${savedShown(t, seen2)}`);
   c.is("sent for the second press", list(t, from).filter(x => x.startsWith(s.name)), [`${s.name}=${done}`]);
@@ -319,7 +327,7 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     const pick = await chosen(p).locator("option").evaluateAll((all: any[]) => all.map(o => o.value).find(Boolean) as string);
     await chosen(p).selectOption(pick);
     await p.waitForTimeout(400);
-    const off = await p.locator("#lg-section-save").isDisabled(), asked = await press(t);
+    const off = await p.locator("#lg-section-save").isDisabled(), asked = await pressAndWaitForSaved(t);
     await quiet(t);
     const bodies = t.sent.slice(from).filter(s => COUNTER.path.test(s.path));
     c.note(`Save off before the pick ${offBefore}, after it ${off}; question ${asked}; sent ${t.sent.slice(from).map(s => `${s.method} ${s.path.slice(API.length)} ${s.status}`).join(", ")}; 'Saved' ${savedShown(t, seen)}, dot ${last(t).dot}, to read ${JSON.stringify(last(t).notes)}`);
@@ -361,7 +369,7 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     c.ok("no orange dot although the number is unsaved", last(t).dot);
     c.ok("'Saved' was shown", !savedShown(t, seen));
     const again = t.sent.length, seen2 = t.seen.length;
-    c.ok("the live question did not come at the second press", await press(t));
+    c.ok("the live question did not come at the second press", await pressAndWaitForSaved(t));
     await quiet(t);
     c.note(`second press sent [${list(t, again).join(", ")}], 'Saved' ${savedShown(t, seen2)}`);
     c.is("sent for the second press", list(t, again).filter(x => x.startsWith("Counter")), ["Counter number=12"]);
