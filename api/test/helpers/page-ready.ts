@@ -158,3 +158,12 @@ export async function ready(page: Page, { most = MOST } = {}): Promise<boolean> 
 export function exactWait(target: Page | Frame, ms: number): Promise<void> {
   return target.waitForTimeout(ms);
 }
+
+// For a condition that itself takes a few frames. waitForFunction takes the promise of an async function for a yes and
+// never waits (measured 30 Dec); this asks again until the answer is true.
+export async function until(page: Page, condition: string, most: number): Promise<void> {
+  for (const end = performance.now() + most; !await page.evaluate(condition);) {
+    if (performance.now() > end) throw new Error(`not true within ${most} ms: ${condition}`);
+    await exactWait(page, 20);
+  }
+}

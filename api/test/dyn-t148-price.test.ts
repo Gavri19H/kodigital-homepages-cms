@@ -1,3 +1,4 @@
+import { until } from "./helpers/page-ready";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding } from "./helpers/cms-design";
@@ -143,12 +144,12 @@ async function design(page: Page, screen: Screen, state = "") {
   if (state === "many" || state === "shop" || state === "long-name") {
     await page.evaluate("document.fonts.ready.then(() => window.scrollTo({top:0,behavior:'instant'}))");
     await saveButton(page).scrollIntoViewIfNeeded();
-    await page.waitForFunction(`(async () => {
+    await until(page, `(async () => {
       const top = () => document.querySelector('button[data-insp-host-save]').getBoundingClientRect().top;
       const before = top();
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
       return before >= 0 && top() === before && window.scrollY === 0;
-    })()`);
+    })()`, 6000);
   }
   await paint(page);
   const root = await page.locator("[data-builder]:visible").count() ? "[data-builder]" : "body";

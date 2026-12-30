@@ -1045,43 +1045,37 @@ export async function menuJudge(page:Page,region:Parameters<typeof judge>[1],usa
 // than its scrollport and is scaled differently at the two viewport widths.
 export async function savedPart(page:Page,id:string,screen:string,probe=false,pin=false) {
   const frame=page.locator("#lg-studio-canvas-frame");
-  // A late image can move the part and trigger another selection render.
-  // Wait for the expected node and stable geometry in the loaded iframe.
-  await page.waitForFunction(async id=>{
-    const win=globalThis as any, el=win.document.querySelector("#lg-studio-canvas-frame");
-    const doc=el?.contentDocument, pane=el?.closest(".studio-cell-canvas");
-    const selected=()=>doc?.querySelector(".studio-selected-node[data-question-id]");
-    const part=selected();
-    if (!pane || !part || part.dataset.questionId!==id || doc.readyState!=="complete" ||
-        doc.fonts.status!=="loaded" || !part.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return false;
-    const rect=part.getBoundingClientRect();
-    if (!rect.width || !rect.height || [...doc.images].some(img=>!img.complete && img.getClientRects().length &&
-        img.getBoundingClientRect().top<=rect.bottom)) return false;
-    const row=win.document.querySelector("[data-outline-qid][data-outline-selected]");
-    const list=row?.closest("[data-outline-parts]");
-    if (!list || row.dataset.outlineQid!==id || !list.clientHeight || !row.offsetHeight) return false;
-    const geometry=()=>[list.clientHeight,list.scrollTop,row.getBoundingClientRect().top,pane.scrollTop,el.getBoundingClientRect().top,el.offsetHeight,
-      ...Object.values(part.getBoundingClientRect().toJSON())].join();
-    const before=geometry();
-    // One frame alone also passes just before the page scrolls on a slow machine: at rest means 300 ms without a move.
-    for (const end=win.performance.now()+300; win.performance.now()<end;) {
-      await new Promise(resolve=>win.requestAnimationFrame(resolve));
-      if (!row.isConnected || !part.isConnected || part!==selected() || before!==geometry()) return false;
-    }
-    return true;
-  },id,{timeout:15_000});
   // Measure and restore in one task. Otherwise the reopen handler can
   // scroll to the planted part, or replace it before the second reading.
-  // The rest above may end before a late drawing of the page; the reading then fell into the one frame between that drawing
-  // and its scroll. So the reading waits for its own rest and is taken in the same task that saw it.
+  // The same task waits for the page to come to rest: the expected node in the loaded iframe, its fonts and pictures, and
+  // 300 ms without a move. This wait stood in waitForFunction as an async function until 30 Dec. That tool takes the
+  // promise itself for a yes, so it never waited, and the reading fell between a late drawing and its scroll.
   const {before,after,covered}=await frame.evaluate(async (el:any,{id,probe,pin})=>{
     const pane=el.closest(".studio-cell-canvas"), win=globalThis as any;
     const picked=()=>el.contentDocument.querySelector(".studio-selected-node[data-question-id]");
-    const place=()=>[pane.scrollTop,pane.scrollHeight,el.offsetHeight,el.getBoundingClientRect().top,...Object.values(picked()?.getBoundingClientRect().toJSON()??{})].join();
-    for (let was=place(),since=win.performance.now(),end=since+10_000; win.performance.now()-since<300 && win.performance.now()<end;) {
+    /** What moves, or in words what is still missing. */
+    const state=():{missing:string}|{place:string}=>{
+      const doc=el.contentDocument, part=picked();
+      if (part?.dataset.questionId!==id) return {missing:"another part is picked: "+part?.dataset.questionId};
+      if (doc.readyState!=="complete") return {missing:"the page still loads"};
+      if (doc.fonts.status!=="loaded") return {missing:"its fonts still load"};
+      const rect=part.getBoundingClientRect();
+      if (!rect.width || !rect.height || !part.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return {missing:"the part is not drawn"};
+      if ([...doc.images].some((img:any)=>!img.complete && img.getClientRects().length && img.getBoundingClientRect().top<=rect.bottom))
+        return {missing:"a picture above the part still loads"};
+      const row=el.ownerDocument.querySelector("[data-outline-qid][data-outline-selected]"), list=row?.closest("[data-outline-parts]");
+      if (!list || row.dataset.outlineQid!==id || !list.clientHeight || !row.offsetHeight) return {missing:"its row in Layers"};
+      return {place:[list.clientHeight,list.scrollTop,row.getBoundingClientRect().top,pane.scrollTop,pane.scrollHeight,el.getBoundingClientRect().top,el.offsetHeight,
+        ...Object.values(rect.toJSON())].join()};
+    };
+    let was="", why="", rested=false;
+    for (let since=win.performance.now(),end=since+15_000; !rested && win.performance.now()<end;) {
+      const now=state();
+      if ("missing" in now || now.place!==was) {
+        why="missing" in now ? now.missing : "it moves";
+        was="missing" in now ? "" : now.place; since=win.performance.now();
+      } else if (win.performance.now()-since>=300) { rested=true; break; }
       await new Promise(resolve=>win.requestAnimationFrame(resolve));
-      const now=place();
-      if (now!==was) { was=now; since=win.performance.now(); }
     }
     const part=picked();
     const doc=el.contentDocument;
@@ -1113,6 +1107,7 @@ export async function savedPart(page:Page,id:string,screen:string,probe=false,pi
       return errors;
     };
     const before=measure();
+    if (!rested) before.push("The page never came to rest "+JSON.stringify({id,why}));
     // The page's background once counted as a pinned bar and made the canvas twice as long as its page (27 Dec).
     const page=doc.getElementById("lg-studio-canvas-render").getBoundingClientRect().bottom;
     if (el.offsetHeight>1000 && el.offsetHeight>page+200) before.push("Canvas longer than its page "+JSON.stringify({id,canvas:el.offsetHeight,page:Math.round(page)}));
