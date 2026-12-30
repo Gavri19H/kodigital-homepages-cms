@@ -1,0 +1,95 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -463,74 +463,10 @@
+         if (box.firstChild.textContent !== title) box.firstChild.textContent = title;
+       });
+     }
+-    var roles = {
+-      brand_primary:'Brand', brand_secondary:'Second brand', accent:'Accent', success:'Success', error:'Error',
+-      page_background:'Page', card_background:'Card', surface_wash:'Soft fill', border:'Border', text_primary:'Text',
+-      text_muted:'Muted text', button_primary_bg:'Button', button_primary_text:'Button text', button_secondary_bg:'Second button'
+-    };
+-    var theme;
+     function colourBox(box, palette) {
+       var select = box.querySelector('select'), code = box.querySelector('input[type=text]');
+       if (!select || !code) return;
+       if (box.matches('[data-look-control=colour]') && !select.inspectorColours) window.__LG_INSPECTOR__?.colourTools?.(select);
+-      if (root.inspectorPalette) theme = root.inspectorPalette;
+-      if (!theme) {
+-        var meta = document.getElementById('lg-studio-meta');
+-        try {
+-          var seed = JSON.parse(meta && meta.textContent || '{}');
+-          theme = seed.canvasRoles || seed.roles || {};
+-        } catch (_) { theme = {}; }
+-      }
+-      var screen = select.dataset.screenRole;
+-      var head = screen && select.closest('tr').querySelector('th');
+-      var heading = roles[screen];
+-      if (head && heading && head.textContent !== heading) head.textContent = heading;
+-      var key = select.value || box.dataset.inherited || screen || select.dataset.inspInheritedColour;
+-      var option = select.options[select.selectedIndex];
+-      if (option && option.dataset.inspColour) key = option.dataset.inspColour;
+-      // Legacy palette options can store the literal in data-insp-colour.
+-      // Sync only when the selection changes, never while typing a new code.
+-      var literal = String(key || '').replace(/^own_/, '#');
+-      if (select.value && code.lastPick !== key && document.activeElement !== code &&
+-          /^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(literal)) code.value = literal.toUpperCase();
+-      code.lastPick = key;
+-      var role = Object.hasOwn(roles, key) ? key : select.dataset.inspInheritedColour;
+-      if (!role && option && Object.hasOwn(roles, option.value)) role = option.value;
+-      if (!role && key === 'Theme card') role = 'card_background';
+-      var name = screen && !select.value ? 'Theme' : roles[role] || 'Theme';
+-      if (option && !role && /^(None|Transparent|Follow the line|Automatic)$/.test(option.textContent)) name = option.textContent;
+-      if (code.placeholder !== name) code.placeholder = name;
+-      Array.from(select.options).forEach(function (opt) {
+-        var hex = opt.value.replace(/^own_/, '#');
+-        var label = (Object.hasOwn(roles, opt.value) && roles[opt.value]) || (/^#[0-9a-f]{6,8}$/i.test(hex) ? hex.toUpperCase() :
+-          !opt.value || /^Theme:|^Follows the theme/.test(opt.textContent) ? 'Theme' : opt.textContent);
+-        if (opt.textContent !== label) {
+-          if (!opt.hasAttribute('value')) opt.value = opt.value;
+-          opt.textContent = label;
+-        }
+-      });
+-      var row = box.closest('[data-look-key]');
+-      var editing = row && (row.dataset.lookEditing || row.dataset.lookKey).split(' ')[0];
+-      var oldColours = row && row.closest('[data-insp-entry]').oldColours;
+-      var sectionRole = !row || (oldColours && oldColours.has(editing));
+-      var value = code.value || (screen ? key : (sectionRole && palette[role]) || role || key);
+-      var colour = Object.hasOwn(theme,value) ? theme[value] : value || theme[role];
+-      var spot = box.querySelector('input[type=color],[data-look-spot]');
+-      if (!spot) {
+-        spot = document.createElement('i');
+-        spot.setAttribute('data-look-spot', '');
+-        box.prepend(spot);
+-      }
+-      if (!/^#[0-9a-f]{3,8}$/i.test(colour || '')) {
+-        colour = theme[role] || (box.closest('[data-look-key*="shadow"]') ? '#FFFFFF' : theme.text_primary || '#1A1F36');
+-      }
+-      colour = colour.replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, '#$1$1$2$2$3$3');
+-      if (spot.type === 'color') {
+-        if (spot.value !== colour.slice(0,7).toLowerCase()) spot.value = colour.slice(0,7);
+-      } else if (spot.lastColour !== colour) {
+-        spot.style.backgroundColor = colour;
+-        spot.lastColour = colour;
+-      }
+     }
+     var wordsFor = {
+       'No pop-ups yet. Add one in the funnel’s Pop-ups tab.':'None yet. Add one in the funnel’s Logic tab.',
+@@ -861,7 +797,7 @@
+         if (!row || input.closest('label,td,.studio-row-between') || !row.querySelector(':scope > .form-label')) return;
+         row.toggleAttribute('data-switch-row', row.querySelectorAll('input,select,textarea').length === 1);
+       });
+-      entry.querySelectorAll('button:not([aria-pressed]),a').forEach(function (el) {
++      entry.querySelectorAll('button:not([aria-pressed]),a,[data-studio-colour] option').forEach(function (el) {
+         var words = el.textContent.trim();
+         if (words.endsWith('›')) el.toggleAttribute('data-studio-jump', true);
+         if (el.children.length || (el.hasAttribute('data-insp-option') && !/^[←→↑↓] 4 px$/.test(words)
+@@ -872,6 +808,7 @@
+           'Follows the theme':'Theme' };
+         var short = /^[←→↑↓] 4 px$/.test(words) ? words[0] : Object.hasOwn(names, words) && names[words];
+         if (!short) return;
++        if (el.tagName === 'OPTION' && !el.hasAttribute('value')) el.setAttribute('value', el.value);
+         if (el.hasAttribute('data-insp-action')) el.setAttribute('data-studio-caption', words);
+         if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', words);
+         el.textContent = short;

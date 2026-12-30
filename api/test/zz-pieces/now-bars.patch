@@ -1,0 +1,23 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -798,9 +798,6 @@
+       entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
+         if (group.firstSetting && !group.firstSetting.hasAttribute('data-first-setting')) group.firstSetting.setAttribute('data-first-setting', '');
+       });
+-      entry.querySelectorAll('[data-choice-bar]').forEach(function (bar) {
+-        if (!bar.choiceOwner || bar.choiceOwner.multiple || bar.previousElementSibling !== bar.choiceOwner) bar.remove();
+-      });
+       entry.querySelectorAll('.studio-segmented > button:not([data-insp-action])').forEach(function (button) {
+         if (!button.hasAttribute('aria-pressed')) button.fromClass = true;
+         else if (button.className === button.previousClass) return;
+@@ -967,9 +964,6 @@
+           row.appendChild(group);
+         });
+         Array.prototype.forEach.call(entry.querySelectorAll('[role=radiogroup]'), shapeRadios);
+-        entry.querySelectorAll('select:not([multiple],[data-insp-list],[data-insp-colour-pick],[data-screen-role])').forEach(function (select) {
+-          if (!select.closest('[data-studio-colour],[data-look-control=colour],[data-insp-type=color],[data-insp-form=list],dialog,[role=dialog]')) listBar(select);
+-        });
+         // The unit already stands outside a compact numeric field.
+         entry.querySelectorAll('input[type=number][placeholder]').forEach(function (field) {
+           var number = field.placeholder.match(/-?(?:[0-9]+(?:[.][0-9]+)?|[.][0-9]+)/);

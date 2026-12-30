@@ -1,0 +1,110 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -60,7 +60,7 @@
+         select = group.inspList = document.createElement('select');
+         select.setAttribute('data-insp-list', '');
+         var row = group.closest('[data-insp-control],[data-look-key]');
+-        var label = row && (row.querySelector('[data-part-caption]') || row.querySelector('.form-label,legend,span'));
++        var label = row && row.querySelector('.form-label,legend,span');
+         select.setAttribute('aria-label', group.getAttribute('aria-label') || (label && label.textContent.trim()) || 'Choose');
+         select.addEventListener('input', function (event) { event.stopPropagation(); });
+         select.addEventListener('change', function (event) {
+@@ -76,10 +76,6 @@
+         var word = choiceText(item);
+         return Object.hasOwn(listNames, word) ? listNames[word] : word;
+       });
+-      // A second press clears Picture cards' tile style. A select cannot
+-      // reselect its current option, so expose that same action explicitly.
+-      var tile = group.closest('[data-insp-control="part-picture-answers/style/look"]');
+-      if (tile) words.push('Plain tile');
+       var key = JSON.stringify(words);
+       if (key !== select.inspWords) {
+         select.inspWords = key;
+@@ -89,19 +85,14 @@
+       var picked = -1;
+       buttons.forEach(function (b, i) {
+         if (select.options[i].disabled !== b.disabled) select.options[i].disabled = b.disabled;
+-        if (b.checked || b.getAttribute('aria-pressed') === 'true' && (picked < 0 || !group.storyControl)) picked = i;
+-      });
+-      if (tile) {
+-        select.inspButtons = buttons.concat(buttons[picked]);
+-        if (picked < 0) picked = buttons.length;
+-      }
++        if (b.checked || b.getAttribute('aria-pressed') === 'true') picked = i;
++      });
+       if (select.selectedIndex !== picked) select.selectedIndex = picked;
+     }
+     var listNames = {
+-      'Shuffled for each visitor': 'Shuffle per visitor', 'Story bars at the top': 'Story bars',
+-      'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
++      'Shuffled for each visitor': 'Shuffle per visitor', 'Soft box in a theme colour': 'Soft theme box',
+       'Custom (drag the edge)': 'Custom · drag edge', 'Yes (up to 3 in a row)': 'Yes · up to 3',
+-      'Keep side by side on phones': 'Keep side by side',
++      'Keep side by side on phones': 'Also on phones', 'Street, then city · state · ZIP': 'Street, then locality',
+       'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
+     };
+     function choiceText(item) {
+@@ -109,12 +100,7 @@
+     }
+     function shapeRadios(group) {
+       var radios = Array.prototype.slice.call(group.querySelectorAll(':scope > label:not([hidden]) > input[type=radio]'));
+-      if (!group.querySelector('input[type=radio]')) return;
+-      if (radios.length < 2) {
+-        mirror(group, radios, false);
+-        group.removeAttribute('data-insp-form');
+-        return;
+-      }
++      if (radios.length < 2) return;
+       var captions = { tap: 'Tap', last_answer: 'After answer', timer: 'After time', visual: 'Chart ends', slides: 'Slides end' };
+       radios.forEach(function (radio) {
+         var text = radio.nextSibling;
+@@ -126,30 +112,15 @@
+       fit(group, radios);
+     }
+     function studioShape(group) {
+-      if (group.hasAttribute('data-choice-bar') || group.matches('[role=radiogroup]:has(input[type=radio])')) return;
++      if (group.hasAttribute('data-choice-bar')) return;
+       var list = Array.prototype.filter.call(group.children, function (b) {
+         return b.matches('button[aria-pressed]:not([hidden],[data-look-desktop],[data-insp-action]:not([data-insp-option]))') &&
+           (group.inspList ? b.style.display !== 'none' : !gone(b));
+       });
+-      var owner = group.closest('[data-insp-control]');
+-      // This widget used to allow both progress marks. Keep existing pairs
+-      // intact until a choice is made, then collect one exclusive choice.
+-      if (group.storyControl && group.storyControl.mode === 'progress' && !group.exclusive) {
+-        group.exclusive = true;
+-        group.addEventListener('click', function (event) {
+-          var buttons = group.storyControl.buttons;
+-          if (!buttons.includes(event.target)) return;
+-          event.stopImmediatePropagation();
+-          buttons.forEach(function (button) { button.setAttribute('aria-pressed', String(button === event.target)); });
+-          window.__LG_INSPECTOR__.onInput(group.dataset.inspCovers);
+-        }, true);
+-      }
+-      var several = owner && ['part-story/action/visitor-can','part-timer/content/show',
+-        'part-reviews/content/each-review-also-has/fields','part-loading-steps/style/while-filling-when-done'].includes(owner.dataset.inspControl);
+-      if (group.matches('[data-insp-several]') || several || list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
++      if (group.matches('[data-insp-several],[data-insp-widget-slot="r6-p12-2"],[data-insp-covers="part-story/style/shows-progress-with"],[data-insp-covers="part-story/action/visitor-can"]') ||
++          list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
+         if (!group.hasAttribute('data-studio-switches')) group.setAttribute('data-studio-switches', '');
+         list.forEach(function (b) {
+-          if (b.dataset.inspOption && Object.hasOwn(listNames,b.dataset.inspOption) && !b.children.length && b.textContent !== listNames[b.dataset.inspOption]) b.textContent = listNames[b.dataset.inspOption];
+           if (b.getAttribute('role') !== 'switch') b.setAttribute('role', 'switch');
+           if (b.getAttribute('aria-checked') !== b.getAttribute('aria-pressed')) b.setAttribute('aria-checked', b.getAttribute('aria-pressed'));
+         });
+@@ -438,14 +409,6 @@
+       entry.querySelectorAll('[data-choice-bar]').forEach(function (bar) {
+         if (!bar.choiceOwner || bar.choiceOwner.multiple || bar.previousElementSibling !== bar.choiceOwner) bar.remove();
+       });
+-      entry.querySelectorAll('.studio-segmented > button:not([data-insp-action])').forEach(function (button) {
+-        if (!button.hasAttribute('aria-pressed')) button.fromClass = true;
+-        else if (button.className === button.previousClass) return;
+-        button.previousClass = button.className;
+-        if (!button.fromClass) return;
+-        var pressed = String(button.classList.contains('active') || button.classList.contains('selected'));
+-        if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+-      });
+       var head = entry.querySelector(':scope > .builder-group');
+       if (head && !head.children.length && entry.dataset.inspEntry !== 'section-settings') {
+         var title = document.createElement('b'), icon = document.createElement('span');

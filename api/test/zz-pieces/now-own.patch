@@ -1,0 +1,28 @@
+diff --git a/api/src/admin/leadgen/inspector/own-colours.ts b/api/src/admin/leadgen/inspector/own-colours.ts
+--- a/api/src/admin/leadgen/inspector/own-colours.ts
++++ b/api/src/admin/leadgen/inspector/own-colours.ts
+@@ -25,10 +25,11 @@
+         select.appendChild(match);
+       }
+       if (hex || match.hasAttribute('data-insp-picked')) {
+-        match.textContent = (select.closest('[data-studio-colour]') ? '' : 'Off theme · ') + (hex || value).toUpperCase();
+-        match.setAttribute('data-insp-colour', hex || value);
+-        match.removeAttribute('disabled');
+-        match.removeAttribute('data-insp-custom-kept');
++        var caption = (select.closest('[data-studio-colour]') ? '' : 'Off theme · ') + (hex || value).toUpperCase();
++        if (match.textContent !== caption) match.textContent = caption;
++        if (match.getAttribute('data-insp-colour') !== (hex || value)) match.setAttribute('data-insp-colour', hex || value);
++        if (match.hasAttribute('disabled')) match.removeAttribute('disabled');
++        if (match.hasAttribute('data-insp-custom-kept')) match.removeAttribute('data-insp-custom-kept');
+       }
+     }
+     select.value = value;
+@@ -191,7 +192,7 @@
+           code.placeholder = name && !hex ? (name === 'Follows the theme' ? 'Theme' : name) : '#RRGGBB';
+           // data-insp-colour can be a token, not an HTML colour value.
+           // The panel resolves that token against the active palette.
+-          if (!hex && option && /^#[0-9a-f]{6}$/i.test(option.getAttribute('data-insp-colour'))) picker.value = option.getAttribute('data-insp-colour');
++          if (!hex && option && /^#[0-9a-f]{6}$/i.test(option.getAttribute('data-insp-colour')) && picker.value !== option.getAttribute('data-insp-colour').toLowerCase()) picker.value = option.getAttribute('data-insp-colour');
+         }
+         if (hex) picker.value = hex.toLowerCase();
+         picker.disabled = code.disabled = !!blocked();

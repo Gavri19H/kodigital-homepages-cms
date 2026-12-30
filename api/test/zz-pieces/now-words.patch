@@ -1,0 +1,103 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -431,20 +431,6 @@
+         });
+         title.appendChild(details);
+       });
+-      entry.querySelectorAll('[data-plan-key]').forEach(function (row) {
+-        if (!row.cells || row.cells.length < 3 || row.querySelector('[data-plan-copy]')) return;
+-        var details = document.createElement('details');
+-        details.setAttribute('data-plan-copy', '');
+-        details.appendChild(document.createElement('summary')).textContent = 'Plan text';
+-        row.cells[1].appendChild(details);
+-        var headings = row.closest('table').querySelectorAll('th');
+-        Array.from(row.cells).slice(2).forEach(function (cell, i) {
+-          var label = document.createElement('span');
+-          label.className = 'form-label';
+-          label.textContent = headings[i + 2].textContent;
+-          cell.prepend(label);
+-        });
+-      });
+       entry.querySelectorAll('[data-address-row],[data-grid-question-row],[data-r6-review]').forEach(function (row) {
+         var box = row.querySelector(':scope > details[data-entry-fields]');
+         if (!box) {
+@@ -540,8 +526,6 @@
+       'Could not load the screens. The saved choice is kept.':'Not loaded, choice kept. Reload the page.',
+       'Only on funnels that run on the newer page engine. A funnel using this screen runs on the older one.':'Off while an older funnel uses this screen.',
+       'Could not check which page engine this screen’s funnels run on, so this setting is hidden.':'Could not check funnels. Reload the page.',
+-      'Look for the whole funnel':'Funnel look', 'Count up when shown':'Count up', 'Ask for':'Asks for',
+-      'Show up to':'Show at most', 'Minimum bars':'Show at least', 'Gap between the items':'Gap',
+       'Gap between items (seconds)':'Gap', 'Show at most (items)':'Show at most',
+       'Show at least (fill with the first hidden items)':'Show at least',
+       'Follow the unit chosen on':'Follow unit from', 'Follow units':'Follow unit from',
+@@ -553,21 +537,6 @@
+       'Bold, in colour':'Bold, coloured', 'All bars take':'Total time',
+       'total time ms':'Total time', 'Total time ms':'Total time',
+       '-sm':'Minus small', '-md':'Minus medium', '-lg':'Minus large',
+-      'Make answer comes from':'Make source', 'Year answer comes from':'Year source',
+-      'Tap to skip ahead':'Tap to skip', 'Story bars at the top':'Story bars',
+-      'Show above the answers':'Show', 'Hide on the page (screen readers still read it)':'Hide',
+-      "Show each answer's subtitle under its label":'Small lines',
+-      '+ Show another plan from this offer':'+ Show plan',
+-      'rem':'× page text', 'em':'× text', 'number':'Plain number', 'custom':'Own value', 'x':'×', 'Xxl':'Huge',
+-      '-xs':'Overlap extra small', '-s':'Overlap small', '-m':'Overlap medium', '-l':'Overlap large',
+-      '-xl':'Overlap extra large', '-xxl':'Overlap huge', '—':'None', '— none —':'None', '— always shown —':'Always',
+-      'lower case':'Lower case', 'This question asks for':'Asks for', 'Look up a make':'Find make',
+-      'Add a message for an answer':'Message', 'Site for the monthly AI quota':'AI quota site',
+-      'Label in the second unit':'Second label', 'First unit, the one saved':'Saved unit',
+-      'Hide what the visitor types':'Hide typing', 'Answer whose taps set the order':'Order from',
+-      'First letter of a value':'First letter', 'Question name (the question’s Analytics label)':'Saved as',
+-      'Choices come from the vehicle database. Names and years update when the yearly refresh goes live.':'Vehicle choices update yearly',
+-      'Numbers count one after another':'One by one', 'Space above after':'Gap after page'
+     };
+     var messageNames = {
+       'Secure line':'Checkout label', 'Pay button with amount':'Pay with amount', 'Checkout not showing? link':'Missing checkout link',
+@@ -649,11 +618,6 @@
+           if (node.nodeType !== 3) return;
+           var text = node.data.trim();
+           if (!text) return;
+-          if (el.matches('label,legend,.form-label,.studio-panel-eyebrow') && /^(Google Maps|Vehicle database)$/.test(text)) el.toggleAttribute('data-studio-heading',true);
+-          if (text === 'Remove') el.toggleAttribute('data-studio-remove',true);
+-          if (text.startsWith('Choices come from the vehicle database') || text === 'Vehicle choices update yearly') el.toggleAttribute('data-studio-note',true);
+-          if (text === 'Source' && el.closest('[data-insp-control$="/answers-come-from"]') && !el.children.length) el.toggleAttribute('data-studio-explanation',true);
+-          if (/^(em|rem|x|number|custom)$/.test(text) && !el.closest('[data-look-control]')) return;
+           var short = Object.hasOwn(wordsFor,text) ? wordsFor[text] : text;
+           if (text === 'disabled' && el.querySelector('[data-choice-disabled]')) short = 'Disabled';
+           if (entry.dataset.inspEntry === 'part-trust' && (text === 'Box colour' || el.closest('[data-look-key="box.fill.colour"]') && text === 'Fill colour')) short = 'Background colour';
+@@ -672,17 +636,6 @@
+           if (text.startsWith('One plan, more settings')) short = text.replace(/^One plan, more settings(?: [(](.*)[)])?$/, function (_, plan) {
+             return plan ? 'More in ' + plan.replace(/^Option /, '') : 'Plan details';
+           });
+-          if (el.tagName === 'OPTION') {
+-            if (Object.hasOwn(listNames,text)) short = listNames[text];
+-            short = short.replace(/^ButtonAnswerGroup /,'Choice ');
+-            if (/^q_/.test(text) && state && state.content) {
+-              var part = (state.content.components || []).find(function (part) {
+-                return [part.question_id, part.question_key, 'q_' + part.question_id].includes(text);
+-              });
+-              var props = part && part.props || {};
+-              short = props.label || props.title || props.question || props.dyn && props.dyn.name || state.headline_text || 'Question';
+-            }
+-          }
+           if (short === text) return;
+           if (el.tagName === 'OPTION') {
+             // Legacy widgets still use option text when matching a stored choice.
+@@ -830,7 +783,7 @@
+         if (line.textContent.startsWith('No app account sign-up in ')) line.replaceChildren('No sign-up connected. ', line.querySelector('a'));
+       });
+       entry.querySelectorAll('[data-insp-widget-slot]:not(:has(*)),' +
+-        'p[role=status],[data-insp-widget-slot] small,[data-m03-note],[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
++        'p[role=status],[data-insp-widget-slot] small,[data-m03-note],[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
+         var words = note.textContent.trim();
+         if (words === 'No app account sign-up in Funnel connections.') note.textContent = 'No sign-up connected.';
+         if (words === '% of text size (80–300)') note.textContent = '% (80-300)';
+@@ -850,7 +803,7 @@
+         var omit = words === 'same person and style' || words === 'fills with the first hidden items' ||
+           words.startsWith('Turn on Picture changes with an answer to add pictures') ||
+           words.startsWith('· read-only · set on that part') || words.includes('position is set in the Quote Builder');
+-        var prose = note.matches('.form-hint,.form-help:not([role=alert],[role=status],[data-reqcond-sentence],[data-insp-rule-summary])') &&
++        var prose = note.matches('.form-help:not([role=alert],[role=status],[data-reqcond-sentence],[data-insp-rule-summary])') &&
+           note.textContent.trim().split(/\\s+/).length > 6;
+         // A row locked because its settings could not be read keeps its reason in sight.
+         if (note.matches('[data-insp-unavailable-reason]') && words.includes('could not be loaded')) prose = false;

@@ -1,0 +1,86 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -324,57 +324,6 @@
+         if (box.firstChild.textContent !== title) box.firstChild.textContent = title;
+       });
+     }
+-    var roles = {
+-      brand_primary:'Brand', brand_secondary:'Second brand', accent:'Accent', success:'Success', error:'Error',
+-      page_background:'Page', card_background:'Card', surface_wash:'Soft fill', border:'Border', text_primary:'Text',
+-      text_muted:'Muted text', button_primary_bg:'Button', button_primary_text:'Button text', button_secondary_bg:'Second button'
+-    };
+-    var theme;
+-    function colourBox(box, palette) {
+-      var select = box.querySelector('select'), code = box.querySelector('input[type=text]');
+-      if (!select || !code) return;
+-      if (!theme) {
+-        var meta = document.getElementById('lg-studio-meta');
+-        try { theme = JSON.parse(meta && meta.textContent || '{}').roles || {}; } catch (_) { theme = {}; }
+-      }
+-      var screen = select.dataset.screenRole;
+-      var head = screen && select.closest('tr').querySelector('th');
+-      if (head && roles[screen] && head.textContent !== roles[screen]) head.textContent = roles[screen];
+-      var key = select.value || box.dataset.inherited || screen || select.dataset.inspInheritedColour;
+-      var option = select.options[select.selectedIndex];
+-      if (option && option.dataset.inspColour) key = option.dataset.inspColour;
+-      var role = Object.hasOwn(roles, key) ? key : select.dataset.inspInheritedColour;
+-      if (!role && option && Object.hasOwn(roles, option.value)) role = option.value;
+-      if (!role && key === 'Theme card') role = 'card_background';
+-      var name = roles[role] || 'Theme';
+-      if (option && !role && /^(None|Transparent|Follow the line|Automatic)$/.test(option.textContent)) name = option.textContent;
+-      if (code.placeholder !== name) code.placeholder = name;
+-      Array.from(select.options).forEach(function (opt) {
+-        var hex = opt.value.replace(/^own_/, '#');
+-        var label = (Object.hasOwn(roles, opt.value) && roles[opt.value]) || (/^#[0-9a-f]{6,8}$/i.test(hex) ? hex.toUpperCase() :
+-          !opt.value || /^Theme:|^Follows the theme/.test(opt.textContent) ? 'Theme' : opt.textContent);
+-        if (opt.textContent !== label) {
+-          if (!opt.hasAttribute('value')) opt.value = opt.value;
+-          opt.textContent = label;
+-        }
+-      });
+-      var value = code.value || (screen ? key : palette[role] || role || key);
+-      var colour = Object.hasOwn(theme,value) ? theme[value] : value || theme[role];
+-      var spot = box.querySelector('input[type=color],[data-look-spot]');
+-      if (!spot) {
+-        spot = document.createElement('i');
+-        spot.setAttribute('data-look-spot', '');
+-        box.prepend(spot);
+-      }
+-      if (!/^#[0-9a-f]{3,8}$/i.test(colour || '')) colour = theme[role] || theme.text_primary || '#1A1F36';
+-      colour = colour.replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, '#$1$1$2$2$3$3');
+-      if (spot.type === 'color') {
+-        if (spot.value !== colour.slice(0,7).toLowerCase()) spot.value = colour.slice(0,7);
+-      } else if (spot.lastColour !== colour) {
+-        spot.style.backgroundColor = colour;
+-        spot.lastColour = colour;
+-      }
+-    }
+     var wordsFor = {
+       'Look for the whole funnel':'Funnel look', 'Count up when shown':'Count up', 'Ask for':'Asks for',
+       'Show up to':'Show at most', 'Minimum bars':'Show at least', 'Gap between the items':'Gap between items',
+@@ -398,7 +347,6 @@
+       var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
+       var state = studio && studio.state && studio.state();
+       var palette = state && state.design_overrides && state.design_overrides.palette || {};
+-      entry.querySelectorAll('[data-studio-colour],[data-look-control=colour]').forEach(function (box) { colourBox(box, palette); });
+       entry.querySelectorAll('option,.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
+         if (el.closest('[data-studio-colour],[data-look-control=colour],[data-choice-bar],[data-insp-row-elsewhere]')) return;
+         Array.from(el.childNodes).forEach(function (node) {
+@@ -472,7 +420,7 @@
+           note.textContent.trim().split(/\\s+/).length > 6;
+         note.toggleAttribute('data-studio-explanation', prose);
+       });
+-      entry.querySelectorAll('button:not([aria-pressed]),a').forEach(function (el) {
++      entry.querySelectorAll('button:not([aria-pressed]),a,[data-studio-colour] option').forEach(function (el) {
+         if (el.children.length || el.hasAttribute('data-insp-option')) return;
+         var words = el.textContent.trim();
+         var names = { 'Use for whole funnel':'Use for funnel', 'Reset to theme':'Use theme',
+@@ -481,6 +429,7 @@
+           'Follows the theme':'Theme' };
+         var short = /^[←→↑↓] 4 px$/.test(words) ? words[0] : Object.hasOwn(names, words) && names[words];
+         if (!short) return;
++        if (el.tagName === 'OPTION' && !el.hasAttribute('value')) el.setAttribute('value', el.value);
+         if (el.hasAttribute('data-insp-action')) el.setAttribute('data-studio-caption', words);
+         if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', words);
+         el.textContent = short;

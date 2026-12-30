@@ -1,0 +1,39 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -202,7 +202,7 @@
+       }
+       var picked = -1;
+       buttons.forEach(function (b, i) {
+-        if (labels[i] === customChoice && words[i] !== labels[i]) select.options[i].title = b.title;
++        if (labels[i] === customChoice && words[i] !== labels[i] && select.options[i].title !== b.title) select.options[i].title = b.title;
+         if (select.options[i].disabled !== b.disabled) select.options[i].disabled = b.disabled;
+         if (b.checked || b.getAttribute('aria-pressed') === 'true' && (picked < 0 || !group.storyControl)) picked = i;
+       });
+@@ -336,14 +336,14 @@
+         var short = shortChoice(item, label);
+         if (short === label) return;
+         // Dispatch the original option even when the bar shows a shorter caption.
+-        if (item.hasAttribute('data-insp-action')) item.setAttribute('data-studio-caption', label);
++        if (item.hasAttribute('data-insp-action') && item.getAttribute('data-studio-caption') !== label) item.setAttribute('data-studio-caption', label);
+         if (label === 'Keep side by side on phones' && item.getAttribute('aria-label') === label) item.setAttribute('aria-label', short);
+         if (label === customChoice) {
+           item.inspChoiceName = label;
+-          if (!item.disabled || !item.title) item.title = label;
++          if ((!item.disabled || !item.title) && item.title !== label) item.title = label;
+         } else if (!item.dataset.inspOption && !item.hasAttribute('data-account-choice')) return;
+         if (item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) {
+-          if (item.matches('button[data-insp-action]')) item.setAttribute('data-studio-caption', label);
++          if (item.matches('button[data-insp-action]') && item.getAttribute('data-studio-caption') !== label) item.setAttribute('data-studio-caption', label);
+           item.lastChild.data = short;
+         }
+       });
+@@ -353,7 +353,7 @@
+         return cell.clientWidth && cell.scrollWidth > cell.clientWidth;
+       })) {
+         form = 'list';
+-        group.setAttribute('data-insp-form', form);
++        if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
+       }
+       mirror(group, list, form === 'list');
+     }

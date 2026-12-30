@@ -1,0 +1,59 @@
+diff --git a/api/src/admin/leadgen/studio/section-view.ts b/api/src/admin/leadgen/studio/section-view.ts
+--- a/api/src/admin/leadgen/studio/section-view.ts
++++ b/api/src/admin/leadgen/studio/section-view.ts
+@@ -369,40 +369,18 @@
+ ${studioPanel} :is([data-insp-control$="/items"],[data-insp-control$="/plans-shown"]) .studio-pair>*{min-width:0;max-width:100%;box-sizing:border-box}
+ ${studioPanel} [data-insp-control$="/plans-shown"] label:has(>input[type=checkbox]){flex:1 0 100%}
+ 
+-${studioPanel} [data-part-pixels]:not([hidden])>.form-label,${studioPanel} [data-size-pixels]:not(:has([data-here-dot]))>[data-part-caption]{display:none}
+-${studioPanel} [data-part-pixels]{margin:4px 0 0!important}
+-${studioPanel} [data-look-key][data-look-editing*="@desktop"] [data-part-shortcut]{display:none}
+-${studioPanel} [data-insp-control$="/answers-come-from"] [data-vehicle-source-wrap]>.form-label:first-child{display:none}
+ ${studioPartRoot} [data-insp-entry="part-car"] [data-insp-control$="/answers-come-from"] [data-vehicle-settings]>:is(label:has(+ [data-vehicle-asks-group]),[data-vehicle-asks-group]){display:none}
+ ${studioPanel}:has([data-insp-control$="/question-label-on-the-page"]:not([hidden]) [data-insp-option]) [data-insp-control="part-car/style/on-phones"] label:has([data-l2=look-label]),
+ ${studioPanel}:has([data-insp-control$="/show-each-answer-s-small-line-under-its-label"]:not([hidden]) input) [data-insp-control="part-car/style/on-phones"] [data-l2=look-subtitles-field]{display:none!important}
+ ${studioPanel} [data-insp-control="part-car/style/on-phones"]:has([data-l2=look-phone-cols-field]:not([hidden]))>.form-label{display:none}
+-${studioPanel} :is(.lg-choice-thumb,.studio-picture-preview){background:#EDF0F4}
+-${studioPanel} [data-insp-control] label:has(>input[type=checkbox]):not([hidden]){border-bottom:1px solid #EEF1F6}
+ ${studioPanel} .lg-insp-buttons:not([data-insp-form=joined])>button:not([data-studio-jump],[data-insp-option],[role=switch]){background:white;color:#1B3A5C;border:1px solid #E4E8EF}
+-${studioPanel} :is(.lg-insp-buttons, .studio-pair) button:not([aria-pressed],[data-dyn-var-target],[data-l1-format-button]){border-color:#E4E8EF}
+ ${studioPanel} [data-insp-control$="/this-answer-s-own-style/btns-7"] button{color:#2A5D93!important;border:0!important}
+ ${studioPanel} [data-r6-review-photo] .studio-pair>button{width:auto;flex:none;margin:0;white-space:nowrap}
+ ${studioPanel} [data-r6-review-photo] .studio-pair>button[data-r6-review-photo-remove]{flex-basis:100%}
+ ${studioPanel} [data-picture-row-actions].studio-pair{display:flex;flex:1 0 100%;grid-column:1/-1;width:100%;min-width:0}
+-${studioPanel} [data-picture-row-actions] button[data-picture-row-action]{padding:5px 12px;flex:0 0 auto;width:auto;margin:0}
+-${studioPanel} [data-studio-switches] button[role=switch]::after{flex:none}
+-${studioPanel} [data-size-pixels]{margin-top:4px}
+-${studioPanel} [data-size-pixels]:not(:has([data-here-dot]))>[data-look-input]{flex:1;order:-3}
+-${studioPanel} [data-insp-form=list] select[data-insp-list]{min-width:0;max-width:100%;width:100%;font:400 11.5px/1.45 var(--insp-font);border:1px solid #E1E6EE;border-radius:7px;padding:6px 24px 6px 8px}
+-${studioPanel} [data-look-key] [data-part-shortcut]:not([hidden]){margin:0}
+-${studioPanel} [data-insp-control$="/count-up-when-shown"]:has(.lg-check)>.form-label{display:none}
+-${studioPanel} [data-insp-control$="/count-up-when-shown"]>[data-insp-widget-slot]:has(.lg-check){flex:1}
+-${studioPanel} .studio-row-between:has(>.lg-check>input[type=checkbox]){display:flex;align-items:center;justify-content:space-between;gap:4px;padding:3px 0;border-bottom:1px solid #EEF1F6}
+-${studioPanel} :is([data-p05-items],[data-plan-key]) :is(input:not([type=checkbox]),select,textarea){width:100%;min-width:0}
+-${studioPanel} table:has([data-p05-items],[data-plan-key]),${studioPanel} table:has([data-p05-items],[data-plan-key]) tbody{display:block;width:100%;min-width:0}
+-${studioPanel} table:has([data-p05-items],[data-plan-key]) thead{display:none}
+-${studioPanel} :is([data-p05-item],[data-plan-key]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:4px;padding:5px 0;border-bottom:1px solid #EEF1F6}
+-${studioPanel} :is([data-p05-item],[data-plan-key]) td{padding:0;min-width:0;border:0}
+ ${studioPanel} [data-p05-item] td:empty{display:none}
+ ${studioPanel} [data-p05-item] td:nth-child(2){grid-column:1/-1}
+ ${studioPanel} [data-item-options] .studio-pair{margin-top:6px}
+-${studioPanel} [data-plan-key]{grid-template-columns:minmax(0,1fr) 26px;column-gap:8px}
+ ${studioPanel} table:has([data-plan-key]) [data-plan-key] td+td{padding-left:0}
+ ${studioPanel} [data-plan-key] td:has([data-l1-value-button]){display:flex;flex-wrap:wrap;gap:var(--control-gap) var(--action-gap)}
+ ${studioPanel} [data-plan-key] td>.form-label{flex-basis:100%}
+@@ -437,14 +415,8 @@
+ ${studioPanel} [data-insp-control="part-table/content/rows"] label:has(>[data-dyn-var-target]){display:flex;flex-wrap:wrap;gap:6px 4px}
+ ${studioPanel} [data-insp-control="part-table/content/rows"] label:has(>[data-dyn-var-target])>:is(input,.form-label){flex-basis:100%;min-width:0}
+ ${studioPanel} [data-insp-control="part-table/content/rows"] label>:is([data-l1-value-button],[data-l1-format-button]){margin:0!important}
+-${studioPanel} [data-plan-key] td:first-child{grid-area:1/2}
+-${studioPanel} [data-plan-key] td:nth-child(2){grid-area:1/1}
+-${studioPanel} [data-plan-key] td:nth-child(n+3){grid-column:1/-1}
+-${studioPanel} [data-plan-key]:not(:has([data-plan-copy][open])) td:nth-child(n+3){display:none}
+ ${studioPanel} [data-plan-key] button[aria-pressed]{
+  text-align:left;justify-content:start;border:0;background:none;color:#1A1F36!important;padding:0;font:600 11.5px/1.45 var(--insp-font);text-decoration:none!important}
+-${studioPanel} [data-insp-control$="/plans-shown"] [data-plan-add]{margin-top:4px}
+-${studioPanel} [data-plan-add]>button:disabled{display:none}
+ ${studioPanel} [data-insp-tab=Timing] ol:has(>li[draggable]){--arrow-height:29px;padding:0;margin:0;width:100%;min-width:0;max-height:calc(6 * var(--arrow-height) + 5 * var(--item-gap));overflow-y:auto}
+ ${studioPanel} [data-insp-tab=Timing] li[draggable]>span{font-size:11.5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ ${studioPanel} [data-insp-tab=Timing] li[draggable]>button{height:var(--arrow-height);width:auto;min-width:0;margin:0}

@@ -1,0 +1,49 @@
+diff --git a/api/src/admin/leadgen/studio/section-view.ts b/api/src/admin/leadgen/studio/section-view.ts
+--- a/api/src/admin/leadgen/studio/section-view.ts
++++ b/api/src/admin/leadgen/studio/section-view.ts
+@@ -270,45 +270,9 @@
+ ${studioPanel} :is([data-insp-control$="/items"],[data-insp-control$="/plans-shown"]) .studio-pair>*{min-width:0;max-width:100%;box-sizing:border-box}
+ ${studioPanel} [data-insp-control$="/plans-shown"] label:has(>input[type=checkbox]){flex:1 0 100%}
+ 
+-${studioPanel} [data-part-pixels]:not([hidden])>.form-label,${studioPanel} [data-size-pixels]>[data-part-caption]{display:none}
+-${studioPanel} [data-part-pixels]{margin:3px 0 0}
+-${studioPanel} [data-look-key][data-look-editing*="@desktop"] [data-part-shortcut]{display:none}
+-${studioPanel} [data-insp-control$="/answers-come-from"] [data-vehicle-source-wrap]>.form-label:first-child{display:none}
+ ${studioPanel}:has([data-insp-control$="/question-label-on-the-page"]:not([hidden]) [data-insp-option]) [data-insp-control="part-car/style/on-phones"] label:has([data-l2=look-label]),
+ ${studioPanel}:has([data-insp-control$="/show-each-answer-s-small-line-under-its-label"]:not([hidden]) input) [data-insp-control="part-car/style/on-phones"] [data-l2=look-subtitles-field]{display:none!important}
+ ${studioPanel} [data-insp-control="part-car/style/on-phones"]:has([data-l2=look-phone-cols-field]:not([hidden]))>.form-label{display:none}
+-${studioPanel} :is(.lg-choice-thumb,.studio-picture-preview){background:#EDF0F4}
+-${studioPanel} [data-insp-control] label:has(>input[type=checkbox]):not([hidden]){border-bottom:1px solid #EEF1F6}
+-${studioPanel} :is(.lg-insp-buttons, .studio-pair) button:not([aria-pressed],[data-dyn-var-target],[data-l1-format-button]){border-color:#E4E8EF}
+-${studioPanel} [data-picture-row-actions] button[data-picture-row-action]{padding:5px 12px;flex:0 1 auto;width:auto}
+-${studioPanel} [data-studio-switches] button[role=switch][aria-checked=true]{background:white;color:#1A1F36}
+-${studioPanel} [data-studio-switches] button[role=switch]::after{flex:none}
+-${studioPanel} [data-size-pixels]{margin-top:3px}
+-${studioPanel} [data-size-pixels]>[data-look-input]{flex:1;order:-3}
+-${studioPanel} [data-insp-form=list] select[data-insp-list]{min-width:0;max-width:100%;width:100%;font:400 11.5px/1.45 var(--insp-font);border:1px solid #E1E6EE;border-radius:7px;padding:6px 24px 6px 8px}
+-${studioPanel} [data-look-key] [data-part-shortcut]:not([hidden]){margin:0}
+-${studioPanel} [data-insp-control$="/count-up-when-shown"]:has(.lg-check)>.form-label{display:none}
+-${studioPanel} [data-insp-control$="/count-up-when-shown"]>[data-insp-widget-slot]:has(.lg-check){flex:1}
+-${studioPanel} .studio-row-between:has(>.lg-check>input[type=checkbox]){display:flex;align-items:center;justify-content:space-between;gap:4px;padding:3px 0;border-bottom:1px solid #EEF1F6}
+-${studioPanel} :is([data-p05-items],[data-plan-key]) :is(input:not([type=checkbox]),select,textarea){width:100%;min-width:0}
+-${studioPanel} table:has([data-p05-items],[data-plan-key]),${studioPanel} table:has([data-p05-items],[data-plan-key]) tbody{display:block;width:100%;min-width:0}
+-${studioPanel} table:has([data-p05-items],[data-plan-key]) thead{display:none}
+-${studioPanel} :is([data-p05-item],[data-plan-key]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:4px;padding:5px 0;border-bottom:1px solid #EEF1F6}
+-${studioPanel} :is([data-p05-item],[data-plan-key]) td{padding:0;min-width:0;border:0}
+-${studioPanel} [data-p05-item] td:first-child{grid-column:1/-1}
+-${studioPanel} [data-p05-item] td:not(:first-child){align-self:start}
+-${studioPanel} [data-p05-item] td:nth-child(2)::before,${studioPanel} [data-p05-item] td:nth-child(3)::before{content:"Title";display:block;font:600 10.5px/1.45 var(--insp-font);color:#6B7486;margin:3px 0}
+-${studioPanel} [data-p05-item] td:nth-child(3)::before{content:"Line under"}
+-${studioPanel} [data-plan-key]{grid-template-columns:minmax(0,1fr) 26px}
+-${studioPanel} [data-plan-key] td:first-child{grid-area:1/2}
+-${studioPanel} [data-plan-key] td:nth-child(2){grid-area:1/1}
+-${studioPanel} [data-plan-key] td:nth-child(n+3){grid-column:1/-1}
+-${studioPanel} [data-plan-key]:not(:has([data-plan-copy][open])) td:nth-child(n+3){display:none}
+-${studioPanel} [data-plan-key] button[aria-pressed=true]{background:#1B3A5C;color:white}
+-${studioPanel} [data-plan-copy]{margin:3px 0}
+-${studioPanel} [data-insp-control$="/plans-shown"] [data-plan-add]{margin-top:4px}
+-${studioPanel} [data-plan-add]>button:disabled{display:none}
+-
+ `;
+ 
+ /** Runs inside the Studio island (studio/workspace.ts): its functions, state and inspectorApi are in reach. ES5. */

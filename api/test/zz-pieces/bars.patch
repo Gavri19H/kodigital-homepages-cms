@@ -1,0 +1,86 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -189,62 +189,6 @@
+       return words.reduce(function (sum, word) {
+         return sum + Math.ceil(pen.measureText(word).width) + 13;
+       }, 1) <= room;
+-    }
+-    // Keep the select as the form field. Buttons address options by index,
+-    // including a blank default and distinct options with the same caption.
+-    function listBar(select) {
+-      var bar = select.nextElementSibling;
+-      if (bar && bar.choiceOwner !== select) bar = null;
+-      var options = select.options.length <= 5 ? Array.from(select.options) : [];
+-      if (options.length < 2 || options.length > 5 || select.closest('[data-insp-row-elsewhere]')) {
+-        if (bar) bar.remove();
+-        return;
+-      }
+-      var words = options.map(function (item) { return item.label.trim(); });
+-      var box = select.parentElement;
+-      if (box.tagName === 'LABEL' && !box.clientWidth) box = box.parentElement;
+-      var width = box.clientWidth;
+-      if (!width) return;
+-      var style = getComputedStyle(box);
+-      width -= parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+-      if (select.hidden || (!bar && gone(select)) || select.style.display === 'none' || words.includes('') || options.some(function (o) { return o.hidden; }) || !fits(words, width)) {
+-        if (bar) bar.remove();
+-        return;
+-      }
+-      if (!bar) {
+-        bar = document.createElement('span');
+-        bar.choiceOwner = select;
+-        bar.setAttribute('data-choice-bar', '');
+-        bar.setAttribute('data-insp-form', 'joined');
+-        bar.setAttribute('role', 'group');
+-        var caption = select.closest('[data-insp-control],[data-look-key]');
+-        var title = caption && caption.querySelector('.form-label,[data-part-caption]');
+-        bar.setAttribute('aria-label', select.getAttribute('aria-label') || (title && title.textContent) || 'Choose');
+-        select.after(bar);
+-      }
+-      if (bar.children.length !== words.length) {
+-        bar.replaceChildren();
+-        words.forEach(function (_, i) {
+-          var button = document.createElement('button');
+-          button.type = 'button';
+-          button.addEventListener('click', function (event) {
+-            event.stopPropagation();
+-            event.preventDefault();
+-            if (select.disabled || !select.options[i] || select.options[i].disabled || select.selectedIndex === i) return;
+-            select.selectedIndex = i;
+-            select.dispatchEvent(new Event('change', { bubbles:true }));
+-            tidy();
+-          });
+-          bar.appendChild(button);
+-        });
+-      }
+-      Array.from(bar.children).forEach(function (b, i) {
+-        var pressed = String(select.selectedIndex === i);
+-        if (b.textContent !== words[i]) b.textContent = words[i];
+-        if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
+-        var disabled = select.disabled || options[i].disabled;
+-        if (b.disabled !== disabled) b.disabled = disabled;
+-      });
+     }
+     function shape(group) {
+       if (group.closest('[data-builder-studio] :is([data-insp-entry^="part-"],[data-insp-entry="section-settings"])')) return studioShape(group);
+@@ -435,9 +379,6 @@
+     function studioRows(entry) {
+       studioWords(entry);
+       compactRows(entry);
+-      entry.querySelectorAll('[data-choice-bar]').forEach(function (bar) {
+-        if (!bar.choiceOwner || bar.choiceOwner.multiple || bar.previousElementSibling !== bar.choiceOwner) bar.remove();
+-      });
+       entry.querySelectorAll('.studio-segmented > button:not([data-insp-action])').forEach(function (button) {
+         if (!button.hasAttribute('aria-pressed')) button.fromClass = true;
+         else if (button.className === button.previousClass) return;
+@@ -514,9 +455,6 @@
+           }
+         });
+         Array.prototype.forEach.call(entry.querySelectorAll('[role=radiogroup]'), shapeRadios);
+-        entry.querySelectorAll('select:not([multiple],[data-insp-list],[data-insp-colour-pick],[data-screen-role])').forEach(function (select) {
+-          if (!select.closest('[data-studio-colour],[data-look-control=colour],[data-insp-type=color],[data-insp-form=list],dialog,[role=dialog]')) listBar(select);
+-        });
+         if (id !== 'section-settings') tidyTabs(entry);
+       }
+     }

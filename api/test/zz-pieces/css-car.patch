@@ -1,0 +1,13 @@
+diff --git a/api/src/admin/leadgen/studio/section-view.ts b/api/src/admin/leadgen/studio/section-view.ts
+--- a/api/src/admin/leadgen/studio/section-view.ts
++++ b/api/src/admin/leadgen/studio/section-view.ts
+@@ -274,9 +274,6 @@
+ ${studioPanel} [data-part-pixels]{margin:3px 0 0}
+ ${studioPanel} [data-look-key][data-look-editing*="@desktop"] [data-part-shortcut]{display:none}
+ ${studioPanel} [data-insp-control$="/answers-come-from"] [data-vehicle-source-wrap]>.form-label:first-child{display:none}
+-${studioPanel}:has([data-insp-control$="/question-label-on-the-page"]:not([hidden]) [data-insp-option]) [data-insp-control="part-car/style/on-phones"] label:has([data-l2=look-label]),
+-${studioPanel}:has([data-insp-control$="/show-each-answer-s-small-line-under-its-label"]:not([hidden]) input) [data-insp-control="part-car/style/on-phones"] [data-l2=look-subtitles-field]{display:none!important}
+-${studioPanel} [data-insp-control="part-car/style/on-phones"]:has([data-l2=look-phone-cols-field]:not([hidden]))>.form-label{display:none}
+ ${studioPanel} :is(.lg-choice-thumb,.studio-picture-preview){background:#EDF0F4}
+ ${studioPanel} [data-insp-control] label:has(>input[type=checkbox]):not([hidden]){border-bottom:1px solid #EEF1F6}
+ ${studioPanel} :is(.lg-insp-buttons, .studio-pair) button:not([aria-pressed],[data-dyn-var-target],[data-l1-format-button]){border-color:#E4E8EF}

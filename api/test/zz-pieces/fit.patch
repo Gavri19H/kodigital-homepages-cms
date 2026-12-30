@@ -1,0 +1,20 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -173,13 +173,9 @@
+     function fit(group, list) {
+       var room = group.offsetWidth;
+       if (!room) return;
+-      var labels = list.map(choiceText);
+-      var pair = group.storyControl && group.storyControl.mode === 'progress' && list.filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; }).length > 1;
+-      var form = !pair && fits(labels.map(function (label) { return Object.hasOwn(listNames,label) ? listNames[label] : label; }), room) ? 'joined' : 'list';
+-      list.forEach(function (item, i) {
+-        var label = labels[i];
+-        if (item.dataset.inspOption && Object.hasOwn(listNames,label) && item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== listNames[label]) item.lastChild.data = listNames[label];
+-      });
++      pen.font = '600 10.5px Inter, sans-serif';
++      var need = list.reduce(function (sum, b) { return sum + Math.ceil(pen.measureText(choiceText(b)).width) + 5; }, 2);
++      var form = list.length <= 5 && need <= room && !list.some(function (b) { return choiceText(b).trim().split(/\\s+/).length > 3; }) ? 'joined' : 'list';
+       if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
+       mirror(group, list, form === 'list');
+     }

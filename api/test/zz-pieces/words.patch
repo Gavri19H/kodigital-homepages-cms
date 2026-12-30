@@ -1,0 +1,104 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -292,20 +292,6 @@
+     }
+     // Leave the row itself in its list. Reorder, remove and collect all use that node.
+     function compactRows(entry) {
+-      entry.querySelectorAll('[data-plan-key]').forEach(function (row) {
+-        if (!row.cells || row.cells.length < 3 || row.querySelector('[data-plan-copy]')) return;
+-        var details = document.createElement('details');
+-        details.setAttribute('data-plan-copy', '');
+-        details.appendChild(document.createElement('summary')).textContent = 'Plan text';
+-        row.cells[1].appendChild(details);
+-        var headings = row.closest('table').querySelectorAll('th');
+-        Array.from(row.cells).slice(2).forEach(function (cell, i) {
+-          var label = document.createElement('span');
+-          label.className = 'form-label';
+-          label.textContent = headings[i + 2].textContent;
+-          cell.prepend(label);
+-        });
+-      });
+       entry.querySelectorAll('[data-address-row],[data-grid-question-row],[data-r6-review]').forEach(function (row) {
+         var box = row.querySelector(':scope > details[data-entry-fields]');
+         if (!box) {
+@@ -375,62 +361,11 @@
+         spot.lastColour = colour;
+       }
+     }
+-    var wordsFor = {
+-      'Look for the whole funnel':'Funnel look', 'Count up when shown':'Count up', 'Ask for':'Asks for',
+-      'Show up to':'Show at most', 'Minimum bars':'Show at least', 'Gap between the items':'Gap between items',
+-      'Make answer comes from':'Make source', 'Year answer comes from':'Year source',
+-      'Tap to skip ahead':'Tap to skip', 'Story bars at the top':'Story bars',
+-      'Show above the answers':'Show', 'Hide on the page (screen readers still read it)':'Hide',
+-      "Show each answer's subtitle under its label":'Show answer hints',
+-      '+ Show another plan from this offer':'+ Show plan',
+-      'rem':'× page text', 'em':'× text', 'number':'Plain number', 'custom':'Own value', 'x':'×', 'Xxl':'Huge',
+-      '-xs':'Overlap extra small', '-s':'Overlap small', '-m':'Overlap medium', '-l':'Overlap large',
+-      '-xl':'Overlap extra large', '-xxl':'Overlap huge', '—':'None', '— none —':'None', '— always shown —':'Always',
+-      'lower case':'Lower case', 'This question asks for':'Asks for', 'Look up a make':'Find make',
+-      'Add a message for an answer':'Answer message', 'Site for the monthly AI quota':'AI quota site',
+-      'Label in the second unit':'Second-unit label', 'First unit, the one saved':'Saved unit',
+-      'Hide what the visitor types':'Hide typing', 'Answer whose taps set the order':'Order from',
+-      'First letter of a value':'First letter', 'Question name (the question’s Analytics label)':'Saved as',
+-      'Choices come from the vehicle database. Names and years update when the yearly refresh goes live.':'Vehicle choices update yearly',
+-      'Numbers count one after another':'One by one', 'Space above after':'Gap after page'
+-    };
+     function studioWords(entry) {
+       var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
+       var state = studio && studio.state && studio.state();
+       var palette = state && state.design_overrides && state.design_overrides.palette || {};
+       entry.querySelectorAll('[data-studio-colour],[data-look-control=colour]').forEach(function (box) { colourBox(box, palette); });
+-      entry.querySelectorAll('option,.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
+-        if (el.closest('[data-studio-colour],[data-look-control=colour],[data-choice-bar],[data-insp-row-elsewhere]')) return;
+-        Array.from(el.childNodes).forEach(function (node) {
+-          if (node.nodeType !== 3) return;
+-          var text = node.data.trim();
+-          if (!text) return;
+-          if (el.matches('label,legend,.form-label,.studio-panel-eyebrow') && /^(Google Maps|Vehicle database)$/.test(text)) el.toggleAttribute('data-studio-heading',true);
+-          if (text === 'Remove') el.toggleAttribute('data-studio-remove',true);
+-          if (text.startsWith('Choices come from the vehicle database') || text === 'Vehicle choices update yearly') el.toggleAttribute('data-studio-note',true);
+-          if (text === 'Source' && el.closest('[data-insp-control$="/answers-come-from"]') && !el.children.length) el.toggleAttribute('data-studio-explanation',true);
+-          if (/^(em|rem|x|number|custom)$/.test(text) && !el.closest('[data-look-control]')) return;
+-          var short = Object.hasOwn(wordsFor,text) ? wordsFor[text] : text;
+-          if (el.tagName === 'OPTION') {
+-            if (Object.hasOwn(listNames,text)) short = listNames[text];
+-            short = short.replace(/^ButtonAnswerGroup /,'Choice ');
+-            if (/^q_/.test(text) && state && state.content) {
+-              var part = (state.content.components || []).find(function (part) {
+-                return [part.question_id, part.question_key, 'q_' + part.question_id].includes(text);
+-              });
+-              var props = part && part.props || {};
+-              short = props.label || props.title || props.question || props.dyn && props.dyn.name || state.headline_text || 'Question';
+-            }
+-          }
+-          if (short === text) return;
+-          if (el.tagName === 'OPTION') {
+-            // Legacy widgets still use option text when matching a stored choice.
+-            if (el.label !== short) el.label = short;
+-            return;
+-          }
+-          node.data = node.data.replace(text, short);
+-        });
+-      });
+     }
+     function studioRows(entry) {
+       studioWords(entry);
+@@ -461,14 +396,14 @@
+         field.querySelectorAll(':scope > label').forEach(function (label) { bar.appendChild(label); });
+         field.appendChild(bar);
+       });
+-      entry.querySelectorAll('.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
++      entry.querySelectorAll('.form-help:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
+         var words = note.textContent.trim();
+         if (/^(px|items) /i.test(words) && note.matches('.form-help')) note.textContent = words.split(' ')[0];
+         else if (/^No question part:/.test(words)) note.textContent = 'Buttons only close this pop-up';
+         else if (/^Moved [-0-9]+ px/.test(words)) note.textContent = 'Offset ' + words.match(/-?[0-9]+/g).join(' × ') + ' px';
+         else if (note.matches('[data-m04-height-note]') && /^[0-9]+ px[.]/.test(words)) note.textContent = words.split('.')[0];
+         else if (words === 'Parts with their own look keep it.') note.textContent = 'Custom looks stay';
+-        var prose = note.matches('.form-hint,.form-help:not([role=alert],[role=status],[data-reqcond-sentence],[data-insp-rule-summary])') &&
++        var prose = note.matches('.form-help:not([role=alert],[role=status],[data-reqcond-sentence],[data-insp-rule-summary])') &&
+           note.textContent.trim().split(/\\s+/).length > 6;
+         note.toggleAttribute('data-studio-explanation', prose);
+       });

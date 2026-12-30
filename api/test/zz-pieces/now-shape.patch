@@ -1,0 +1,118 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -176,7 +176,7 @@
+         select = group.inspList = document.createElement('select');
+         select.setAttribute('data-insp-list', '');
+         var row = group.closest('[data-insp-control],[data-look-key]');
+-        var label = row && (row.querySelector('[data-part-caption]') || row.querySelector('.form-label,legend,span'));
++        var label = row && row.querySelector('.form-label,legend,span');
+         select.setAttribute('aria-label', group.getAttribute('aria-label') || (label && label.textContent.trim()) || 'Choose');
+         select.addEventListener('input', function (event) { event.stopPropagation(); });
+         select.addEventListener('change', function (event) {
+@@ -190,10 +190,6 @@
+       select.inspButtons = buttons;
+       var labels = buttons.map(choiceText);
+       var words = labels.map(function (label, i) { return shortChoice(buttons[i], label); });
+-      // A second press clears Picture cards' tile style. A select cannot
+-      // reselect its current option, so expose that same action explicitly.
+-      var tile = group.closest('[data-insp-control="part-picture-answers/style/look"]');
+-      if (tile) words.push('Plain tile');
+       var key = JSON.stringify(words);
+       if (key !== select.inspWords) {
+         select.inspWords = key;
+@@ -204,23 +200,19 @@
+       buttons.forEach(function (b, i) {
+         if (labels[i] === customChoice && words[i] !== labels[i]) select.options[i].title = b.title;
+         if (select.options[i].disabled !== b.disabled) select.options[i].disabled = b.disabled;
+-        if (b.checked || b.getAttribute('aria-pressed') === 'true' && (picked < 0 || !group.storyControl)) picked = i;
+-      });
+-      if (tile) {
+-        select.inspButtons = buttons.concat(buttons[picked]);
+-        if (picked < 0) picked = buttons.length;
+-      }
++        if (b.checked || b.getAttribute('aria-pressed') === 'true') picked = i;
++      });
+       // A partial preset has no selected shortcut. Show that explicitly
+       // without adding a choice that could write to the underlying widget.
+       var own = select.options[buttons.length];
+-      if (!tile && picked < 0) {
++      if (picked < 0) {
+         if (!own) {
+           own = new Option('Own', '');
+           own.disabled = true;
+           select.add(own);
+         }
+         picked = buttons.length;
+-      } else if (!tile && own) own.remove();
++      } else if (own) own.remove();
+       if (select.selectedIndex !== picked) select.selectedIndex = picked;
+     }
+     var listNames = {
+@@ -234,12 +226,12 @@
+       'Stuck to the top':'Stuck on top', 'Stuck to the bottom':'Stuck below',
+       'No default — the visitor picks':'No default',
+       'Bold, in a theme colour':'Bold, coloured', 'Bold, accent colour':'Bold, coloured', 'Bold, in colour':'Bold, coloured',
+-      'Shuffled for each visitor': 'Shuffle per visitor', 'Story bars at the top': 'Story bars',
++      'Shuffled for each visitor': 'Shuffle per visitor', 'Soft box in a theme colour': 'Soft theme box',
+       'Ring starts full, only the number counts':'Ring starts full',
+       'An exit price list applies':'Use exit prices', 'A discount code applies':'Discount code',
+-      'By the visitor’s country':'By country', 'Bold in a theme colour':'Bold colour', 'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
++      'By the visitor’s country':'By country', 'Bold in a theme colour':'Bold colour',
+       'Custom (drag the edge)': 'Custom', 'Yes (up to 3 in a row)': 'Yes',
+-      'Keep side by side on phones': 'Keep on phones', 'Keep side by side': 'Side by side',
++      'Keep side by side on phones': 'Also on phones', 'Keep side by side': 'Side by side',
+       'When the answers on this screen are valid': 'Answers are valid', 'When a part finishes': 'A part finishes',
+       'Hide on this screen': 'Hide',
+       'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
+@@ -269,7 +261,7 @@
+       if (!group.querySelector('input[type=radio]')) return;
+       if (radios.length < 2) {
+         mirror(group, radios, false);
+-        group.removeAttribute('data-insp-form');
++        if (group.hasAttribute('data-insp-form')) group.removeAttribute('data-insp-form');
+         return;
+       }
+       var captions = { tap: 'Tap', last_answer: 'After answer', timer: 'After time', visual: 'Chart ends', slides: 'Slides end' };
+@@ -297,15 +289,12 @@
+           return false;
+         });
+       }
+-      var several = owner && ['part-story/style/shows-progress-with','part-story/action/visitor-can','part-timer/content/show',
+-        'part-reviews/content/each-review-also-has/fields','part-loading-steps/style/while-filling-when-done'].includes(owner.dataset.inspControl);
++      var several = group.matches('[data-insp-widget-slot="r6-p12-2"],[data-insp-covers="part-story/style/shows-progress-with"],[data-insp-covers="part-story/action/visitor-can"]');
+       if (group.matches('[data-insp-several],:has(>[data-m06-answer])') || several || owner && owner.matches('[data-insp-control$="/hide-the-line-while"]') || list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
+         mirror(group, list, false);
+-        group.removeAttribute('data-insp-form');
++        if (group.hasAttribute('data-insp-form')) group.removeAttribute('data-insp-form');
+         if (!group.hasAttribute('data-studio-switches')) group.setAttribute('data-studio-switches', '');
+         list.forEach(function (b) {
+-          var word = choiceText(b);
+-          if (!b.matches('[data-m06-answer]') && Object.hasOwn(listNames,word) && !b.children.length && b.textContent !== listNames[word]) b.textContent = listNames[word];
+           if (b.getAttribute('role') !== 'switch') b.setAttribute('role', 'switch');
+           if (b.getAttribute('aria-checked') !== b.getAttribute('aria-pressed')) b.setAttribute('aria-checked', b.getAttribute('aria-pressed'));
+         });
+@@ -313,7 +302,7 @@
+       }
+       if (list.length < 2) {
+         mirror(group, list, false);
+-        group.removeAttribute('data-insp-form');
++        if (group.hasAttribute('data-insp-form')) group.removeAttribute('data-insp-form');
+         return;
+       }
+       // Only the alternatives belong in the bar, never tools or fields alongside them.
+@@ -801,14 +790,6 @@
+       entry.querySelectorAll('[data-choice-bar]').forEach(function (bar) {
+         if (!bar.choiceOwner || bar.choiceOwner.multiple || bar.previousElementSibling !== bar.choiceOwner) bar.remove();
+       });
+-      entry.querySelectorAll('.studio-segmented > button:not([data-insp-action])').forEach(function (button) {
+-        if (!button.hasAttribute('aria-pressed')) button.fromClass = true;
+-        else if (button.className === button.previousClass) return;
+-        button.previousClass = button.className;
+-        if (!button.fromClass) return;
+-        var pressed = String(button.classList.contains('active') || button.classList.contains('selected'));
+-        if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+-      });
+       var head = entry.querySelector(':scope > .builder-group');
+       if (head && !head.children.length && entry.dataset.inspEntry !== 'section-settings') {
+         var title = document.createElement('b'), icon = document.createElement('span');

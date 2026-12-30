@@ -1,0 +1,26 @@
+diff --git a/api/src/admin/leadgen/inspector/engine.ts b/api/src/admin/leadgen/inspector/engine.ts
+--- a/api/src/admin/leadgen/inspector/engine.ts
++++ b/api/src/admin/leadgen/inspector/engine.ts
+@@ -78,7 +78,7 @@
+   }
+   bindings[olderShowWhen.id] = {
+     kind: "widget", widget: "rules", config: { use: "show-when" },
+-    covers: [olderShowWhen.id], owns: ["conditional"], forTypes: ["CategoryLabel", "HelperText", "StepIndicator", "ReassuranceBadge"],
++    covers: [olderShowWhen.id], owns: ["conditional"], forTypes: ["CategoryLabel", "HelperText"],
+   };
+   const drawn: Record<ControlId, DesignBinding> = bindings;
+   for (const [id, byDesign] of Object.entries(DRAWN_BY_DESIGN)) {
+diff --git a/api/src/admin/leadgen/inspector/render.ts b/api/src/admin/leadgen/inspector/render.ts
+--- a/api/src/admin/leadgen/inspector/render.ts
++++ b/api/src/admin/leadgen/inspector/render.ts
+@@ -744,8 +744,8 @@
+   "part-picture": ["show", "picture"],
+   "part-foldout": ["items", "first-item-starts-open", "only-one-open-at-a-time"],
+   "part-checkout": ["offer-from", "warnings-on-this-part", "show"],
+-  "part-plan-cards": ["offer-from", "plans-shown", "warnings-on-this-part", "picked-first", "price-shown", "discount-while-a-timer-runs"],
+-  "part-addon-offer": ["offer-from", "visitor-picks"],
++  "part-plan-cards": ["offer-from", "warnings-on-this-part", "picked-first", "price-shown", "discount-while-a-timer-runs"],
++  "part-addon-offer": ["offer-from"],
+ };
+ // "After" of these parts holds only their Action rows; what Content does not draw stands before it, and part-panel.ts folds it into More.
+ const AFTER_IS_ACTION: readonly string[] = ["part-checkout"];

@@ -1,0 +1,16 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -1004,11 +1004,10 @@
+       }
+     }
+     // Both run before the page is painted, so nothing is seen moving.
+-    new MutationObserver(tidy).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open', 'style', 'aria-pressed', 'disabled', 'class'] });
++    new MutationObserver(tidy).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open', 'style', 'aria-pressed', 'disabled'] });
+     new ResizeObserver(tidy).observe(root);
+     var frame = document.getElementById('lg-studio-canvas-frame');
+     if (frame) frame.addEventListener('load', tidy);
+-    if (document.fonts) document.fonts.ready.then(tidy);
+     root.addEventListener('change', tidy);
+     var inspector = window.__LG_INSPECTOR__;
+     if (inspector && inspector.on) inspector.on('populate', tidy);
