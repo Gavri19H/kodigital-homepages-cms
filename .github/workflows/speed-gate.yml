@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  NEW_COMMIT: f913e88af6142f69f5163d5902c9f256e8d49ea3
+  NEW_COMMIT: ff149615a09093bbe2d6019aa980b7f5dec9fe9a
   LIVE_COMMIT: a79bca325d6f2d2254aac3cb908dfa28f57a4f15
   TZ: UTC
   WRANGLER_SEND_METRICS: 'false'
