@@ -250,9 +250,12 @@ for (const width of WIDTHS) {
       const card = page.frameLocator("#lg-studio-canvas-frame").locator(".lg-frame-slot .lg-card-panel");
       await card.waitFor({ timeout: 15_000 });
       await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
+      // ready() can't be asked here: with the page's own clock installed it says no on an ordinary opening too (run 52681021843).
+      const late = (await first).response();
       answer.open();
-      expect(await ready(page)).toBe(true);
-      expect([await card.isVisible(), await page.locator("[data-preview-retry]").isHidden()]).toEqual([true, true]);
+      await (await late)!.finished();
+      await page.waitForTimeout(1000);
+      expect([await card.isVisible(), await page.locator("[data-preview-retry]").isHidden(), await page.locator("[data-preview-status]").textContent()]).toEqual([true, true, ""]);
     } finally { answer.open(); await stage.close(); }
   }, 60_000);
 
