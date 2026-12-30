@@ -148,7 +148,7 @@ export const module = {
     var structure = null;
     var savedSiteUnavailable = false;
     var catalogueWarning = '', detailWarning = '', screenWarning = '';
-    var choicesLoaded, choiceTimer, opened = false, drawAgain = false, keeps = false;
+    var choicesLoaded, choiceTimer, wasTyping = false, opened = false, drawAgain = false, keeps = false;
     var frameless = false, painting = false, canvasWarning = '';
     var ready = false, contextVersion = 0, renderVersion = 0, drawnVersion = -1, timer;
     var playControls = document.querySelector('[data-play-controls]');
@@ -1018,6 +1018,7 @@ export const module = {
       opened = true;
       if (choiceTimer) clearTimeout(choiceTimer);
       choiceTimer = null;
+      wasTyping = false;
       canvasWarning = '';
       showStatus();
     }
@@ -1025,6 +1026,7 @@ export const module = {
     function failedChoices(reason) {
       if (choiceTimer) clearTimeout(choiceTimer);
       choiceTimer = null;
+      wasTyping = false;
       withoutChoice(true);
       screen.value = '';
       showScreen();
@@ -1037,7 +1039,9 @@ export const module = {
       frameless = failed && !keeps;
     }
     function timedOut() {
-      if (studio.typingOnCanvas && studio.typingOnCanvas()) {
+      var typing = studio.typingOnCanvas && studio.typingOnCanvas();
+      if (typing || wasTyping) {
+        wasTyping = typing;
         choiceTimer = setTimeout(timedOut, HANGS);
         return;
       }
@@ -1059,6 +1063,7 @@ export const module = {
         if (choiceTimer && editorFrame && editorFrame.style.visibility !== 'hidden') {
           clearTimeout(choiceTimer);
           choiceTimer = null;
+          wasTyping = false;
         }
         canvasWarning = '';
         frameless = !studio.state().public_id;

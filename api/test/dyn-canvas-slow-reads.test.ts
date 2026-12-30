@@ -255,7 +255,15 @@ for (const width of WIDTHS) {
         expect(await frame.boundingBox()).toEqual(position);
         expect(await box.innerText()).toBe(words);
       }
+      const drawing = await hold(page, r => r.method() === "POST" && PREVIEW.test(r.url()));
+      await page.clock.fastForward(20_000 - 5000 - 1000);
       await page.keyboard.press("Enter");
+      await isHeld(drawing, "the drawing after Enter");
+      await page.clock.fastForward(2000);
+      expect(await page.locator("[data-preview-status]").getAttribute("role")).toBe("status");
+      expect(await page.locator("[data-preview-retry]").isHidden()).toBe(true);
+      expect(await frame.boundingBox()).toEqual(position);
+      await drawing.letGo();
       await canvas.locator(".lg-frame-slot .lg-card-panel").filter({ hasText: words }).waitFor();
       await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
     } finally { await stage.close(); }
