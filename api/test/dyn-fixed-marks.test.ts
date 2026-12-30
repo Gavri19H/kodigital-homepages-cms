@@ -14,6 +14,8 @@ import { lookPanelStyles } from "../src/admin/leadgen/look-panel/style";
 import { module as play } from "../src/admin/leadgen/studio/play";
 import { sectionViewCss } from "../src/admin/leadgen/studio/section-view";
 import { frameElementCss } from "../src/admin/leadgen/studio/frame-element";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
+import { headlineStyle, revealSetting } from "./helpers/dyn-look-style-fields";
 import { EDITOR, openKit } from "./helpers/t02-nothing-lost";
 import { pressesTo } from "./helpers/quote-tabs";
 
@@ -197,7 +199,19 @@ beforeAll(async () => {
   expect(usage.usage.variants).toContainEqual(expect.objectContaining({ variant_public_id: data.variant, variant_status: "active" }));
   product = (await html("dyn/l8/offers")).match(/href="\/admin\/leadgen\/(dyn\/l8\/offers\/lgpo_\w+)"/)![1]!;
 }, 30_000);
-afterAll(async () => { await kit?.close(); kit?.database.close(); });
+
+const browserGroup = "fixed marks at ";
+afterAll(async ({}, file) => {
+  await kit?.close();
+  kit?.database.close();
+  if (process.env.NEED_BROWSER !== "1") return;
+  // Count collected cases even when Vitest skips an entire width or filters out one journey.
+  const cases = file.tasks.flatMap(task => task.type === "suite" && task.name.startsWith(browserGroup) ? task.tasks : []);
+  const ran = cases.filter(test => test.result?.state === "pass" || test.result?.state === "fail").length;
+  console.log(`fixed-marks: ${ran} of ${cases.length} ran`);
+  expect(cases.length).toBeGreaterThan(0);
+  expect(ran, "Skipped fixed-marks browser cases").toBe(cases.length);
+});
 
 async function html(path: string) {
   const response = await kit.ask("/admin/leadgen/" + path, { method: "GET" });
@@ -436,7 +450,7 @@ async function valueWindow(page: Page) {
   await compare(page, "picker closed");
 }
 
-describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("fixed marks at %i", width => {
+describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])(browserGroup + "%i", width => {
   function journey(name: string, run: (page: Page) => Promise<void>) {
     it(name, async () => {
       const page = await kit.open(width);
@@ -461,6 +475,26 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("fixed
     await compare(page, "Section again", ["data-entry-developer", "never cleared", 39]);
     await page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.select("q_choice"));
     await compare(page, "return to the clone", ["data-entry-developer", "never written", 39]);
+  });
+
+  if (width <= 760) journey("Different here releases the column when no funnel uses the part's section", async page => {
+    const section = await kit.send("POST", "/sections", {
+      section_name: "Unused", activity: "quote_funnel", vertical: "life", headline_text: "Unused",
+      status: "active", continue_mode: "button", content_json: { components: kit.stored(saved.split("/")[1]!) },
+    });
+    await openPage(page, "sections/" + section.public_id + "/edit?tab=content", openEntry("section-settings"));
+    expect(await page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.funnelContext())).toBeNull();
+    // Capture the open column synchronously, before the plan can report no funnel.
+    expect(await page.evaluate(here => {
+      const win = globalThis as any;
+      win.__LG_INSPECTOR__.studio.select("q_choice");
+      const column = win.document.querySelector("[data-here-open] .studio-cell-inspector");
+      return { hidden: win.document.querySelector(here).hidden, overflow: column && win.getComputedStyle(column).overflowX };
+    }, here)).toEqual({ hidden: false, overflow: "clip" });
+    await page.locator(here + " [data-here-role]:enabled").waitFor({ state: "attached" });
+    expect(await page.locator(here + "[hidden]").count()).toBe(1);
+    await compare(page, "no funnel hides Different here", ["data-here-open", "never cleared", 22]);
+    expect(await page.locator(".studio-cell-inspector").evaluate(el => (globalThis as any).getComputedStyle(el).overflowX)).not.toBe("clip");
   });
 
   journey("Section, Different here, nested Back, deletion and undo", async page => {
@@ -638,6 +672,40 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("fixed
     await press(page, notice + " [data-insp-copy-variants] button");
     await page.waitForFunction(id => (globalThis as any).__LG_INSPECTOR__.studio.state().public_id === id, copy);
     await compare(page, "copy replaces live original", ["data-live-notice", "never cleared", 155]);
+  });
+
+  journey("older engine refusal hides Existing funnels while choosing a copy with no live funnel", async page => {
+    const data = await kit.quote("Offline " + width, [{ headline: "Offline", parts: [
+      { type: "QuestionHeadline", question_id: "q_title", bind: "section_headline" },
+      { type: "ContinueButton", question_id: "q_next", props: { label: "Continue" } },
+    ] }]);
+    const section = data.sections[0]!;
+    // One eligible destination would copy immediately, bypassing the choice.
+    for (const funnel_name of ["North", "South"]) {
+      const target = await kit.send("POST", "/quotes/" + data.id + "/funnels", { funnel_name });
+      await kit.send("PUT", "/variants/" + target.variants[0].public_id, { pages: [{ slots: [{ kind: "fixed", section_id: section }] }] });
+    }
+    await markOlderEngine(kit.database as Parameters<typeof markOlderEngine>[0], data.funnel);
+    await openPage(page, "sections/" + section + "/edit?tab=content&funnel=" + data.funnel, openEntry("section-settings"));
+    const usage = await page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.readUsage());
+    expect(usage.live_funnels).toBe(0);
+    await page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.select("q_title"));
+    // The older engine leaves the original size field in Style. An exact size forces the refusal.
+    await page.locator(here + " [data-here-role]:enabled").waitFor({ state: "attached" });
+    await press(page, tab("Style"));
+    const size = headlineStyle(page).locator('[data-insp-control="part-headline/style/exact-size"] input[data-insp-input]');
+    await revealSetting(size);
+    await size.fill("31");
+    await size.blur();
+    await page.locator("#lg-section-save").click();
+    const copy = page.locator("#lg-section-error [data-engine-way]", { hasText: "Edit a copy" });
+    await copy.waitFor();
+    expect(await page.locator(notice + "[hidden]").count()).toBe(1);
+    await compare(page, "refused before picking a copy", ["data-live-notice", "never cleared", 155]);
+    await copy.click();
+    const choices = page.locator(notice + ":not([hidden]) [data-insp-copy-picker]:not([hidden]) [data-insp-copy-variants] button");
+    expect(await choices.count()).toBe(2);
+    await compare(page, "funnel choice replaces Existing funnels", ["data-live-notice", "never written", 155]);
   });
 
   journey("unsaved section, unlinked screen, failed boot and ordinary product picker", async page => {
