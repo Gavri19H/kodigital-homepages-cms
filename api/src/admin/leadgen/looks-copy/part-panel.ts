@@ -383,7 +383,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     const card = /^part-(multi-select|picture-answers) answer_card$/.test(element);
     // Rows of the same name that do another job: the older fields for the answers' words stay.
     const otherJob = new Set(card ? ["text.size", "text.scale", "text.colour"] : []);
-    if (card ? !data.mark : ["part-slider slider", "part-picture picture", "part-in-page-progress slot"].includes(element))
+    if (card ? !data.mark : ["part-slider slider", "part-picture picture", "part-in-page-progress slot", "part-in-page-progress progress_track"].includes(element))
       for (const key of ["text.size", "text.scale"]) {
         if (!keys.has(key) || ["", "@phone", "@desktop"].some(width => data.values[key + width] !== undefined)) continue;
         idle.add(keys.get(key));

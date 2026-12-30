@@ -66,7 +66,12 @@ export const copyLookModule: CopyLookStudioModule = { key: "copy-look", region: 
 
 // Use the same catalogue entry and declared roles as saveLooks. Several selectors can draw one role.
 const partRoles = Object.fromEntries([...new Set(Object.values(PART_ENTRIES))].map(entry => [
-  entry, [...new Set(declareElements(entry).map(e => e.role))].map(role => ({ role, label: roleById(role)!.label })),
+  entry, [...new Set(declareElements(entry).map(e => e.role))].map(role => ({
+    role, label: roleById(role)!.label,
+    added: ["part-columns group_box", "part-in-page-progress progress_track", "part-timer pinned_bar",
+      "part-slides slide_control", "part-tick-box answer_picture", "part-yes-no answer_picture",
+      "part-multi-select answer_picture"].includes(entry + " " + role),
+  })).sort((a, b) => Number(a.added) - Number(b.added)),
 ]));
 // The element a part draws by its kind of text, as its mapped settings say (look/project.ts rowFor).
 const drawnByKind = Object.fromEntries(MAP_ROWS.filter(r => r.role_by_node).map(r => [r.entry, { role: r.role, kinds: r.role_by_node! }]));
@@ -679,7 +684,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       entry === "part-trust" && props.dyn?.trust_look?.show === "logos" ||
       entry === "part-checkout" && props.show?.plans === false;
     const role = slotOnly ? "slot" : text ? text.kinds[props.role || "heading"] || text.role
-      : (choices.find(choice => !beside.includes(choice.role) && !hidden.includes(choice.role)) || choices[0]!).role;
+      : (choices.find(choice => !choice.added && !beside.includes(choice.role) && !hidden.includes(choice.role)) || choices[0]!).role;
     // Save still needs these rows. Offer only the missing elements, and use their original
     // props for both the panel read and the correction, without changing the draft's kind.
     const refused = all().filter(h => h.qid === selected.question_id && !isTiming(h) && reasons[id(h)]);
