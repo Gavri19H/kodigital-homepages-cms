@@ -1949,7 +1949,8 @@ async function pressedDesktop(device:Locator){
   same(state,["true","rgb(234, 240, 246)",navy,navy,navy,navy,navy],"Look pressed Desktop colours")
 }
 
-async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
+// lateEdit does all that is slow before the retry leaves, and hands back the edit itself and what must stand after the answer.
+async function retryName(p:Studio,lateEdit?:()=>Promise<{edit:()=>Promise<void>;kept:()=>Promise<void>}>){
   const path=API+"/sections/"+p.place.sec, name=p.locator("#lg-section-name"), save=p.locator("#lg-section-save")
   const otherWrite=async()=>{
     const other=await studio(p.wide,p.place,"live")
@@ -1996,7 +1997,7 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
       statuses.push(result.status)
       if(writes.length===1)return route.abort("failed")
     }
-    // Keep the retry in flight while the operator types, even when a read settles it.
+    // Keep the retry in flight while the late edit goes in, even when a read settles it.
     if(lateEdit || method==="PATCH"){
       held=method
       await gate
@@ -2014,9 +2015,11 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
     if(lateEdit)await otherWrite()
     else await name.fill(next)
     const before=stored(p)
+    if(lateEdit)same(before.content.components[2].choices[0].label,"Other window","other label stored")
+    const late=await lateEdit?.()
     await press()
     await expect.poll(()=>held).not.toBe("")
-    if(!lateEdit){
+    if(!late){
       same(reads,confirmed,"read the editor view first")
       check(revision && matches[1]===revision,"use the revision just read",{revision,matches})
       same(statuses,[200,200],"both names saved")
@@ -2027,14 +2030,14 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
       same(stored(p),{...before,section_name:next},"Medium kept")
       return
     }
-    same(before.content.components[2].choices[0].label,"Other window","other label stored")
-    const retained=await lateEdit()
     const line=p.getByText("Changed in another window. Copy your change, reload, then save again.",{exact:true}).first()
+    // The page gives an answer up after 15 seconds (save-fetch.ts): only this one step stands between the retry and its answer.
+    await late.edit()
     release()
     await line.waitFor()
     await save.click()
     await line.waitFor()
-    await retained()
+    await late.kept()
     same([reads,writes,stored(p)],[confirmed,[{section_name:first}],before],"further Save refused without overwriting the other label")
   }finally{release()}
 }
@@ -2069,12 +2072,16 @@ async function lateSectionSave(width:Width,view:"Answers table"|"Answer toast",r
   }
   if(replay)return retryName(p,async()=>{
     const draft=table ? p.locator("#lg-section-name") : field
-    if(table)await draft.fill("Evening shore")
     await open()
-    if(!table)await draft.fill("Evening shore")
-    return async()=>{
-      same(await draft.inputValue(),"Evening shore","late draft kept")
-      if(table)same(await field.inputValue(),choice.choices[0].label,"open table kept")
+    return {
+      edit:async()=>{
+        await draft.fill("Evening shore")
+        same(await draft.inputValue(),"Evening shore","late edit in the draft")
+      },
+      kept:async()=>{
+        same(await draft.inputValue(),"Evening shore","late draft kept")
+        if(table)same(await field.inputValue(),choice.choices[0].label,"open table kept")
+      },
     }
   })
   const snapshot=async()=>{
@@ -2762,7 +2769,11 @@ function timelineLabel(p:Page,part:"Title"|"Button"){
   const caption=part==="Button" ? /^Button\s*[-·–]\s*Continue/ : /^Title\s*[-·–]\s*Sample headline/
   return visible(area(p),"[data-timing-part]>[role=button]").filter({hasText:caption})
 }
-async function pickTiming(p:Studio,part:"Title"|"Button",enter=false){
+async function onTimeline(p:Studio,part:"Title"|"Button"){
+  const names=await titleTimeline(p).allInnerTexts()
+  check(names.length===1 && names[0]!.includes(part),"Controls timeline selection "+part,names)
+}
+async function openTiming(p:Studio,part:"Title"|"Button",enter=false){
   const label=timelineLabel(p,part)
   if(enter){
     const action=label.locator("xpath=ancestor-or-self::*[self::button or @tabindex or @role='button'][1]")
@@ -2774,16 +2785,17 @@ async function pickTiming(p:Studio,part:"Title"|"Button",enter=false){
     .locator("xpath=ancestor-or-self::*[.//*[@data-timing-starts] and .//*[@data-timing-wait]][1]")
   await visible(row,"select[data-timing-starts],[data-timing-starts] + [data-choice-bar]").waitFor()
   await expect.poll(()=>visible(row,"[data-timing-desktop]").isEnabled(),{message:part+" Timing supported"}).toBe(true)
-  const selected=titleTimeline(p)
-  await proveFault(p,"Controls","lose timeline selection on "+(enter?"Enter":"click"),"timeline selection",selected,e=>{
-    e.removeAttribute("aria-current")
-    return ()=>e.setAttribute("aria-current","true")
-  },async()=>{
-    const names=await selected.allInnerTexts()
-    check(names.length===1 && names[0]!.includes(part),"Controls timeline selection "+part,names)
-  })
+  await onTimeline(p,part)
   const wait=visible(row,"[data-timing-wait] input,input[data-timing-wait]")
   await wait.waitFor()
+  return wait
+}
+async function pickTiming(p:Studio,part:"Title"|"Button",enter=false){
+  const wait=await openTiming(p,part,enter)
+  await proveFault(p,"Controls","lose timeline selection on "+(enter?"Enter":"click"),"timeline selection",titleTimeline(p),e=>{
+    e.removeAttribute("aria-current")
+    return ()=>e.setAttribute("aria-current","true")
+  },()=>onTimeline(p,part))
   return wait
 }
 async function lateRefusal(p:Studio,destination:"Button Wait"|"Button Content"){
@@ -2802,7 +2814,11 @@ async function lateRefusal(p:Studio,destination:"Button Wait"|"Button Content"){
   try{
     await jumpToTiming(p)
     await timingDevice(p,false)
-    if(timing)await pickTiming(p,"Title")
+    // The page gives an answer up after 15 seconds: the planted loss of the selection is shown before the Title change leaves.
+    if(timing){
+      await pickTiming(p,"Button")
+      await pickTiming(p,"Title")
+    }
     const {wait}=await titleControls(p)
     await wait.fill("1.3")
     await wait.press("Tab")
@@ -2812,14 +2828,14 @@ async function lateRefusal(p:Studio,destination:"Button Wait"|"Button Content"){
       await chooseRow(p,"next","part-button")
       await openTab(p,"Content")
     }
-    const field=timing ? await pickTiming(p,"Button") : label
+    const field=timing ? await openTiming(p,"Button") : label
     if(timing)same(Number(await field.inputValue()),.6,"Button Wait before late refusal")
     await field.fill(typed)
     const original=await field.elementHandle()
-    check(original,"missing focused "+destination,await seen(area(p)))
     const response=p.waitForResponse(r=>r.url().includes("/looks/plan") && r.status()===500 &&
       r.request().postDataJSON().part?.questionId===qid)
     release()
+    check(original,"missing focused "+destination,await seen(area(p)))
     await (await response).finished()
     await idlePaint(p)
     const intact=async()=>{
