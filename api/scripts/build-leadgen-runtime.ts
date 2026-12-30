@@ -72,21 +72,27 @@ export interface RuntimeBundle {
   moduleSource: string;
 }
 
-export async function buildRuntimeBundle(): Promise<RuntimeBundle> {
+export async function buildRuntimeBundle(entry = RUNTIME_ENTRY): Promise<RuntimeBundle> {
   const result = await build({
-    entryPoints: [RUNTIME_ENTRY],
+    entryPoints: [entry],
     define: { __LG_DYN__: "false" },
     // Strip the hook statements before parsing. Even dead branches can
     // change esbuild's identifier frequencies and rename the plain engine.
     plugins: [{
       name: "strip-leadgen-dynamic-sites",
       setup(build) {
-        build.onLoad({ filter: /[/\\]src[/\\]public[/\\]leadgen[/\\]runtime[/\\].*\.ts$/ }, ({ path }) => ({
-          contents: readFileSync(path, "utf8")
-            .replace(/^[ \t]*\/\*LG_DYN\*\/[\s\S]*?\/\*END_LG_DYN\*\/[ \t]*\r?\n/gm, "")
-            .replace(/^\/\/\/ <reference path="\.\/dyn-globals\.d\.ts" \/>\r?\n/gm, ""),
-          loader: "ts",
-        }));
+        build.onLoad({ filter: /[/\\]src[/\\]public[/\\]leadgen[/\\]runtime[/\\].*\.ts$/ }, ({ path }) => {
+          // The line ends stay, so a mark left over is named with its own line.
+          const contents = readFileSync(path, "utf8")
+            .replace(/^[ \t]*\/\*LG_DYN\*\/[\s\S]*?\/\*END_LG_DYN\*\/[ \t]*\r?\n/gm, (part) =>
+              // A mark between the block's own two stays, and stops the build below.
+              part.replace(/^[ \t]*\/\*LG_DYN\*\/|\/\*END_LG_DYN\*\/(?=[ \t]*\r?\n$)|(\/\*(?:END_)?LG_DYN\*\/)|[^\n]/g, "$1"))
+            .replace(/^\/\/\/ <reference path="\.\/dyn-globals\.d\.ts" \/>\r?$/gm, "");
+          const errors = contents.split("\n").flatMap((lineText, i) => /\/\*(END_)?LG_DYN\*\//.test(lineText)
+            ? [{ text: "LG_DYN mark left in the plain engine: each block has one opening mark, which begins its line, and one closing mark, which ends a line", location: { file: path, line: i + 1, lineText } }]
+            : []);
+          return { contents, loader: "ts" as const, errors };
+        });
       },
     }],
     bundle: true,

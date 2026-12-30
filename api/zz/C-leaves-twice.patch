@@ -1,0 +1,13 @@
+diff --git a/api/src/public/leadgen/runtime/engine.ts b/api/src/public/leadgen/runtime/engine.ts
+index 48063d480..fdef374e9 100644
+--- a/api/src/public/leadgen/runtime/engine.ts
++++ b/api/src/public/leadgen/runtime/engine.ts
+@@ -2350,7 +2350,7 @@ export class LgEngine {
+       // §11.2: empty back stack + same-origin referrer → browser history.
+       if (this.historyFallbackArmed()) {
+         try {
+-          history.back();
++          history.go(-2);
+         } catch {
+           /* best-effort */
+         }

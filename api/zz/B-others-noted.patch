@@ -1,0 +1,19 @@
+diff --git a/api/src/public/leadgen/runtime/engine.ts b/api/src/public/leadgen/runtime/engine.ts
+index 48063d480..260229d7b 100644
+--- a/api/src/public/leadgen/runtime/engine.ts
++++ b/api/src/public/leadgen/runtime/engine.ts
+@@ -1075,13 +1075,12 @@ export class LgEngine {
+         const { tap } = this;
+         const click = type === "click";
+         if (click && !ev.detail) return;
+-        if (this.went && tap && ev.timeStamp - tap.timeStamp < 400 &&
++        if (isEl(ev.target) && near(ev.target, "[data-lg-choice],[data-lg-continue]") && this.went && tap && ev.timeStamp - tap.timeStamp < 400 &&
+           // An early press has no place (NaN).
+           !(Math.hypot(ev.clientX - tap.clientX!, ev.clientY - tap.clientY!) > 40)) {
+           ev.preventDefault();
+           ev.stopImmediatePropagation();
+         } else if (click) {
+-          this.went = false;
+           this.tap = ev;
+         }
+       }, true);

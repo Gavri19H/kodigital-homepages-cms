@@ -1,0 +1,12 @@
+diff --git a/api/src/public/leadgen/runtime/engine.ts b/api/src/public/leadgen/runtime/engine.ts
+index 48063d480..87957737e 100644
+--- a/api/src/public/leadgen/runtime/engine.ts
++++ b/api/src/public/leadgen/runtime/engine.ts
+@@ -2359,6 +2359,7 @@ export class LgEngine {
+     }
+     this.store.setSectionIndex(previous);
+     this.enterPage("back");
++    this.went = false;
+     this.persist();
+   }
+ 
