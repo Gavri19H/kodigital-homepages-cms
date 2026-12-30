@@ -86,6 +86,11 @@ async function visit(kit: Kit, width: number, slug: string, lane: "direct" | "fa
 async function locks(kit: Kit, width: number, q: Quote) {
   const page = await kit.open(width);
   const seen: Record<string, boolean> = {};
+  const open = new Map<any, number>(); const slow: string[] = [];
+  page.on("request", r => open.set(r, Date.now()));
+  const end = (r: any) => { const ms = Date.now() - (open.get(r) ?? Date.now()); open.delete(r); if (ms > 1500) slow.push(`${ms} ms ${new URL(r.url()).pathname}`); };
+  page.on("requestfinished", end); page.on("requestfailed", r => { slow.push("FAILED " + new URL(r.url()).pathname); end(r); });
+  page.on("pageerror", e => slow.push("ERROR " + e.message));
   try {
     for (const [name, screen] of Object.entries(q.screens)) {
       await page.goto(EDITOR + "/admin/leadgen/sections?search=" + q.slug);
@@ -94,7 +99,10 @@ async function locks(kit: Kit, width: number, q: Quote) {
       const key = name.toLowerCase();
       const panel = page.locator('[data-insp-entry="part-yes-no"]:visible');
       const row = page.locator(`[data-outline-qid="q_${key}"] [data-outline-row=part]`).first();
-      await row.waitFor({ state: "attached" });
+      const t0 = Date.now(), rows = () => page.locator("[data-outline-row]").count();
+      const ok = await row.waitFor({ state: "attached", timeout: 10000 }).then(() => true, () => false);
+      console.log(`DIAG ${width} ${name} row ${ok ? "came" : "MISSING"} after ${Date.now() - t0} ms, rows ${await rows()}, of this question ${await page.locator(`[data-outline-qid="q_${key}"]`).count()}, slow [${slow.join("; ")}], still open [${[...open].map(([r, s]) => Date.now() - s + " ms " + new URL(r.url()).pathname).join("; ")}]`);
+      if (!ok) { await row.waitFor({ state: "attached", timeout: 30000 }).catch(() => {}); console.log(`DIAG later: ${Date.now() - t0} ms, rows ${await rows()}, title ${await page.title()}, text ${(await page.locator("body").innerText()).slice(0, 300).replace(/\s+/g, " ")}`); throw Error("row missing after 10 s"); }
       if (!await row.isVisible()) await page.locator('[data-rail-tab="layers"]').click();
       await row.click();
       await panel.locator('[data-insp-tab-btn="Content"]').click();

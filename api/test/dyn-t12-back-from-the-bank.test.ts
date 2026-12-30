@@ -2,6 +2,7 @@
 // Judged only by what the buyer sees and by what the stand-in card company was asked for; see helpers/t12-bank.ts.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { hasBrowser } from "./helpers/t07-checkout";
+import { reads } from "./helpers/reads-first";
 import { closeBank, LATER, openShop, PAID, THANKS, type Setup, type Shop, type Way, type Who } from "./helpers/t12-bank";
 
 const NOTHING = /nothing (was|has been|is|got) charged|(not|n.t)( been| yet)? charged|no (money|payment|charge) (was|has been) (taken|made)/i;
@@ -28,6 +29,7 @@ async function toTheBank(setup: Setup) {
   return shop;
 }
 async function press() {
+  await reads(shop!.page);
   if (await button(/^paypal$/i).isVisible().catch(() => false)) await button(/^paypal$/i).click();
   else await button(PAY).click();
   await shop!.page.waitForURL(/bank\.example\.com/, { timeout: 15_000 });

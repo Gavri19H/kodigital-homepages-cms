@@ -1,6 +1,7 @@
 // Batch T64.1: the sale price stands on the first bill after a free trial. Judged by the bills in the card company's
 // records from day 0 (the subscription is made) to day 45. The card company is a stand-in: helpers/t20-card-company.ts.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { reads } from "./helpers/reads-first";
 import { closeBrowser, COUPON, openClub, THANKS, type Club, type Sold } from "./helpers/dyn-t64-club";
 import { CardCompany, DAY, unfold, type Coupon, type Money } from "./helpers/t20-card-company";
 
@@ -80,6 +81,7 @@ describe("T64.1 one week before four", () => {
     await expect.poll(async () => await pay.isVisible() ? await pay.innerText() : words(), { timeout: 20_000, message: "the Pay button" }).toContain(amount);
     await expect.poll(() => pay.isEnabled(), { message: "Pay can be pressed" }).toBe(true);
     expect(await words()).toContain(sold.text ?? TEXT);
+    await reads(page);
     return pay;
   }
   const landed = (what: () => Promise<boolean>, message: string) => expect.poll(async () => await what() || words(), { timeout: 30_000, message }).toBe(true);

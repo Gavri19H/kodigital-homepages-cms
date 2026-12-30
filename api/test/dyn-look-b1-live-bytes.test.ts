@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderers, type Renderer } from "./helpers/dyn-look-base";
 import { FUNNEL, seed } from "./helpers/dyn-look-s6-apply";
+import { withoutFirstMoment } from "./helpers/recorded-page";
 import { env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 type Obj = Record<string, any>;
@@ -31,13 +32,14 @@ async function both(frame: Obj | null, theme: Obj | null): Promise<[string, stri
   const row = db.prepare("SELECT * FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj;
   const variant = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ?").get(row.id);
   const draw = async (r: Renderer) => r.page(await r.resolve(env(db).DB, { site_id: "offline", settings_overrides_json: null, quote_id: row.quote_id }, row, variant), null);
-  return [await draw(base), await draw(today)];
+  // T455.2-10 and T455.2-11 added the line behind Back and the waiting of an early Continue: exactly these are taken out of today's page.
+  return [await draw(base), withoutFirstMoment(await draw(today))];
 }
 
-// Three wanted differences: a brand name that is too long goes on in a second line and is never cut (T355.2, `wraps`); the file names of the page script and of the visit's script (l12) change with their build, and the editor's
+// Three wanted differences: a brand name that is too long goes on in a second line and is never cut (T355.2, `wraps`); the file names of the page script, of the visit's script (l12) and, since T455, of the browser history's script (f-history) change with their build, and the editor's
 // "No logo" hint no longer reaches a page.
 const wraps = (html: string) => html.replace(".lg-frame-brand-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;", ".lg-frame-brand-name{min-width:0;white-space:normal;overflow-wrap:anywhere;");
-const plain = (html: string) => html.replace(/\/(engine|l12)\.[0-9a-f]{8}\.js/g, "/$1.js");
+const plain = (html: string) => html.replace(/\/(engine|l12|f-history)\.[0-9a-f]{8}\.js/g, "/$1.js");
 const noHint = (html: string) => plain(wraps(html)).replace(/<span class="lg-frame-logo-fallback"[^>]*><svg[\s\S]*?<\/svg><span>No logo — set it in Site settings\.<\/span><\/span>/, "");
 
 describe("B1: a funnel without a written-back look value keeps its bytes", () => {

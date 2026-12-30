@@ -3,6 +3,7 @@
 // the real editor; the visitor's request comes from the US.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { studioControl } from "./helpers/part-style";
+import { reads } from "./helpers/reads-first";
 import { screenPage, says } from "./helpers/t29-operator";
 import { closeBrowser, GO, hasBrowser, openShop, PLAN, THANKS, type Shop } from "./helpers/t29-shop";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -30,6 +31,7 @@ async function start(uk?: string) {
   return { at, page };
 }
 async function toCheckout(at: Shop, answer: "UK" | "US") {
+  await reads(at.page);
   await at.page.getByRole("radio", { name: answer, exact: true }).tap();
   await at.press(GO);
   await at.sees("Your email");

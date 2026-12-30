@@ -10,6 +10,7 @@ import admin from "../../src/admin/router";
 import { DYN_MOMENTS } from "../../src/public/leadgen/dynamic/shared/moments";
 import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { ctxCapture } from "./leadgen-analytics-harness";
+import { reads, readsFirst } from "./reads-first";
 import { addSite, createDb, env, type SqliteDb } from "./x06-a2-sqlite";
 
 type Obj = Record<string, any>;
@@ -156,7 +157,7 @@ export async function startRig(): Promise<Rig> {
     slow = o.partner1;
     const began = all.length, trail: string[] = [], t0 = Date.now();
     const ctx: BrowserContext = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: UA, hasTouch: true, isMobile: true });
-    const page: Page = await ctx.newPage(); page.setDefaultTimeout(8000);
+    const page: Page = await ctx.newPage(); page.setDefaultTimeout(8000); await readsFirst(page);
     let open = 0;
     const under = (what: string) => trail.push(`${Date.now() - t0} ${what}`);
     page.on("pageerror", (e) => under("PAGE ERROR " + e));
@@ -189,9 +190,10 @@ export async function startRig(): Promise<Rig> {
       const until = Date.now() + 20_000;
       while (Date.now() < until && Date.now() - last < (open > 0 ? 2500 : 1200)) await page.waitForTimeout(100);
     };
-    /** One real tap in the middle of a button that already stands still; the moment is taken just before the finger goes down. */
+    /** One real tap in the middle of a button that already stands still; the moment is taken just before the finger goes down.
+     *  On a screen that has just come the visitor reads first; the two taps of tapSkipTwice don't come through here. */
     const spot = async (words: string) => { const b = button(words); await b.scrollIntoViewIfNeeded(); const r = (await b.boundingBox())!; return [r.x + r.width / 2, r.y + r.height / 2] as const; };
-    const tap = async (words: string) => { const [x, y] = await spot(words), at = Date.now(); under("tap " + words); await page.touchscreen.tap(x, y); return at; };
+    const tap = async (words: string) => { await reads(page); const [x, y] = await spot(words), at = Date.now(); under("tap " + words); await page.touchscreen.tap(x, y); return at; };
     const mine = () => all.slice(began);
     const json = (r: PartnerRequest): Obj => { try { return JSON.parse(r.body); } catch { return {}; } };
     const moment = (r: PartnerRequest) => String(json(r).moment ?? "?");
