@@ -1,3 +1,4 @@
+import { namedInSectionsSql, popupStays } from "./dynamic/l7/new-popup-handler";
 import { creation } from "./create-once";
 // LeadGen Sections admin API — the full contract 03 §8.2 Sections block
 // (Phase-5 Stage B). Registered from router.ts, so the Cloudflare Access gate
@@ -1295,16 +1296,21 @@ async function readLooksBack(c: AdminContext, row: LeadgenSectionRow, reply: Rec
 // Single-section queries bind ?1. The library correlates the same predicates to its current row.
 type SectionIdSql = "?1" | "s.id";
 
+function sectionPublicIdSql(sectionId: SectionIdSql): string {
+  return sectionId === "s.id" ? "s.public_id" : "(SELECT public_id FROM leadgen_sections WHERE id = ?1)";
+}
+
 // A quote-level trigger references the section's whole, quoted public ID.
 function sectionSettingsQuoteIdsSql(sectionId: SectionIdSql): string {
-  const publicId = sectionId === "s.id" ? "s.public_id" : "(SELECT public_id FROM leadgen_sections WHERE id = ?1)";
+  const publicId = sectionPublicIdSql(sectionId);
   return `SELECT quote_id FROM leadgen_dyn_quote_settings
     WHERE instr(json, '"' || ${publicId} || '"') > 0`;
 }
 
 function unusedSectionSql(sectionId: SectionIdSql, includeSettings: boolean): string {
   const settingsGuard = includeSettings
-    ? ` AND NOT EXISTS (SELECT 1 FROM leadgen_quotes WHERE id IN (${sectionSettingsQuoteIdsSql(sectionId)}))`
+    ? ` AND NOT EXISTS (SELECT 1 FROM leadgen_quotes WHERE id IN (${sectionSettingsQuoteIdsSql(sectionId)}))
+    AND (display_mode IS NOT 'popup' OR NOT EXISTS (${namedInSectionsSql(sectionPublicIdSql(sectionId))}))`
     : "";
   return `NOT EXISTS (SELECT 1 FROM leadgen_funnel_variant_sections WHERE section_id = ${sectionId})
     AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_rules WHERE target_section_id = ${sectionId})${settingsGuard}`;
@@ -2019,7 +2025,9 @@ export async function deleteSectionHandler(c: AdminContext): Promise<Response> {
       const names = [...new Map(referencingVariants.map(v => [v.quote_id, v.quote_name])).values()];
       const places = names.slice(0, 2).join(names.length > 2 ? ", " : " and ")
         + (names.length > 2 ? ` and ${names.length - 2} more` : "");
+      const opener = await c.env.DB.prepare(`${namedInSectionsSql("?1")} LIMIT 1`).bind(row.public_id).first<{ place: string }>();
       error = places ? `This pop-up is used in ${places}. Archive it instead.`
+        : opener ? popupStays(row.section_name, opener.place)
         : "This pop-up is in use. Archive it instead.";
     }
     return c.json(

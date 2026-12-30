@@ -6,10 +6,15 @@ declare module "hono" {
   interface ContextVariableMap { l7RemovedPopupQuote?: number }
 }
 
+/** The other sections that name a pop-up. `popupId` is the SQL for its public id. */
+export const namedInSectionsSql = (popupId: string): string => `
+  SELECT 'The section "' || o.section_name || '" opens it' AS place, o.public_id AS section FROM leadgen_sections o
+    WHERE o.public_id <> ${popupId} AND (instr(o.content_json, ${popupId}) > 0 OR instr(COALESCE(o.dyn_json, ''), ${popupId}) > 0)`;
+
+export const popupStays = (name: string, why: string): string => `“${name}” stays. ${why}.`;
+
 /** Sections and settings that name the pop-up ?1. Its own section and its funnel's own rule list (?2) don't count. */
-const NAMED = `
-  SELECT 'The section "' || section_name || '" opens it' AS place, public_id AS section FROM leadgen_sections
-    WHERE public_id <> ?1 AND (instr(content_json, ?1) > 0 OR instr(COALESCE(dyn_json, ''), ?1) > 0)
+const NAMED = `${namedInSectionsSql("?1")}
   UNION ALL
   SELECT CASE WHEN s.quote_id = ?2 THEN 'This funnel''s settings name it' ELSE 'The funnel "' || q.quote_name || '" uses it' END, NULL
     FROM leadgen_dyn_quote_settings s JOIN leadgen_quotes q ON q.id = s.quote_id
@@ -31,7 +36,7 @@ export const removeNewPopupRoute: DynAdminRoute = {
       .bind(String(body?.["popup"] ?? "")).first<{ public_id: string; section_name: string; status: string; created_at: number; updated_at: number }>();
     if (!quote || !popup) return c.json({ error: "This pop-up was not found. Nothing was removed." }, 404);
 
-    const refuse = (why: string) => c.json({ error: `“${popup.section_name}” stays. ${why}.` }, 409);
+    const refuse = (why: string) => c.json({ error: popupStays(popup.section_name, why) }, 409);
     const { results: places } = await db.prepare(NAMED).bind(popup.public_id, quote.id).all<{ place: string; section: string | null }>();
     // The section open in the editor may have dropped the link already, but not saved that.
     if (places[0]) return refuse(places[0].place + (places[0].section !== null && places[0].section === body?.["section"] ? ". Save this section first" : ""));

@@ -7,6 +7,8 @@ import type { AfterAnswer, LinkedWords } from "../../../../public/leadgen/dynami
 import type { ScratchOptions } from "../../../../public/leadgen/dynamic/l3/options";
 import type { ButtonAction } from "../../../../public/leadgen/dynamic/l4/shared/types";
 import { projectPopups, validatePopups } from "../../../../public/leadgen/dynamic/l7/popups-model";
+import type { LegalSettings } from "../../../../public/leadgen/dynamic/legal/model";
+import { FINISH_KEY, projectFinish } from "../../../../public/leadgen/dynamic/r6-m08/model";
 import type { DynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "../../offers-handlers";
 import { guardRecord, staleRecord, tagStored } from "../../record-etag";
@@ -23,6 +25,7 @@ interface PlacementRow {
   section_public_id: string;
   section_name: string;
   content_json: string | null;
+  dyn_json: string | null;
   display_mode: string | null;
 }
 
@@ -133,7 +136,7 @@ async function screenQuestions(screens: PlacementRow[]): Promise<QuestionItem[]>
 
 async function quoteSections(db: D1Database, id: number) {
   const { results } = await db.prepare(`
-    SELECT s.id, s.public_id AS section_public_id, s.section_name, s.content_json, s.display_mode
+    SELECT s.id, s.public_id AS section_public_id, s.section_name, s.content_json, s.dyn_json, s.display_mode
     FROM leadgen_funnel_variant_sections p
     JOIN leadgen_sections s ON s.id = p.section_id
     LEFT JOIN leadgen_funnel_pages page ON page.id = p.page_id
@@ -153,16 +156,16 @@ async function quoteSections(db: D1Database, id: number) {
   return { screens: [...screens.values()], placedPopups, placements: results };
 }
 
-type PartScreen = Pick<PlacementRow, "section_public_id" | "section_name" | "content_json">;
-type PartPopup = { popup: string; opened_by: string; screen: string; screen_name: string };
+type PartScreen = Pick<PlacementRow, "section_public_id" | "section_name" | "content_json" | "dyn_json">;
 
-function screenPartPopups(screen: PartScreen): PartPopup[] {
-  const refs: PartPopup[] = [];
+/** Every pop-up a section's stored content opens, with the opener's name for a person. The one list of openers. */
+export function popupsOpenedBy(section: { content_json: string | null; dyn_json: string | null }): { popup: string; opened_by: string }[] {
+  const refs: { popup: string; opened_by: string }[] = [];
   function add(popup: string | undefined, opened_by: string) {
-    if (popup) refs.push({ popup, opened_by, screen: screen.section_public_id, screen_name: screen.section_name });
+    if (popup) refs.push({ popup, opened_by });
   }
   // The visitor projection keeps scratch containers and projects a question grid with its children.
-  const parts = projectSectionComponents(parseSectionComponents(screen.content_json ?? ""));
+  const parts = projectSectionComponents(parseSectionComponents(section.content_json ?? ""));
   for (const part of parts.flatMap(part => part.children ?? [part])) {
     const dyn = part.dyn;
     if (!dyn) continue;
@@ -170,6 +173,8 @@ function screenPartPopups(screen: PartScreen): PartPopup[] {
     if (links) {
       for (const popup of new Set(links.links.map(link => link.popup))) add(popup, "Linked words");
     }
+    const legal = dyn.legal as LegalSettings | undefined;
+    for (const popup of new Set(legal?.links?.map(link => link.to === "popup" ? link.popup : undefined))) add(popup, "Legal links");
     const answer = dyn.after_answer as AfterAnswer | undefined;
     if (answer?.then === "popup") add(answer.popup, "After an answer");
     const button = dyn.button_action as ButtonAction | undefined;
@@ -177,6 +182,8 @@ function screenPartPopups(screen: PartScreen): PartPopup[] {
     if (button?.do === "price_list") add(button.then_popup, "After a button applies a price list");
     add((dyn.scratch as ScratchOptions | undefined)?.popup, "A scratch card is revealed");
   }
+  const sectionDyn = parseJsonColumn(section.dyn_json) as Record<string, unknown> | null;
+  add(projectFinish(sectionDyn?.[FINISH_KEY])?.popup, "At the end of the section");
   return refs;
 }
 
@@ -184,7 +191,7 @@ async function partPopupRows(db: D1Database, id: number, placements: PartScreen[
   // A part may also sit inside a rule's detached pop-up or a legacy shared-page placement
   // owned by another variant. Neither is a reason to expand the rule's screen picker.
   const { results: extra } = await db.prepare(`
-    SELECT s.public_id AS section_public_id, s.section_name, s.content_json FROM leadgen_sections s
+    SELECT s.public_id AS section_public_id, s.section_name, s.content_json, s.dyn_json FROM leadgen_sections s
     WHERE (s.display_mode = 'popup' AND s.status = 'active' AND s.public_id IN (SELECT value FROM json_each(?)))
        OR (s.display_mode IS NOT 'popup' AND s.id IN (
          SELECT p.section_id FROM leadgen_funnel_variant_sections p WHERE ${onSlotlessSharedPage}
@@ -192,7 +199,8 @@ async function partPopupRows(db: D1Database, id: number, placements: PartScreen[
     ORDER BY s.id
   `).bind(JSON.stringify(ruleTargets), id).all<PartScreen>();
   const sources = new Map([...placements, ...extra].map(screen => [screen.section_public_id, screen]));
-  const refs = [...sources.values()].flatMap(screenPartPopups);
+  const refs = [...sources.values()].flatMap(screen => popupsOpenedBy(screen)
+    .map(opened => ({ ...opened, screen: screen.section_public_id, screen_name: screen.section_name })));
   if (!refs.length) return [];
   // The rule picker is limited to 200 active sections. Resolve every authored target independently.
   const targets = [...new Set(refs.map(ref => ref.popup))];
