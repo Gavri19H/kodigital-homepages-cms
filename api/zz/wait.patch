@@ -1,0 +1,6 @@
+--- a/api/test/dyn-t323-22-press.test.ts
++++ b/api/test/dyn-t323-22-press.test.ts
+@@ -85,2 +85,3 @@
+   await p.evaluate(ruler(id)); await pressSave(f, () => asked > 0); say.is("Save has asked the server", true, asked > 0);
++  await nap(600);
+   const where = await doubleClick(p, text), opened = await until(async () => (await steps(p)).at(-1)!.writing, w => w === OPEN, 1000);
