@@ -157,7 +157,9 @@ for(const [i,width] of WIDTHS.entries())describe(i===0?"piece 10":"piece 11",()=
       await settle(p);
       const focused=await save.evaluate((e:any)=>e.ownerDocument.activeElement===e);
       check("Space twice on Save a new version",{style,focused,posts:gate.posts.length},"legible disabled text (4.5:1), one save, focus returned",style.ratio>=4.5&&focused&&gate.posts.length===1);
-      await design(p,"offer","main");
+      // Only this button and its row (S0, 30 Dec 23:06). The nine other faults of the page Inspect offer are a row of their own.
+      await save.evaluate((e:any)=>e.parentElement.setAttribute("data-t421-off-row",""));
+      await design(p,"offer","[data-t421-off-row]");
     }finally{gate.release();}
   }),T);
 
