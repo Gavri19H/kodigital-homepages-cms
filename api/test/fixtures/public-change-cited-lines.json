@@ -325,6 +325,6 @@
     "? await putPlatformProviderConfig(c.env, authority, connectionId, adapter, await readPlatformProviderConfigBody(c.req.raw))"
   ],
   "POST /api/admin/leadgen/looks/plan": [
-    "routes.post(\"/looks/plan\", lookPlanHandler); // draw-api §10: the look panel's reads and save plans; writes nothing"
+    "// The plan route writes nothing, so its reads can share one cache for this request."
   ]
 }
