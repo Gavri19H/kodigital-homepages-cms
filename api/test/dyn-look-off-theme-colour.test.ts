@@ -476,9 +476,8 @@ describe("held plan", () => {
     expect(saved.props.placeholder).toBe("Type here");
   });
 
-  it("b) two rows within 200 ms keep both colours", async () => {
+  it("b) two rows changed before the first plan replies keep both colours", async () => {
     const a = await page(email);
-    const start = performance.now();
     const release = await a.held(() => a.code(pink));
     const fill = a.entry.querySelector('[data-look-key="box.fill.colour"] [data-look-control=colour] input[type=text]')!;
     fill.closest("details")?.setAttribute("open", "");
@@ -486,7 +485,7 @@ describe("held plan", () => {
     fill.value = blue;
     fill.fire("input");
     fill.fire("change");
-    expect(performance.now() - start).toBeLessThan(200);
+    expect(a.studio.waiting()[0]?.edits).toMatchObject({ [email.key]: pink, "box.fill.colour": blue });
     release();
     await a.settle();
     for (const node of [a.draft(), await a.save()]) {
