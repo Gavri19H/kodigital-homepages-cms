@@ -178,15 +178,14 @@ describe.each(entries)("$entry", ({ entry, count, make }) => {
   });
 });
 
-it("Kind moves exact Text sizes to the new role without leaving a size behind", () => {
+it("Kind preserves each element's exact Text sizes", () => {
   const sizes = { "text.size": 17, "text.size@desktop": 23 };
-  const node = { ...textWith({}), look: { body_text: { ...sizes, "text.weight": 500 } } };
+  const node = { ...textWith({}), look: { body_text: { ...sizes, "text.weight": 500 }, chip: { "text.size": 12 } } };
   const { client, field } = open("part-text", node);
   pick(field("content/role"), "Kicker");
   const changed = client.collect(node).record;
   expect(changed.props.role).toBe("category_label");
-  expect(changed).toEqual({ ...node, props: { ...node.props, role: "category_label" },
-    look: { body_text: { "text.weight": 500 }, chip: sizes } });
+  expect(changed).toEqual({ ...node, props: { ...node.props, role: "category_label" } });
   expect(node.look.body_text["text.size"]).toBe(17);
 });
 
