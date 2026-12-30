@@ -38,6 +38,11 @@ export const planPriceScript = String.raw`
       var unit = field(row, 'unit');
       unit.querySelector('[value=once]').disabled = value(row, 'kind') === 'subscription';
       var product = readProduct(row);
+      // Without a digit there is no price: a blank box is an empty one, not 0.
+      ['regular', 'first'].forEach(function (name) {
+        var text = value(row, name).trim();
+        if (!/\d/.test(text)) product[name + '_cents'] = text ? NaN : undefined;
+      });
       if (product.interval.unit === 'once') product.renews_into = undefined;
       return product;
     });
@@ -48,8 +53,16 @@ export const planPriceScript = String.raw`
       else row.querySelector(':scope > .form-help')?.remove();
     });
   }
+  var typedPrice = null;
   form.addEventListener('input', function (event) {
+    if (/^(regular|first)$/.test(event.target.name)) typedPrice = event.target.value;
     if (/^(regular|first|count|trial_days|offer_currency)$/.test(event.target.name)) refreshPlanPrices();
+  });
+  // readPrice() has rewritten the box by now (9,99 is 9.99). A box left as typed needs no new line.
+  form.addEventListener('focusout', function (event) {
+    if (!/^(regular|first)$/.test(event.target.name)) return;
+    if (typedPrice !== null && typedPrice !== event.target.value) refreshPlanPrices();
+    typedPrice = null;
   });
   form.addEventListener('change', function (event) {
     if (/^(kind|unit|renews_into)$/.test(event.target.name)) refreshPlanPrices();
