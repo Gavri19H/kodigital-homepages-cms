@@ -210,10 +210,10 @@ it("hands on new reds only when nothing else is wrong", () => {
 });
 
 /** again.mjs with a Vitest that answers from a list, one answer per start. */
-function again(names: string[] | null, answers: ({ red?: string[]; skipped?: string[]; exit?: number; says?: string; file?: string; none?: boolean })[], known = "") {
+function again(names: string[] | null, answers: ({ red?: string[]; skipped?: string[]; exit?: number; says?: string; file?: string; none?: boolean })[], known = "", open = "# none") {
   rmSync(reports, { recursive: true, force: true }); mkdirSync(reports); mkdirSync(join(root, "bin"), { recursive: true });
   writeFileSync(join(root, "test/known-red.txt"), known + "\n");
-  writeFileSync(join(root, "test/may-be-red.txt"), "# none\n");
+  writeFileSync(join(root, "test/may-be-red.txt"), open + "\n");
   if (names) writeFileSync(join(reports, "again.json"), JSON.stringify(names.map(name => ({ name, part: "test/mixed.test.mjs#2/3" }))));
   writeFileSync(join(root, "answers.json"), JSON.stringify(answers));
   writeFileSync(join(root, "bin/npx"), `#!${process.execPath}
@@ -234,6 +234,7 @@ it("lets a new red go that passes twice alone, and names it", () => {
   expect(seen, seen.output).toMatchObject({ code: 0, left: 0 });
   expect(seen.output).toContain("its test needs a repair: " + red);
   expect(again([red], [{ red: ["green"] }, { red: ["green"] }], green).code).toBe(0); // the known red of the same file
+  expect(again([red], [{ red: ["green"] }, {}], "", green).code).toBe(0); // the case the owner lets go live red, in the same file
 });
 it("stops at one red, a skip, another red, a stray error, a wrong or missing report, too many or no names", () => {
   const stops = (names: string[] | null, answers: Parameters<typeof again>[1], ...words: string[]) => {

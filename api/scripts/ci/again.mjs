@@ -13,7 +13,7 @@ const stop = message => { console.error(message); process.exit(1); };
 if (!existsSync(list)) stop("not only new reds: nothing runs again");
 const reds = JSON.parse(readFileSync(list, "utf8"));
 if (!reds.length || reds.length > most) stop(`${reds.length} new reds: more than ${most} are no accident`);
-const known = new Set(readFileSync("test/known-red.txt", "utf8").split(/\r?\n/).map(line => line.trim().replace(/ x\d+$/, "")));
+const known = new Set(["test/known-red.txt", "test/may-be-red.txt"].flatMap(file => readFileSync(file, "utf8").split(/\r?\n/)).map(line => line.trim().replace(/ x\d+$/, "")));
 const parts = [...new Set(reds.map(red => red.part))];
 
 if (process.env.GITHUB_ACTIONS === "true" && spawnSync("bash", ["scripts/ci/install-browser.sh"], { stdio: "inherit" }).status !== 0) {
