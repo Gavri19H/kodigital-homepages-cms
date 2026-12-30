@@ -1,3 +1,4 @@
+import * as S941 from "./helpers/s941";
 import { describe } from "vitest";
 import { FIND, find, trial, edit, again, choose, saveStyle, agree, compare, drawings, action, reveal, state, unchanged, control, lookWrite, onCanvas, same, type Choice } from "./helpers/dyn-t334-page";
 import { answers, check, countRows, dot, line, stands, gone, writes } from "./helpers/dyn-t229-pieces";
@@ -187,17 +188,21 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     a.way = "late";
     await p.locator("#lg-section-save").click();
     await p.locator("[data-insp-save-all]:visible").click();
+    let loaded!: Promise<unknown>;
     try {
       await expect.poll(() => a.asked[0]?.status, {timeout: 10000}).toBe(200);
       const before = state(r);
       await action(p).click();
       expect(await stands(line(p, "Save the section first, then use its look."))).toBe("");
       unchanged(r,before);
+      await S941.slow("late");
+      a.alive();
     } finally {
-      const loaded = p.waitForEvent("load", { timeout: 15000 });
-      a.release();
-      await loaded;
+      loaded = p.waitForEvent("load", { timeout: 15000 });
+      loaded.catch(() => {}); // awaited below: a red above keeps its own words
+      S941.said("late"); a.release();
     }
+    await loaded;
     expect(await dot(p, false, 6000)).toBe("");
     await again(r,p);
     await agree(r,p);

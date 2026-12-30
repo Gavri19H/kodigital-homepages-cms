@@ -3,7 +3,7 @@
 // A real browser on the real editor; a save is stored at once and its ANSWER is held back until the person has typed,
 // pressed or left. Every case prints one line: row, place, what came.
 import { exactWait } from "./helpers/page-ready";
-import type { Locator, Page, Route } from "playwright";
+import type { Locator, Page, Request, Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -28,7 +28,7 @@ const UNSAVED = /unsaved changes/i, SAVED = /^saved\W*$/i, FAILED = /not saved|n
 
 /* ---------- one browser page with its own held answers ---------- */
 
-interface Held { when: (method: string, path: string) => boolean; status: number; came: Promise<void>; arrive(): void; gate: Promise<void>; release(): void }
+interface Held { when: (method: string, path: string) => boolean; status: number; came: Promise<void>; arrive(): void; gate: Promise<void>; release(): void; request?: Request }
 interface Sent { method: string; path: string; body: string }
 interface Tab { page: Page; sent: Sent[]; asked: string[]; stay: { on: boolean }; hold(when: Held["when"], status?: number): Held }
 
@@ -45,6 +45,7 @@ async function tab(): Promise<Tab> {
     const r = route.request(), u = new URL(r.url()), i = held.findIndex(h => h.when(r.method(), u.pathname));
     if (i < 0) return route.fallback();
     const [h] = held.splice(i, 1);
+    h!.request = r;
     // The answer is held, not the request: the server has stored it, only the page doesn't know yet.
     const res = h!.status === 200 ? await kit.ask(u.pathname + u.search, { method: r.method(), headers: r.headers(), body: r.postData() })
       : Response.json({ error: "Internal Server Error" }, { status: h!.status }); // as the worker answers when it breaks
@@ -55,7 +56,8 @@ async function tab(): Promise<Tab> {
   });
   return { page, sent, asked, stay, hold(when, status = 200) {
     let arrive!: () => void, release!: () => void;
-    const h: Held = { when, status, came: new Promise<void>(r => { arrive = r; }), arrive: () => arrive(), gate: new Promise<void>(r => { release = r; }), release: () => release() };
+    const h: Held = { when, status, came: new Promise<void>(r => { arrive = r; }), arrive: () => arrive(), gate: new Promise<void>(r => { release = r; }), release: () => { // the page gives a save up after 15 s (save-fetch.ts)
+      const lost = h.request?.failure(); release(); if (lost) throw Error("the held answer was given up by the page before it was let go: " + lost.errorText); } };
     held.push(h);
     return h;
   } };

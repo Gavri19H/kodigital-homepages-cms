@@ -1,3 +1,4 @@
+import * as S941 from "./s941";
 import type { Locator, Page } from "playwright";
 import { EDITOR, type Stage, type Tab } from "./t39-stage";
 type At = Page | Locator;
@@ -81,12 +82,15 @@ function cutReader() { const win = globalThis as any, real = win.fetch.bind(win)
       if (!sent) { sent = true; c.enqueue(bytes); } else c.error(new TypeError("network error"));
     } }, { highWaterMark: 0 }), { status: reply.status, headers: reply.headers }); }; }
 export async function answers(s: Stage, p: Tab, mine: Mine, refusal = () => Response.json({ error: "x".repeat(200) }, { status: 422 })) {
-  const it = { way: "right" as Way, asked: [] as Asked[], release: () => {} }; await p.addInitScript(cutReader);
+  // alive(): just before a judged release, never in a `finally`. The page gives a Save up after 15 s (save-fetch.ts).
+  const it = { way: "right" as Way, asked: [] as Asked[], release: () => {}, alive: () => {} }; await p.addInitScript(cutReader);
   await p.route(u => u.origin === EDITOR, async route => { const r = route.request(), u = new URL(r.url());
     if (!mine(r.method(), u.pathname)) return route.fallback(); const way = it.way, headers = await r.allHeaders(), body = r.postData() ?? "";
     it.way = "right"; // one press, one answer: the next Save is an ordinary one again
     const one: Asked = { way, path: u.pathname, body, match: headers["if-match"] ?? "", status: 0 };
     const held = way === "late" ? new Promise<void>(done => { it.release = done; }) : null;
+    if (held) it.alive = () => { const lost = r.failure(); if (lost) throw Error("the held answer was given up by the page before it was let go: " + lost.errorText); };
+    if (held) S941.held("late", "t241", r);
     it.asked.push(one); p.sent.push({ method: r.method(), path: u.pathname + u.search, status: 0, body });
     const reply = way === "refused" ? refusal() : await s.ask(u.pathname + u.search, { method: r.method(), headers, body });
     const words = await reply.text(); one.status = p.sent.at(-1)!.status = reply.status; // from here on it is stored
