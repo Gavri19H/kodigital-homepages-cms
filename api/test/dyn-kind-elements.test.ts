@@ -405,15 +405,17 @@ it.each([390, 1280])("browser part openings and manual Progress track at %ipx", 
       if (entry === "part-multi-select" || entry === "part-yes-no")
         editor.setPart(entry, { ...editor.part(entry), props: model });
       await editor.open(entry, width);
-      await editor.tab("Style");
       const panel = editor.page.locator(`[data-insp-entry="${entry}"]:visible`);
       const picker = panel.locator("select[data-here-role]");
       await screen(picker).toHaveValue(opening);
       await screen(picker).toBeEnabled();
+      if (!await panel.locator('[data-insp-tab="Style"]').isVisible()) await editor.tab("Style");
       await screen(picker.locator("option").last()).toHaveAttribute("value", added);
       if (entry !== "part-in-page-progress") continue;
       const sizes = panel.locator('[data-look-key="text.size"],[data-look-key="text.scale"]');
       await screen(sizes).toHaveCount(0);
+      await openParents(picker);
+      await screen(picker).toBeVisible();
       await picker.selectOption(added);
       await screen(picker).toBeEnabled();
       await screen(picker).toHaveValue(added);

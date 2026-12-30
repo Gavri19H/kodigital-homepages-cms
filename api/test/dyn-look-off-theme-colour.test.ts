@@ -490,20 +490,34 @@ async function correctButtonOverride(code: string) {
   correct(a.row(), "#1234ab");
   await a.settle();
   expect(a.read()).toEqual(own(blue));
-  stored(button, await a.save(), blue);
+  a.role(success, "text.colour");
+  await a.settle();
+  const saved = await a.save();
+  stored(button, saved, blue);
+  expect(saved.look.button["text.colour"]).toBe(success);
   a.pick("Theme");
   await a.settle();
   expect(a.read()).toEqual(empty);
   stored(button, a.draft());
+  expect(a.draft().look.button["text.colour"]).toBe(success);
   expect(a.row().querySelector("input[type=text]")?.readOnly).toBe(true);
 }
 
 it("opens stored Button override #aaBBccDD for correction and removal", () => correctButtonOverride("#aaBBccDD"));
+it("opens stored Button override #aBcD for correction and removal", () => correctButtonOverride("#aBcD"));
 
-// Owner: look-panel/plan-route.ts:220-221,266-267. Opt both the editor value and
-// source reads into expanding #rgba to #rrggbbaa before look/shape.ts checks it.
-// Keep the default reader for look/precedence.ts:52-61 or the theme fill above loses.
-it.fails("opens stored Button override #aBcD for correction and removal", () => correctButtonOverride("#aBcD"));
+it("reads transparent Button fill and its source without rewriting it on a text edit", async () => {
+  const button = parts[1]!;
+  const node = { ...button.node, question_id: "q_test", design_overrides: { buttonBackground: "#1230" } };
+  const { status, json } = await call(db, "POST", "/api/admin/leadgen/looks/plan", {
+    scope: "part", targetId: SEC.a, funnelId: FUNNEL, role: button.role, draft: { components: [node] },
+    part: { partType: node.type, partIndex: 0 }, changes: { "text.colour": success },
+  });
+  expect(status).toBe(200);
+  expect(json.values).toMatchObject({ [button.key]: "#11223300" });
+  expect(json.sources).toMatchObject({ [button.key]: { from: "old", level: "part", control: "part-button/style/colour" } });
+  expect(json.node).toMatchObject({ design_overrides: node.design_overrides, look: { button: { "text.colour": success } } });
+});
 
 function typeContent(entry: MiniNode, field: string, text: string) {
   entry.querySelector('[data-insp-tab-btn="Content"]')!.click();
