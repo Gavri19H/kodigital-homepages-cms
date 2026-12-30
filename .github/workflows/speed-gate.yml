@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: [SMALL-1, SMALL-2, BIG-1, BIG-2]
+        set: [SMALL-1, SMALL-2]
     defaults:
       run:
         working-directory: api
@@ -34,7 +34,7 @@ jobs:
           one() {
             bash test/zz-pieces/lay.sh $2 $3
             echo "MEASURING $1 $2 $3"
-            LABEL=$1 SEEN_AS=$1 npx vitest run --maxWorkers=1 --reporter=verbose test/zz-r-why.test.ts 2>&1 || true
+            LABEL=$1 SEEN_AS=$1 HAS=${HAS:-} npx vitest run --maxWorkers=1 --reporter=verbose test/zz-r-why.test.ts 2>&1 || true
           }
           same() {
             echo "COMPARING $1 $2"
@@ -43,9 +43,9 @@ jobs:
           one BASE1 d4cf41d50 none
           one LIVE a79bca325 none
           one R d4cf41d50 now-R
-          same BASE1 R
-          one RLAYOUT d4cf41d50 now-R-layout
-          one RB d4cf41d50 now-RB
-          same BASE1 RB
+          HAS=marks one H d4cf41d50 none
+          HAS=marks one RH d4cf41d50 now-R
+          one BARS d4cf41d50 now-bars
           one BASE2 d4cf41d50 none
           same BASE1 BASE2
+          same BASE1 R

@@ -1,13 +1,21 @@
 // Works on the source left by lay.sh. Compare reads files only, even with browsers installed.
+// HAS=marks freezes each fresh page after prepare. WORK replays the first
+// inputs on fresh instrumented pages, outside all SPEED and SNAP samples.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { list, parse } from "postcss";
+import admin from "../src/admin/router";
 import { Script } from "node:vm";
 import { inspectorLayoutScript } from "../src/admin/leadgen/inspector/layout";
 import { differentHereModule } from "../src/admin/leadgen/looks-copy/studio";
 import { clearTimeout, setTimeout } from "node:timers";
-import type { Locator, Page, Request } from "playwright";
+import type { CDPSession, Locator, Page, Request } from "playwright";
 import { afterAll, expect, it, vi } from "vitest";
 import { fixture, startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
+import { createDb, env } from "./helpers/x06-a2-sqlite";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
+import { loadFixture } from "./helpers/dyn-look-p05-fixture-load";
+import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { ready } from "./helpers/page-ready";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
@@ -15,9 +23,12 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 const size = process.env.SIZE ?? "SMALL";
 if (size !== "SMALL" && size !== "BIG") throw new Error("SIZE must be SMALL or BIG");
+const marks = process.env.HAS === "marks";
 const label = process.env.LABEL ?? "BASE";
 const root = process.env.SNAP_DIR ?? "test-results/redraw";
 const comparing = process.env.SNAP_COMPARE;
+const browsers = process.env.PLAYWRIGHT_BROWSERS_PATH;
+const offline = !!browsers && browsers !== "0" && existsSync(browsers) && !readdirSync(browsers).length;
 const prefix = process.env.SEEN_AS ?? "local";
 function log(kind: string, ...fields: unknown[]) {
   process.stdout.write([prefix + " " + kind, ...fields].map(x => String(x).replace(/[\r\n]+/g, " ")).join(" | ") + "\n");
@@ -107,7 +118,7 @@ async function tabFor(s: Screen, entry: string, name: string) {
   return tab;
 }
 
-async function open(size: Size) {
+async function open(size: Size, work: boolean) {
   for (const route of ["outline", "studio"]) {
     const end = Date.now() + 60_000;
     const starting = startEditor();
@@ -134,7 +145,9 @@ async function open(size: Size) {
       await limit((async () => {
         await page.setViewportSize({ width: 1280, height: 1000 });
         const url = `https://studio.test/admin/leadgen/sections/${ids.sections[email]}/edit?quote_id=${ids.quote}`;
-        await page.goto(url, { waitUntil: route === "outline" ? "load" : "domcontentloaded" });
+        const navigate = () => page.goto(url, { waitUntil: route === "outline" ? "load" : "domcontentloaded" });
+        if (work) await workPage(page,url,navigate);
+        else await navigate();
         await page.waitForFunction(id => {
           const studio = (globalThis as any).__LG_INSPECTOR__?.studio;
           return !!studio?.select && studio.state().public_id === id;
@@ -520,9 +533,395 @@ function fields(result: Result) {
   return metrics.map(key => key + "=" + (result[key] === null ? "NA" : round(result[key])));
 }
 
+// Fourth try only. Patch the two modules in the in-process edit response.
+// A row reaches data-look-editing once per rebuild, even if a renderer retries.
+// A plan can replace the whole set of rows without ever calling redraw().
+function workScripts() {
+  let here: string = differentHereModule.script, layout: string = inspectorLayoutScript;
+  const unique = (s: string, re: RegExp) => [...s.matchAll(re)].length === 1;
+  const row = /row\.setAttribute\("data-look-editing",\s*\[key\(\)\]/g;
+  const kept = /if\s*\(signature !== undefined && previous === signature\)\s*return;/g;
+  const bar = /bar\.choiceOwner\s*=\s*select;/g;
+  const tidy = /function tidy\(([^)]*)\)\s*\{/g;
+  const redraw = /function redraw\(\)\s*\{/g;
+  const mount = /\bdraw\(tabs,\s*\{/g;
+  const mountEnd = /\},\s*shell\);(?=\s*picker\.disabled)/g;
+  const can = { rebuilt: unique(here,row), kept: unique(here,kept), bars: unique(layout,bar),
+    tidy: unique(layout,tidy), redraw: unique(here,redraw), mount: unique(here,mount) && unique(here,mountEnd) };
+  const w = "window.__rWhy";
+  if (can.rebuilt) here = here.replace(row, m => w+'.count("rebuilt"); '+m);
+  if (can.kept) here = here.replace(kept, m => m.replace("return;", '{ '+w+'.count("kept"); return; }'));
+  if (can.bars) layout = layout.replace(bar, m => m+' '+w+'.count("bars");');
+  if (can.tidy) layout = layout.replace(tidy, (_, args) =>
+    'function tidy('+args+') { return '+w+'.span("tidy", tidyOriginal, this, arguments); } function tidyOriginal('+args+') {');
+  if (can.redraw) here = here.replace(redraw, m =>
+    m+' return '+w+'.span(down ? "held" : "redraw", redrawOriginal, this, arguments); } function redrawOriginal() {')
+    .replace(/field\.addEventListener\("blur",\s*function\(\)\s*\{(?=\s*if \(editing === field\))/,
+      'field.addEventListener("blur", function lookBlur() {');
+  if (can.mount) here = here.replace(mount, w+'.span("mount", draw, undefined, [tabs, {')
+    .replace(mountEnd, '}, shell]);');
+  return { here, layout, can };
+}
+type Capabilities = ReturnType<typeof workScripts>["can"];
+
+function instrument(html: string, scripts: ReturnType<typeof workScripts>) {
+  for (const [from,to] of [[differentHereModule.script,scripts.here],[inspectorLayoutScript,scripts.layout]] as const) {
+    if (!html.includes(from)) throw new Error("Missing work module in edit response");
+    html = html.replaceAll(from, () => to);
+  }
+  // Give anonymous preview continuations names so they survive in Error.stack.
+  return html.replace(/\.then\(function \(reply\) \{(?=\s*if \(version !== renderVersion\))/g,
+    ".then(function previewReply(reply) { ");
+}
+
+async function workPage(page: Page, url: string, navigate: () => Promise<unknown>) {
+  const scripts = workScripts();
+  await page.addInitScript(installWork, scripts.can);
+  const path = url.slice(new URL(url).origin.length);
+  const request = admin.request.bind(admin);
+  let patched = false, error: unknown;
+  const spy = vi.spyOn(admin,"request").mockImplementation(async (...args) => {
+    const res = await request(...args);
+    if (args[0] !== path) return res;
+    try {
+      const body = instrument(await res.text(), scripts);
+      const headers = new Headers(res.headers);
+      headers.delete("content-length");
+      patched = true;
+      return new Response(body, {status:res.status,headers});
+    } catch (e) {
+      error = e;
+      return new Response("Work instrumentation failed", {status:500});
+    }
+  });
+  try {
+    await navigate();
+    if (error) throw error;
+    if (!patched) throw new Error("Missing work page");
+  } finally { spy.mockRestore(); }
+}
+
+type Span = { kind: "redraw" | "held" | "mount" | "tidy"; at: number; end: number; stack: string };
+type Work = { rebuilt: number; kept: number; bars: number; spans: Span[]; can: Capabilities };
+function installWork(can: Capabilities) {
+  const w = globalThis as any;
+  let start = -Infinity, data: Work;
+  const elapsed = () => w.performance.now() - start;
+  w.__rWhy = {
+    arm(event: string) {
+      start = -Infinity;
+      data = { can, rebuilt:0, kept:0, bars:0, spans:[] };
+      w.addEventListener(event, function begin(e: any) {
+        if (!e.isTrusted) return;
+        w.removeEventListener(event,begin,true);
+        start = w.performance.mark("r-why-press").startTime;
+      }, true);
+    },
+    count(key: "rebuilt" | "kept" | "bars") {
+      if (elapsed() < 5000) data[key]++;
+    },
+    span(kind: Span["kind"], fn: Function, self: unknown, args: any) {
+      if (elapsed() >= 5000) return fn.apply(self,args);
+      const stack = kind === "tidy" ? "" : new Error().stack ?? "";
+      const span = {kind,stack,at:elapsed(),end:0};
+      data.spans.push(span);
+      try { return fn.apply(self,args); }
+      finally { span.end = elapsed(); }
+    },
+    finish() { start = -Infinity; return data; },
+  };
+}
+
+function callers(stack: string) {
+  return stack.split("\n").slice(2).map(line => /^\s*at (?:async )?(?:\w+\.)*([\w$]+) \(/.exec(line)?.[1])
+    .filter((name): name is string => !!name && name !== "redraw");
+}
+function caller(frames: string[]) {
+  // A reply or a focus handler can itself call set(). Look for the enclosing
+  // cause before attributing a bare set to the press.
+  for (const frame of frames) {
+    if (frame === "released") return "release of hold";
+    if (/^(load|settle|refreshReset|planReply)$/.test(frame)) return "plan reply";
+    if (/^(previewReply|paintNow|paintCanvas|acceptCanvasPaint)$/.test(frame)) return "preview reply";
+    if (/focus|blur/i.test(frame)) return "focus";
+  }
+  return frames.some(frame => /^(set|pick|done)$/.test(frame)) ? "own press" : "other";
+}
+
+type Interval = { at: number; end: number };
+type TraceEvent = { name:string; ph:string; pid:number; tid:number; ts:number; dur?:number; args?:Obj };
+const styleNames = ["UpdateLayoutTree","RecalculateStyles","RecalcStyle"];
+function styleRounds(events: TraceEvent[], anchor: TraceEvent, frame: string) {
+  const stack: TraceEvent[] = [], rounds: Interval[] = [];
+  for (let e of events) {
+    if (e.pid !== anchor.pid || e.tid !== anchor.tid) continue;
+    if (e.ph === "B") { stack.push(e); continue; }
+    if (e.ph === "E") {
+      const begin = stack.pop();
+      if (!begin) continue;
+      e = {...begin, dur:e.ts-begin.ts};
+    }
+    const owner = e.args?.beginData?.frame ?? e.args?.data?.frame;
+    if (!styleNames.includes(e.name) || e.dur === undefined || (owner && owner !== frame)) continue;
+    const at = (e.ts-anchor.ts)/1000;
+    rounds.push({at,end:at+e.dur/1000});
+  }
+  return rounds.sort((a,b) => a.at-b.at);
+}
+
+// Match only the first following round and pass before another draw. The
+// round can be inside tidy. Report wall time through both, never add twice.
+function describeWork(data: Work, styles: Interval[], plans: number, previews: number) {
+  const {can,spans} = data, na = "n/a";
+  const tidy = spans.filter(x => x.kind === "tidy");
+  const draws = spans.filter(x => x.kind !== "tidy");
+  const duration = (s?: Interval) => s ? round(s.end-s.at) : na;
+  const details = draws.map((d,i) => {
+    const bound = draws[i+1]?.at ?? 5000;
+    const follows = (s: Interval) => s.at >= d.end && s.at < bound;
+    const style = styles.find(follows), pass = tidy.find(follows);
+    const frames = callers(d.stack);
+    return { kind:d.kind, cause:caller(frames), via:frames.slice(0,5).join(" <- ") || na,
+      atMs:round(d.at), selfMs:duration(d),
+      styleMs:duration(style), tidyMs:duration(pass),
+      throughStyleMs:style ? round(style.end-d.at) : na,
+      throughTidyMs:pass ? round(pass.end-d.at) : na,
+      throughMs:style && pass ? round(Math.max(style.end,pass.end)-d.at) : na };
+  });
+  return ["rebuilt="+(can.rebuilt ? data.rebuilt : na), "kept="+(can.kept ? data.kept : na),
+    "bars="+(can.bars ? data.bars : na), "tidy="+(can.tidy ? tidy.length : na),
+    "planReplies="+plans, "previewReplies="+previews,
+    "redraws="+(can.redraw ? JSON.stringify(details) : na)];
+}
+
+async function countWork(s: Screen, press: Press, action: Action) {
+  const page = s.page, cdp: CDPSession = await page.context().newCDPSession(page);
+  const events: TraceEvent[] = [], plans: number[] = [], previews: number[] = [];
+  try {
+    const {frameTree} = await cdp.send("Page.getFrameTree");
+    await cdp.send("Network.enable");
+    cdp.on("Network.responseReceived", ({timestamp,response}) => {
+      const path = new URL(response.url).pathname;
+      if (path.endsWith("/looks/plan")) plans.push(timestamp);
+      if (path.endsWith("/sections/preview")) previews.push(timestamp);
+    });
+    cdp.on("Tracing.dataCollected", ({value}: {value:unknown[]}) => {
+      for (const e of value as TraceEvent[]) if (e.name === "r-why-press" || styleNames.includes(e.name) ||
+          e.ph === "B" || e.ph === "E") events.push(e);
+    });
+    await cdp.send("Tracing.start", {transferMode:"ReportEvents",traceConfig:{
+      includedCategories:["devtools.timeline","blink.user_timing"],excludedCategories:["*"]}});
+    let lost: boolean, result: Result;
+    try {
+      await page.evaluate(event => (globalThis as any).__rWhy.arm(event),action.event);
+      result = await measure(s,press,action);
+    } finally {
+      const done = new Promise<boolean>(resolve => cdp.once("Tracing.tracingComplete", e => resolve(e.dataLossOccurred)));
+      await cdp.send("Tracing.end");
+      lost = await limit(done,15_000);
+    }
+    const data: Work = await page.evaluate(() => (globalThis as any).__rWhy.finish());
+    const anchor = events.find(e => e.name === "r-why-press");
+    if (!anchor || lost) throw new Error("Missing press mark or incomplete work trace");
+    // CDP Network timestamps are monotonic seconds, trace timestamps microseconds.
+    const replies = (times: number[]) => times.filter(t => t*1e6 >= anchor.ts && t*1e6 < anchor.ts+5e6).length;
+    const fields = describeWork(data,styleRounds(events,anchor,frameTree.frame.id),replies(plans),replies(previews));
+    return {fields,status:result.status};
+  } finally { await cdp.detach(); }
+}
+
+// H mode from zz-h-why.test.ts, without its historical selector groups or test registration.
+// Query complete arguments before writing any marks. Keep the same marks through Reset.
+type Weight = [number,number,number];
+type Has = { start:number; end:number; arg:string; weight:Weight };
+// One selector arm. The lexer consumes strings, escapes and comments before
+// interpreting punctuation. Locations refer to the unmodified CSSOM string.
+function inspect(text: string) {
+  const found: Has[] = [];
+  let depth = 0, pos = 0;
+  const ident = /(?:[-\w\u0080-\uFFFF]|\\(?:[\da-fA-F]{1,6}\s?|[^\n]))+/y;
+  const fail = (): never => { throw new Error("unparsable at "+pos+" in "+text); };
+  function name() {
+    ident.lastIndex = pos;
+    const value = ident.exec(text)?.[0] ?? fail();
+    pos += value.length;
+    return value;
+  }
+  function skip(end: string) {
+    while (pos < text.length) {
+      const c = text[pos++]!;
+      if (c === end) return;
+      if (c === "\\") pos++;
+      else if (end !== '"' && end !== "'") {
+        if (c === '"' || c === "'") skip(c);
+        if (c === "(") skip(")");
+      }
+    }
+    fail();
+  }
+  function scan(nested: boolean): Weight {
+    let best: Weight = [0,0,0], w: Weight = [0,0,0];
+    function finish() {
+      if ((w[0]-best[0] || w[1]-best[1] || w[2]-best[2]) > 0) best = w;
+      w = [0,0,0];
+    }
+    function add(a: Weight) { w[0]+=a[0]; w[1]+=a[1]; w[2]+=a[2]; }
+    while (pos < text.length) {
+      const start = pos, c = text[pos++]!;
+      if (c === ")") { if (!nested) fail(); finish(); return best; }
+      if (c === ",") { finish(); continue; }
+      if (c === "/" && text[pos] === "*") {
+        const end = text.indexOf("*/",pos+1);
+        if (end < 0) fail();
+        pos = end+2;
+        continue;
+      }
+      if (/[\s>+~|]/.test(c)) continue;
+      if (c === "*" || c === "&") continue;
+      if (c === "#" || c === ".") { name(); w[c === "#" ? 0 : 1]++; continue; }
+      if (c === "[") {
+        skip("]");
+        w[1]++;
+        continue;
+      }
+      if (c !== ":") {
+        pos--; name();
+        if (text[pos] !== "|") w[2]++;
+        continue;
+      }
+      const pseudo = text[pos] === ":";
+      if (pseudo) pos++;
+      const kind = name().toLowerCase();
+      const element = pseudo || ["before","after","first-letter","first-line"].includes(kind);
+      const fn = text[pos] === "(";
+      if (!fn || !["has","not","is","where"].includes(kind)) w[element ? 2 : 1]++;
+      if (!fn) continue;
+      const from = ++pos;
+      if (kind === "has") {
+        if (depth) fail();
+        depth++;
+        const weight = scan(true);
+        depth--;
+        const arg = text.slice(from,pos-1);
+        if (list.comma(arg).some(x => !x) || !arg.trim()) fail();
+        found.push({ start,end:pos,arg,weight });
+        add(weight);
+      } else if (["is","not","where","host","host-context","slotted"].includes(kind)) {
+        const weight = scan(true);
+        if (kind !== "where") add(weight);
+      } else if (/^nth-(last-)?child$/.test(kind) && /^[^()]*?\s+of\s+/i.test(text.slice(pos))) {
+        pos += /^[^()]*?\s+of\s+/i.exec(text.slice(pos))![0].length;
+        add(scan(true));
+      } else skip(")");
+    }
+    if (nested) fail();
+    finish();
+    return best;
+  }
+  const weight = scan(false);
+  return { found, weight };
+}
+
+// :where supplies a zero-weight test when the argument has no class units.
+// Each :is(*,...) always matches, contributing exactly one ID or type.
+function marker(attr: string, [ids,classes,types]: Weight) {
+  const test = "["+attr+"]";
+  return (classes ? test.repeat(classes) : ":where("+test+")") +
+    ":is(*,#h-weight)".repeat(ids) + ":is(*,h-weight)".repeat(types);
+}
+function plan(selectors: string[]) {
+  const args = new Map<string,string>();
+  const output = selectors.map(selector => list.comma(selector).map(arm => {
+    if (!/:has\(/i.test(arm)) return arm;
+    const { found, weight } = inspect(arm);
+    let result = arm;
+    for (const part of found.reverse()) {
+      if (!args.has(part.arg)) args.set(part.arg,"data-h-"+args.size);
+      result = result.slice(0,part.start)+marker(args.get(part.arg)!,part.weight)+result.slice(part.end);
+    }
+    const after = inspect(result);
+    if (after.found.length || String(after.weight) !== String(weight)) throw new Error("specificity changed: "+result);
+    return result;
+  }).join(", "));
+  return { output, marks:[...args] };
+}
+
+function sheets() {
+  const w = globalThis as any, doc = w.document, seen = new Set<any>();
+  const entries: { rule:any; original:string }[] = [];
+  function visit(sheet: any) {
+    if (seen.has(sheet)) return;
+    seen.add(sheet);
+    try { walk(sheet); }
+    catch (e) { throw new Error("Unreadable stylesheet "+(sheet.href ?? "inline")+" "+e); }
+  }
+  function walk(owner: any) {
+    for (const rule of owner.cssRules) {
+      if (rule.styleSheet) visit(rule.styleSheet);
+      if (rule instanceof w.CSSStyleRule && /:has\(/i.test(rule.selectorText))
+        entries.push({ rule,original:rule.selectorText });
+      if (rule.cssRules) walk(rule);
+    }
+  }
+  for (const sheet of [...doc.styleSheets,...doc.adoptedStyleSheets]) visit(sheet);
+  return {
+    selectors:entries.map(e=>e.original),
+    read:()=>entries.map(e=>String(e.rule.selectorText)),
+    apply({output,marks}: Pick<ReturnType<typeof plan>,"output"|"marks">) {
+      const errors: string[] = [];
+      const sets = marks.map(([arg,attr]) => {
+        try {
+          if (doc.querySelector("["+attr+"]")) throw new Error("existing "+attr);
+          return Array.from<any>(doc.querySelectorAll(":has("+arg+")"));
+        } catch (e) { errors.push(":has("+arg+") "+e); return []; }
+      });
+      if (errors.length) return errors;
+      for (const [i,nodes] of sets.entries()) for (const node of nodes) node.setAttribute(marks[i]![1],"");
+      for (const [i,{rule,original}] of entries.entries()) {
+        const next = output[i]!;
+        if (next === original) continue;
+        try {
+          rule.selectorText = next;
+          // CSSOM can silently reject the assignment or a forgiving list arm.
+          const tokens = (s: string) => s.match(/data-h-\d+|:has\(/gi)?.join(",") ?? "";
+          if (tokens(rule.selectorText) !== tokens(next)) throw new Error("CSSOM returned "+rule.selectorText);
+        } catch (e) {
+          rule.selectorText = original;
+          errors.push(original+" -> "+next+" "+e);
+        }
+      }
+      return errors;
+    },
+  };
+}
+
+async function freeze(page: Page) {
+  let ignored: string[] = [];
+  for (const frame of page.frames()) {
+    const handle = await frame.evaluateHandle(sheets);
+    try {
+      const selectors = await handle.evaluate(x => x.selectors);
+      const changes = plan(selectors);
+      if (frame === page.mainFrame()) ignored = changes.marks.map(([,attr]) => attr);
+      if (!selectors.length) continue;
+      const errors = await handle.evaluate((x,args) => x.apply(args), changes);
+      if (errors.length) throw new Error(errors.join(" / "));
+      const actual = await handle.evaluate(x => x.read());
+      const weights = (text:string) => list.comma(text).map(s => inspect(s).weight.join(",")).join("/");
+      for (const [i,selector] of actual.entries()) {
+        if (inspect(selector).found.length || weights(selector) !== weights(selectors[i]!))
+          throw new Error("Incomplete freeze or changed specificity " + selector);
+      }
+    } finally { await handle.dispose(); }
+  }
+  if (!ignored.length) throw new Error("No main document :has selectors");
+  return ignored;
+}
+
 // Keep every node (including closed entries), and read style only for boxes that are drawn.
 // Return one string to avoid transferring hundreds of thousands of Playwright object handles.
-function panelJSON() {
+function panelJSON(ignore: string[] = []) {
+  const markers = new Set(ignore);
   const w = globalThis as any, doc = w.document, active = doc.activeElement;
   const roots = Array.from<any>(doc.querySelectorAll("[data-insp-root]"));
   const nodes: any[] = [];
@@ -547,7 +946,7 @@ function panelJSON() {
       return;
     }
     const row: any = { parent, tag: el.localName,
-      attrs: Object.fromEntries(el.getAttributeNames().sort().map((k: string) => [k, el.getAttribute(k)])) };
+      attrs: Object.fromEntries(el.getAttributeNames().filter((name: string) => !markers.has(name)).sort().map((k: string) => [k, el.getAttribute(k)])) };
     nodes.push(row);
     if (el === active) focus = { index, start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection };
     if (el.matches("input,textarea,select,button,option,output,progress,meter")) row.value = el.value;
@@ -623,8 +1022,7 @@ function folder(name: string) {
   return join(root, name);
 }
 const state = (press: Press, i: number, phase: string, layout: string = size) => [layout, press, i + 1, phase].join("-") + ".json";
-async function snapshot(editor: Editor, file: string) {
-  const page = editor.page;
+async function stablePanel(page: Page, file: string, ignore: string[]) {
   await page.evaluate(async () => { await (globalThis as any).document.fonts.ready; });
   // A different editor frame can still have a timer. Require two identical
   // panel reads in that case. Never blur or move focus just to take a shot.
@@ -632,24 +1030,97 @@ async function snapshot(editor: Editor, file: string) {
   let last: string | undefined;
   do {
     const quiet = await ready(page, { most: 2000 });
-    const raw = await page.evaluate(panelJSON);
-    if (quiet || raw === last) {
-      writeFileSync(join(folder(label), file), normalized(raw, editor.ids));
-      return;
-    }
+    const raw = await page.evaluate(panelJSON, ignore);
+    if (quiet || raw === last) return raw;
     last = raw;
   } while (Date.now() < end);
   throw new Error("Panel did not settle for " + file);
 }
 
+async function snapshot(editor: Editor, file: string, ignore: string[]) {
+  const raw = await stablePanel(editor.page, file, ignore);
+  writeFileSync(join(folder(label), file), normalized(raw, editor.ids));
+}
+
+async function checkMarks(editor: Editor, file: string, save: boolean) {
+  const {page} = editor;
+  const before = await stablePanel(page, file, []);
+  const ignore = await freeze(page);
+  const after = await stablePanel(page, file, ignore);
+  if (before !== after) {
+    const diff = differences(JSON.parse(before), JSON.parse(after));
+    log("PANEL", label, file, "DIFFERENT", ...diff);
+    throw new Error("HAS=marks changed the starting panel");
+  }
+  log("PANEL", label, file, "SAME");
+  if (save) writeFileSync(join(folder(label), file), normalized(after, editor.ids));
+  return ignore;
+}
+
 it("parses the page scripts and checks snapshot comparison without Chromium", () => {
   for (const script of [inspectorLayoutScript, differentHereModule.script]) new Script(script);
-  for (const fn of [arm, panelJSON]) new Script("(" + fn.toString() + ")");
+  for (const fn of [arm, panelJSON, installWork, sheets]) new Script("(" + fn.toString() + ")");
   const ids = { quote: "first-id", sections: { first: "section-id" }, offers: {}, funnel: "funnel-id", variant: "variant-id", theme: "theme-id" };
   const a = normalized('["first-id","section-id","lg-m07-qwerty-1"]', ids);
   const b = normalized('["second-id","section-id","lg-m07-abcdef-1"]', { ...ids, quote: "second-id" });
   expect(differences(JSON.parse(a), JSON.parse(b))).toEqual([]);
   expect(differences({ nodes: [1,2,3,4] }, { nodes: [4,3,2,1] })).toHaveLength(3);
+});
+
+it.skipIf(!offline || comparing !== undefined)("checks the hooks and specificity against this source's edit response without Chromium", async () => {
+  const scripts = workScripts();
+  new Script(scripts.here);
+  new Script(scripts.layout);
+  expect(scripts.can).toEqual({ rebuilt:true, kept:differentHereModule.script.includes("previous === signature"),
+    bars:inspectorLayoutScript.includes("function listBar("), tidy:true, redraw:true, mount:true });
+  expect(scripts.here).toContain("function lookBlur()");
+  const db = createDb();
+  try {
+    const bindings = {...env(db),CACHE:makeKvStub().kv};
+    Object.assign(bindings.MEDIA,{get:async () => null});
+    const ids = await loadFixture(async (method,path,body) => {
+      const response = await admin.request("/api/admin/leadgen"+path,{
+        method, headers:{"content-type":"application/json"}, body:body === undefined ? undefined : JSON.stringify(body),
+      },bindings);
+      return {status:response.status,text:await response.text()};
+    },fixture(),id => markOlderEngine(db,id));
+    const path = "/admin/leadgen/sections/"+ids.sections[email]+"/edit?quote_id="+ids.quote;
+    const res = await admin.request(path,{},bindings);
+    expect(res.status).toBe(200);
+    const html = instrument(await res.text(),scripts);
+    expect(html.includes("function previewReply(")).toBe(true);
+    const selectors: string[] = [];
+    for (const m of html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"").matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+      parse(m[1]!).walkRules(r => { if (/:has\(/i.test(r.selector)) selectors.push(r.selector); });
+    }
+    expect(selectors.length).toBeGreaterThan(0);
+    const p = plan(selectors);
+    expect(p.output.join("\n")).not.toMatch(/:has\(/i);
+    expect(p.marks.length).toBeGreaterThan(0);
+  } finally { db.close(); }
+}, 60_000);
+
+it("attributes calls by stack and does not double count style inside tidy", () => {
+  const stack = (name: string) => "Error\n    at Object.span (test:1:1)\n    at redraw (test:2:1)\n    at "+name+" (test:3:1)";
+  expect(["set","released","load","previewReply","HTMLInputElement.lookBlur","unknown"].map(x => caller(callers(stack(x)))))
+    .toEqual(["own press","release of hold","plan reply","preview reply","focus","other"]);
+  expect(caller(["set","previewReply"])).toBe("preview reply");
+  const anchor = {name:"r-why-press",pid:1,tid:2,ts:10000,ph:"I"};
+  const style = {...anchor,name:"UpdateLayoutTree",ts:15000,ph:"X",dur:2000};
+  const rounds = styleRounds([style,{...style,tid:3},{...style,args:{beginData:{frame:"child"}}}],anchor,"main");
+  expect(rounds).toEqual([{at:5,end:7}]);
+  const data: Work = {can:{rebuilt:true,kept:false,bars:false,tidy:true,redraw:true,mount:true},
+    rebuilt:2,kept:0,bars:0,spans:[
+      {kind:"held",at:0,end:1,stack:stack("set")},
+      {kind:"redraw",at:2,end:3,stack:stack("released")},
+      {kind:"tidy",at:4,end:10,stack:""},
+    ]};
+  const line = describeWork(data,rounds,1,2);
+  expect(line.slice(0,6)).toEqual(["rebuilt=2","kept=n/a","bars=n/a","tidy=1","planReplies=1","previewReplies=2"]);
+  expect(JSON.parse(line[6]!.slice("redraws=".length))).toMatchObject([
+    {cause:"own press",throughMs:"n/a"},
+    {cause:"release of hold",atMs:2,selfMs:1,styleMs:2,tidyMs:6,throughMs:8},
+  ]);
 });
 
 it.skipIf(comparing === undefined)("compares every saved panel state", () => {
@@ -677,23 +1148,38 @@ it.skipIf(comparing === undefined)("compares every saved panel state", () => {
   expect(missing).toEqual([]);
 }, 120_000);
 
-const browsers = process.env.PLAYWRIGHT_BROWSERS_PATH;
-const offline = !!browsers && browsers !== "0" && existsSync(browsers) && !readdirSync(browsers).length;
-it.skipIf(offline || comparing !== undefined)("measures three tries and records the whole inspector", async () => {
+it.skipIf(offline || comparing !== undefined)("measures three tries, records the inspector and counts work on a fourth try", async () => {
   mkdirSync(folder(label), { recursive: true });
   const failures: string[] = [];
   const results = new Map<Press, Result[]>();
-  for (let i = 0; i < 3; i++) for (const group of groups) {
-    const opened = await open(size);
+  // A later group can still fail its START comparison. Publish no measurements
+  // at all in that case, including those from an earlier page.
+  const output: [string,...unknown[]][] = [];
+  function report(kind: string, ...fields: unknown[]) {
+    if (marks) output.push([kind,...fields]);
+    else log(kind,...fields);
+  }
+  for (let i = 0; i < 4; i++) for (const group of groups) {
+    const work = i === 3;
+    const opened = await open(size, work);
     if (!opened) throw new Error("Could not open " + size);
     const { editor, s } = opened;
+    let ignore: string[] = [];
     try {
       for (const press of group) {
-        const action = await limit(prepare(s, press, i), press === 3 ? 65_000 : 35_000);
-        await snapshot(editor, state(press, i, "START"));
+        const action = await limit(prepare(s, press, work ? 0 : i), press === 3 ? 65_000 : 35_000);
+        const file = state(press,i,"START");
+        if (marks && press === group[0]) ignore = await checkMarks(editor,file,!work);
+        else if (!work) await snapshot(editor,file,ignore);
+        if (work) {
+          const counted = await countWork(s,press,action);
+          report("WORK", label, size, press, i+1, ...counted.fields, action.label, counted.status);
+          if (!counted.status.startsWith("draft=")) failures.push([press,i+1,counted.status].join("/"));
+          continue;
+        }
         const result = await measure(s, press, action);
-        log("SPEED", label, size, press, i + 1, ...fields(result), action.label, result.status);
-        await snapshot(editor, state(press, i, "AFTER"));
+        report("SPEED", label, size, press, i + 1, ...fields(result), action.label, result.status);
+        await snapshot(editor, state(press, i, "AFTER"), ignore);
         if (!result.status.startsWith("draft=")) failures.push([press, i + 1, result.status].join("/"));
         const rows = results.get(press) ?? [];
         rows.push(result);
@@ -702,8 +1188,10 @@ it.skipIf(offline || comparing !== undefined)("measures three tries and records 
     } catch (e) {
       failures.push([group.join("+"), i + 1, reason(e)].join("/"));
       log("UNAVAILABLE", label, size, failures.at(-1));
+      if (marks) throw e;
     } finally { await editor.stop(); }
   }
+  for (const row of output) log(...row);
   for (const [press, rows] of results) {
     const median = (metric: "gap1" | "sum") => rows.map(row => row[metric]).sort((a,b) => a-b)[1];
     log("MEDIAN", label, size, press, "n=" + rows.length, "gap1=" + median("gap1"), "sum=" + median("sum"));
