@@ -59,7 +59,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
   var rankVariables = new Set<CanvasElement>();
   var barRows: CanvasElement[] = [];
   var sampleWidths = new Map<CanvasElement, string>();
-  var corners: { slot: CanvasElement; above: CanvasElement; edge: string; side: string; pad: string; base: string; full: boolean; box: boolean; most: number }[] = [];
+  var corners: { slot: CanvasElement; above: CanvasElement; edge: string; side: string; pad: string; base: string; full: boolean; host: CanvasElement; fit: boolean }[] = [];
   if (preview.css) rules.push(preview.css);
   function selector(el: CanvasElement) {
     var id = selectors.get(el);
@@ -210,22 +210,69 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
   function onCorner(host: CanvasElement, at: unknown, type?: string) {
     var place = /^(top|bottom)_(left|right)$/.exec(String(at));
     if (!place) return;
-    // The page draws a Card and Columns as wide as its column. A placement box around them keeps its own width.
+    // The page draws a Card and Columns as wide as their content (place.ts fitOnCorner).
     var slot = host, full = type === "CardPanel" || type === "Columns";
     while (slot.parentElement && (/(^|\s)lg-el(\s|$)/.test(slot.parentElement.getAttribute("class") || "") ||
       slot.parentElement.getAttribute("data-selection-wrap") !== null)) slot = slot.parentElement;
-    var box = full && /(^|\s)lg-el(\s|$)/.test(slot.getAttribute("class") || "");
     var above = slot.previousElementSibling;
     while (above && !hosts.has(partId(above)) && !above.querySelector("[data-question-id],[data-lg-dyn-id]")) above = above.previousElementSibling;
     // The page's own frame is already there, or there is nothing above.
     if (!above || slot.getAttribute("data-lg-corner") !== null) return;
     var under = corners.find(function (one) { return one.slot === above; });
     if (under) above = under.above;
+    // The first corner part decides how the page frames the part above.
+    var fit = full && (!under || under.fit);
+    while (fit && !under && (/(^|\s)lg-el(\s|$)/.test(above.getAttribute("class") || "") || above.getAttribute("data-selection-wrap") !== null)) {
+      var inside: CanvasElement[] = Array.from(above.querySelectorAll(":scope > :not([data-selection-chrome],[data-m04-height-handle],[data-container-chip],[data-canvas-name])"));
+      if (inside.length !== 1) break;
+      above = inside[0]!;
+    }
     var view = doc.defaultView;
     var pad = above.querySelector("img,svg,video,canvas,picture") || !(above.textContent || "").trim() ? "" : "padding-" + place[2];
     var base = pad && view && view.getComputedStyle ? view.getComputedStyle(above).getPropertyValue(pad) : "";
-    corners.push({ slot: slot, above: above, edge: place[1]!, side: place[2]!, pad: pad, base: base || "0px", full: full, box: box,
-      most: full && view && view.getComputedStyle && parseFloat((/^[\d.]+px$/.exec(view.getComputedStyle(host).getPropertyValue("max-width")) || [])[0] || "") || Infinity });
+    corners.push({ slot: slot, above: above, edge: place[1]!, side: place[2]!, pad: pad, base: base || "0px", full: full, host: host, fit: fit });
+  }
+  type Corner = (typeof corners)[number];
+  // The same steps as place.ts fitOnCorner. The returned step puts each part on its corner, once everything has its size.
+  function fitCorners(fits: Corner[], put: (css: string) => void) {
+    var view = doc.defaultView;
+    var read = function (el: CanvasElement, name: string) { return view && view.getComputedStyle ? view.getComputedStyle(el).getPropertyValue(name) : ""; };
+    var wide = function (el: CanvasElement) { return el.getBoundingClientRect().width; };
+    var set = function (el: CanvasElement, css: string) { put(selector(el) + "{" + css + "}"); };
+    var groups = new Map<CanvasElement, Corner[]>();
+    fits.forEach(function (one) { groups.set(one.above, (groups.get(one.above) || []).concat(one)); });
+    groups.forEach(function (group, above) {
+      var text = !!group[0]!.pad, full = wide(above);
+      var on = function (side: string) { return group.filter(function (one) { return one.side === side; }); };
+      var most = full / (text && on("left").length && on("right").length ? 3 : 2);
+      group.forEach(function (one) {
+        var caps = [one.slot].concat(one.host === one.slot ? [] : one.host).map(function (el) { return { el: el, own: read(el, "max-width") }; });
+        set(one.slot, "max-width:none!important");
+        var mine = wide(one.slot);
+        // Fills its row: as wide as the content instead. An exact width of its own stays.
+        put(selector(one.slot) + "{width:100%!important}");
+        var fills = Math.abs(mine - wide(one.slot)) < 1;
+        set(one.slot, "width:" + (fills ? "fit-content" : mine + "px") + "!important;position:absolute!important;inset:auto!important;top:0!important;left:0!important;" +
+          "grid-area:auto!important;margin:0!important;z-index:1");
+        caps.forEach(function (cap) {
+          set(cap.el, "max-width:" + (cap.own && cap.own !== "none" ? "min(" + cap.own + "," + most + "px)" : most + "px") + "!important");
+        });
+      });
+      if (!text) return;
+      var room = ["left", "right"].map(function (side) {
+        return on(side).length ? "padding-" + side + ":calc(" + (read(above, "padding-" + side) || "0px") + " + " +
+          Math.max.apply(null, on(side).map(function (one) { return wide(one.slot); })) + "px)!important;" : "";
+      }).join("");
+      set(above, room + "box-sizing:border-box!important;overflow-wrap:anywhere!important");
+      if (Math.abs(wide(above) - full) > .5) set(above, "max-width:none!important;width:" + full + "px!important");
+    });
+    return function () {
+      put(fits.map(function (one) {
+        var mine = one.slot.getBoundingClientRect(), over = one.above.getBoundingClientRect();
+        return selector(one.slot) + "{top:" + (one.edge === "top" ? over.top - mine.top : over.bottom - mine.bottom) + "px!important;left:" +
+          (one.side === "left" ? over.left - mine.left : over.right - mine.right) + "px!important}";
+      }).join(""));
+    };
   }
   function layCorners() {
     if (!corners.length || !doc.head) return;
@@ -235,16 +282,20 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       var css = "";
       // Measured once a round, without any corner's rules: the room below widens a part above, and must not count again.
       write(css);
+      var fits = corners.filter(function (one) { return one.fit; });
+      var roomy = fits.length ? fitCorners(fits, function (more) { css += more; write(css); }) : null;
       var wides = corners.map(function (one) { return one.above.getBoundingClientRect().width; });
       // The first frame pads the text. Later frames pad the preceding
       // frame, shifting its contents but leaving the outer corner fixed.
       var framed = new Set<CanvasElement>();
       var offsets = new Map<CanvasElement, number>();
+      fits.forEach(function (one) { framed.add(one.above); });
       corners.forEach(function (one, index) {
-        var before = css, room = "", wide = Math.min(wides[index]!, one.most);
+        if (one.fit) return;
+        var before = css, room = "", wide = wides[index]! / (one.full ? 2 : 1);
         var put = function (top: number, left: number) {
           css = before + room + selector(one.slot) + "{position:absolute!important;inset:auto!important;top:" + top + "px!important;left:" + left +
-            "px!important;" + (one.box ? "" : "width:" + (one.full ? wide + "px" : "fit-content") + "!important;") + "max-width:" + wide +
+            "px!important;width:fit-content!important;max-width:" + wide +
             "px!important;grid-area:auto!important;margin:0!important;z-index:1}";
           write(css);
         };
@@ -253,8 +304,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
           var width = one.slot.getBoundingClientRect().width;
           if (!framed.has(one.above)) {
             framed.add(one.above);
-            room = selector(one.above) + "{" + one.pad + ":calc(" + one.base + " + " + width + "px)!important" +
-              (one.full ? ";overflow-wrap:normal!important" : "") + "}";
+            room = selector(one.above) + "{" + one.pad + ":calc(" + one.base + " + " + width + "px)!important}";
           } else if (one.side === "left") {
             offsets.set(one.above, (offsets.get(one.above) || 0) + width);
           }
@@ -268,6 +318,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       offsets.forEach(function (left, above) {
         css += selector(above) + "{translate:" + left + "px 0!important}";
       });
+      if (roomy) roomy();
       write(css);
     };
     lay();
