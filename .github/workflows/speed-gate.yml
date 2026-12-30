@@ -1,6 +1,8 @@
 name: Speed gate
 
 on:
+  push:
+    branches: ['s0-speed-*']
   pull_request:
     branches: [main, reconcile/conversions-x-leadgen-r2]
   workflow_call:
@@ -9,7 +11,58 @@ permissions:
   contents: read
 
 jobs:
+  dev-header:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/s0-speed-')
+    name: Developer header ${{ matrix.repair }} repair
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        repair: ['with', 'without']
+    defaults:
+      run:
+        working-directory: api
+    env:
+      DEVHEAD_PICTURES: test-artifacts/dev-header
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - name: Install dependencies and Chromium on the runner
+        run: |
+          npm ci
+          node node_modules/playwright/cli.js install --with-deps chromium
+      - name: Remove just the developer media rule for the red control
+        if: matrix.repair == 'without'
+        run: |
+          file=src/admin/leadgen/developer/page.ts
+          test "$(grep -c '^@media(max-width:900px).*\.studio-topbar{flex-wrap:wrap}' "$file")" = 1
+          sed -i '/^@media(max-width:900px).*\.studio-topbar{flex-wrap:wrap}/d' "$file"
+          git diff -- "$file"
+      - name: Check candidate (without repair must fail on phones)
+        run: node node_modules/vitest/vitest.mjs run test/dyn-dev-header.test.ts
+      - name: Measure the same pages on live source
+        if: ${{ !cancelled() }}
+        env:
+          DEVHEAD_LIVE: '1'
+        run: |
+          git restore --source=a79bca325 --worktree -- src
+          node node_modules/vitest/vitest.mjs run test/dyn-dev-header.test.ts -t '^serves|^Developer tools at (390|1280)px'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dev-header-${{ matrix.repair }}-repair
+          path: api/test-artifacts/dev-header/*.png
+          if-no-files-found: error
+
   measure:
+    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/s0-speed-')
     name: Public page speed budgets
     runs-on: ubuntu-24.04
     timeout-minutes: 60
