@@ -33,6 +33,7 @@
 // (an update run fails on purpose; rerun without the flag to verify).
 
 import { withoutLogoChip } from "./helpers/no-logo-chip";
+import { withoutFirstMoment } from "./helpers/recorded-page";
 import { describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -1567,7 +1568,9 @@ describeDb("POST /sections/preview — frame_context (13 §13.4 unit-in-frame)",
       '<div class="lg-frame-logo-fallback-link" data-admin-preview-hint="1" style="text-align:center;margin-top:8px">' +
       '<a href="/admin/settings?site_id=site-1" style="font-size:11.5px;font-weight:700;color:#1B3A5C;' +
       'border-bottom:1px solid #9DBCDD;text-decoration:none">Open Site settings &rarr;</a></div>';
-    const expectedBodyLive = servedRoot.replace(servedSectionsHtml, soloSectionHtml);
+    // T455.2-10: only the visitor's page has the line behind Back that hides it before the first paint; a preview runs no script and keeps Back
+    // (designs/frame.ts visitorPage). Exactly that line is taken out of the served page.
+    const expectedBodyLive = extractRootBody(withoutFirstMoment(servedHtml)).replace(servedSectionsHtml, soloSectionHtml);
     expect(expectedBodyLive).not.toContain("lg-frame-logo-fallback-link"); // calibration: the live shell truly never carries it
     const expectedBody = expectedBodyLive.replace('<div class="lg-frame-header-extras">', siteSettingsLink + '<div class="lg-frame-header-extras">');
     // S0, REQUESTS 4046: the chip itself is for the editor only too.

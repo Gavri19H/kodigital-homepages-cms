@@ -8,6 +8,7 @@ import { answerRefNames } from "../../l1/answer-key";
 import { ACTION_SECRET } from "../../l2/shared/secret-rules";
 import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_ACCOUNT } from "../../shared/actions";
 import type { AdIds } from "../../shared/attribution";
+import { EVENT_PASSWORD_REFUSED } from "../shared/password-refused";
 import { splitName } from "../shared/picks";
 import type { ProjectedCell } from "../shared/project";
 import type { Runners } from "./core";
@@ -313,15 +314,16 @@ async function refresh(base: string, key: string, account: Account): Promise<boo
   return true;
 }
 
-async function updateProfile(base: string, key: string, account: Account, fields: Fields, retry: boolean) {
+async function updateProfile(base: string, key: string, account: Account, fields: Fields, retry: boolean): Promise<Reply | undefined> {
   let refreshed = false;
+  let reply: Reply | undefined;
   const delays = [500, 1500];
   let failures = 0;
   const attempts = retry ? 3 : 2;
   for (let i = 0; i < attempts && window[GLOBAL_ACCOUNT] === account; i++) {
     const token = account.accessToken;
-    const reply = await request(base, "/users/profile", "PUT", fields, token);
-    if (reply.ok) return window[GLOBAL_ACCOUNT] === account;
+    reply = await request(base, "/users/profile", "PUT", fields, token);
+    if (reply.ok) return window[GLOBAL_ACCOUNT] === account ? reply : undefined;
     if (i + 1 === attempts || window[GLOBAL_ACCOUNT] !== account) break;
     if (reply.status === 401) {
       if (refreshed) break;
@@ -337,7 +339,25 @@ async function updateProfile(base: string, key: string, account: Account, fields
       await new Promise(resolve => setTimeout(resolve, delays[failures++]));
     }
   }
-  return false;
+  return reply;
+}
+
+// Why the password was not saved, in the visitor's words: never a code or a word of the server.
+function passwordMessage(reply: Reply | undefined): string {
+  if (!reply && !window[GLOBAL_ACCOUNT]) {
+    if (existing?.registration === latestRegistration)
+      return existing.message || (existing.linkSent ? ACCOUNT_EXISTS : ACCOUNT_EXISTS_NO_LINK);
+    if (failed?.registration === latestRegistration) return failed.message;
+  }
+  switch (reply?.status) {
+    case 0: return "We couldn't save your password. Please check your connection and try again.";
+    case 400:
+    case 422: return "This password wasn't accepted. Please check it or choose another one, then try again.";
+    case 429: return "There were too many tries. Please wait a minute, then try again.";
+    default: return reply && reply.status >= 500
+      ? "Something went wrong on our side and your password wasn't saved. Please try again."
+      : "We couldn't save your password. Please try again.";
+  }
 }
 
 function visitFields(fields: Fields, ads: AdIds | undefined): Fields {
@@ -350,6 +370,16 @@ function visitFields(fields: Fields, ads: AdIds | undefined): Fields {
 }
 
 export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise<true | void> {
+  const result = await accountCell(cell, ctx);
+  if (result === true) return true;
+  // The account_made moment repeats no password (below); every other end without a saved one is told.
+  if (cell.op !== "set_password" || successMoments.has(ctx.props)) return;
+  window.dispatchEvent(new CustomEvent(EVENT_PASSWORD_REFUSED, {
+    detail: { press: ctx.input, message: passwordMessage(result || undefined) },
+  }));
+}
+
+async function accountCell(cell: ProjectedCell, ctx: Context): Promise<true | Reply | void> {
   if (cell.c !== "app" || !ctx.plan.app?.base_url) return;
   const base = ctx.plan.app.base_url.replace(/\/+$/, "");
   const key = "lg-dyn-acct:" + ctx.quotePublicId;
@@ -390,9 +420,10 @@ export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise
         await request(base, "/users/checkout-opened", "POST", Object.keys(visit).length ? { visit } : {}, account.accessToken);
         break;
       }
-      case "set_password":
+      case "set_password": {
         if (typeof fields.password !== "string" || !fields.password) return;
-        if (await updateProfile(base, key, account, fields, false)) {
+        const reply = await updateProfile(base, key, account, fields, false);
+        if (reply?.ok) {
           const email = typeof fields.email === "string" && fields.email ? fields.email : account.email;
           const name = fields.firstName ?? ctx.props.first_name;
           announcingAccount = true;
@@ -401,6 +432,8 @@ export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise
           } finally { announcingAccount = false; }
           return true;
         }
+        return reply;
+      }
     }
   } catch { /* A missing answer, denied storage or failed account operation cannot stop the funnel. */ }
 }
