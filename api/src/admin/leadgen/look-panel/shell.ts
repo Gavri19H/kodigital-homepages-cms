@@ -239,8 +239,10 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         else done(roles.value || null);
       });
       hex.addEventListener("change", function () {
+        if (hex.readOnly) return;
         var v = String(hex.value).trim();
-        if (v === "") done(null);
+        if (v === "" && studioPart && resetGroup) resetGroup();
+        else if (v === "") done(null);
         else if (HEX.test(v)) done(v.toUpperCase());
       });
       if (!studioPart) {
@@ -254,8 +256,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         box.appendChild(swatch);
       }
       box.appendChild(roles);
-      if (!studioPart || hex.value) box.appendChild(hex);
-      if (studioPart) hex.readOnly = true;
+      box.appendChild(hex);
+      if (studioPart) hex.readOnly = !hex.value;
       return box;
     }
     if (control.kind === "toggle" && !studioPart) {
