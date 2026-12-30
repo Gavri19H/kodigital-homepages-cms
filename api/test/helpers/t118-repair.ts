@@ -1072,9 +1072,18 @@ export async function savedPart(page:Page,id:string,screen:string,probe=false,pi
   },id,{timeout:15_000});
   // Measure and restore in one task. Otherwise the reopen handler can
   // scroll to the planted part, or replace it before the second reading.
-  const {before,after,covered}=await frame.evaluate((el:any,{id,probe,pin})=>{
-    const part=el.contentDocument.querySelector(".studio-selected-node[data-question-id]");
-    const pane=el.closest(".studio-cell-canvas");
+  // The rest above may end before a late drawing of the page; the reading then fell into the one frame between that drawing
+  // and its scroll. So the reading waits for its own rest and is taken in the same task that saw it.
+  const {before,after,covered}=await frame.evaluate(async (el:any,{id,probe,pin})=>{
+    const pane=el.closest(".studio-cell-canvas"), win=globalThis as any;
+    const picked=()=>el.contentDocument.querySelector(".studio-selected-node[data-question-id]");
+    const place=()=>[pane.scrollTop,pane.scrollHeight,el.offsetHeight,el.getBoundingClientRect().top,...Object.values(picked()?.getBoundingClientRect().toJSON()??{})].join();
+    for (let was=place(),since=win.performance.now(),end=since+10_000; win.performance.now()-since<300 && win.performance.now()<end;) {
+      await new Promise(resolve=>win.requestAnimationFrame(resolve));
+      const now=place();
+      if (now!==was) { was=now; since=win.performance.now(); }
+    }
+    const part=picked();
     const doc=el.contentDocument;
     const measure=()=>{
       const r=part?.getBoundingClientRect();

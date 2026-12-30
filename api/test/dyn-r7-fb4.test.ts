@@ -207,6 +207,12 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       const viewport = page.viewportSize()!;
       await page.setViewportSize({ width: 1280, height: 900 });
       const confirmed = new Set<number>();
+      await page.addInitScript(() => { const w = globalThis as any, L: any[] = w.__log = []; let last = "";
+      for (const t of ["mousedown", "pointerdown", "keydown", "wheel", "touchstart"]) w.addEventListener(t, (e: any) => L.push([Math.round(w.performance.now()), "EVENT", t, e.target?.tagName]), true);
+      const tick = () => { const d = w.document, f = d.querySelector("#lg-studio-canvas-frame"), c = f?.contentDocument, g = c?.getElementById("lg-studio-canvas-render"), pane = f?.closest(".studio-cell-canvas"), e = c?.querySelector(".studio-selected-node[data-question-id]");
+        if (pane && !pane.__hooked) { pane.__hooked = 1; const D = Object.getOwnPropertyDescriptor(w.Element.prototype, "scrollTop")!; Object.defineProperty(pane, "scrollTop", { configurable: true, get() { return D.get!.call(pane); }, set(v) { const b = D.get!.call(pane); D.set!.call(pane, v); L.push([Math.round(w.performance.now()), "SET", Math.round(b), "ask", Math.round(v), "got", Math.round(D.get!.call(pane)), "max", pane.scrollHeight - pane.clientHeight]); } }); }
+        const hold = g?.studioReopenedPart, r = e?.getBoundingClientRect(); const now = [pane && Math.round(pane.scrollTop), pane && pane.scrollHeight, f?.offsetHeight, r && Math.round(r.top), hold ? (hold.isConnected ? (hold === e ? "hold" : "hold-other") : "hold-gone") : "no-hold", !!g?.studioScheduleNames, c?.readyState, c?.fonts?.status].join(" ");
+        if (now !== last) { last = now; L.push([Math.round(w.performance.now()), now]); } w.requestAnimationFrame(tick); }; w.requestAnimationFrame(tick); });
       try {
         for (const { id: n } of catalogue) {
           const path = "/admin/leadgen/sections/" + id("sections", n);
@@ -274,7 +280,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
             if (!visible || refused || value !== words || (await page.locator("body").innerText()).includes("Save not confirmed"))
               throw Error(JSON.stringify({ refreshed, visible, refused, stored: value === words, expected: words }));
             expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
-            failures.push(...await savedPart(page, target.question_id, "Walk screen " + n, !confirmed.size));
+            const zz = await savedPart(page, target.question_id, "Walk screen " + n, !confirmed.size); failures.push(...zz);
+            { const look = () => page.evaluate(() => { const w = globalThis as any, f = w.document.querySelector("#lg-studio-canvas-frame"), p = f.closest(".studio-cell-canvas"), e = f.contentDocument.querySelector(".studio-selected-node[data-question-id]"), fr = f.getBoundingClientRect(), b = p.getBoundingClientRect(); const top = Math.round(fr.top + e.getBoundingClientRect().top * fr.width / f.offsetWidth - b.top); return { at: Math.round(w.performance.now()), last: w.__log.at(-1)?.[0], st: Math.round(p.scrollTop), sh: p.scrollHeight, top, seen: top >= 0 && top < p.clientHeight }; });
+              const now = await look(); await page.waitForTimeout(1000); const later = await look();
+              console.log("ZZ " + (zz.length ? "RED" : "ok") + " " + n + " now " + JSON.stringify(now) + " a second later " + JSON.stringify(later)); }
             if (!confirmed.size) {
               failures.push(...await showWhenFits(group));
               const measure = async () => await saved.isVisible() ? [] : ["Words missing Saved. on screen " + n];
