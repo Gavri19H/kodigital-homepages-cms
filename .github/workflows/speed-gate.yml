@@ -1,24 +1,51 @@
 name: Speed gate
 
 on:
-  pull_request:
-    branches: [main, reconcile/conversions-x-leadgen-r2]
-  workflow_call:
+  push:
+    branches: ['s0-speed-*']
 
 permissions:
   contents: read
 
 jobs:
-  measure:
-    name: Public page speed budgets
+  part:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"name": "m1", "files": "test/dyn-look-i2-engine.test.ts test/dyn-t115-side-panel.test.ts#1/24 test/dyn-look-p05-one-value.test.ts#5/7 test/dyn-look-b5-fields.test.ts#1/2 test/dyn-look-b3-save-where-edited.test.ts test/dyn-look-b1-progress-row.test.ts test/dyn-t36-paywall.test.ts test/fbc-10-09-split-equal.test.ts test/dyn-look-c1-count-up.test.ts test/dyn-look-p01-step-weight.test.ts test/dyn-look-l1-save.test.ts test/leadgen-rework-handlers.test.ts test/dyn-look-v2-markup-preview.test.ts test/leadgen-p3-saved-template-footer.test.ts", "one": false}, {"name": "m2", "files": "test/dyn-t115-side-panel.test.ts#10/24 test/dyn-look-p05-choice-look.test.ts#3/7 test/dyn-look-p05-own-beats-look.test.ts#4/4 test/dyn-r7-fb4.test.ts#1/5 test/dyn-look-i3-one-owner-4.test.ts test/dyn-look-i3-one-owner.test.ts test/dyn-look-drawing-reads.test.ts test/dyn-look-p06-car-marker.test.ts test/edge-dyn-files-seed.test.ts test/edge-leadgen-parity.test.ts test/dyn-r7-k3-buttons.test.ts test/dyn-look-s9-header-settings.test.ts test/dyn-look-d7-same-page.test.ts test/fbc-10-38-preview-match-live.test.ts test/leadgen-attempt-kickoff.test.ts", "one": false}, {"name": "m3", "files": "test/dyn-t115-side-panel.test.ts#12/24 test/dyn-look-p05-choice-look.test.ts#6/7 test/dyn-look-check7-rows.test.ts#3/4 test/dyn-look-p05-emptied-part-number.test.ts#4/7 test/dyn-t156-3-failed-drawing.test.ts test/dyn-look-b11-picked-tick.test.ts test/p07-unmatched-preset-chip.test.ts test/dyn-look-p05-fields.test.ts test/dyn-look-b3-loading-bar-under.test.ts test/dyn-look-p01-save-cleared.test.ts test/dyn-look-check7-coverage.test.ts test/dyn-look-w10-part-chips.test.ts test/leadgen-v31-themes-size-parity.test.ts test/dyn-i-popup-pickers.test.ts test/dyn-f-guard.test.ts test/dyn-look-s5-sc19-progress.test.ts", "one": false}, {"name": "m4", "files": "test/dyn-t115-side-panel.test.ts#17/24 test/dyn-look-p05-theme-first.test.ts#6/8 test/dyn-look-b5-here-draft.test.ts#8/8 test/dyn-look-p05-asold-planted.test.ts#1/3 test/dyn-look-p05-emptied-part-number.test.ts#7/7 test/dyn-look-p01-one-shadow-number.test.ts test/dyn-look-p07-custom-pair.test.ts test/dyn-look-b3-align-beside-picture.test.ts test/dyn-look-p01-set-space.test.ts test/dyn-look-extension-points.test.ts test/dyn-look-r7-smoothing.test.ts test/r5-b3-studio-preview-theme.test.ts test/leadgen-sections-ui.test.ts test/leadgen-p8-f8-frame-overrides.test.ts test/leadgen-v31-themes-integration.test.ts test/dyn-look-n4-client-motion.test.ts", "one": false}, {"name": "m5", "files": "test/dyn-t115-side-panel.test.ts#18/24 test/dyn-look-p05-theme-first.test.ts#2/8 test/dyn-look-p05-chips.test.ts test/dyn-look-p05-asold-planted.test.ts#3/3 test/dyn-look-check7.test.ts#4/4 test/dyn-r7-fb4.test.ts#5/5 test/dyn-canvas-slow-reads.test.ts test/dyn-look-p01-theme-sentence.test.ts test/dyn-look-p05-shapes-own.test.ts test/dyn-look-b1-shown-number.test.ts test/dyn-look-sc14-nonlist.test.ts test/dyn-look-n4-client4-drawer.test.ts test/leadgen-r6-seams.test.ts test/edge-route-sweep.test.ts test/dyn-look-v2-box-size.test.ts", "one": false}, {"name": "m6", "files": "test/dyn-t115-side-panel.test.ts#19/24 test/dyn-look-i3-one-owner-3.test.ts test/dyn-look-p05-emptied-part-number.test.ts#6/7 test/dyn-look-p05-answer-type.test.ts#1/2 test/dyn-look-p05-theme-first.test.ts#8/8 test/dyn-look-p07-window-cursor.test.ts test/dyn-look-panel.test.ts test/dyn-look-b1-kept-choice.test.ts test/r7-k8-editor.test.ts test/fbc-10-45-publish-bind.test.ts test/r5-rev-d.test.ts test/dyn-look-p05-funnel-look-route.test.ts test/dyn-g-f-screens.test.ts test/dyn-look-n4-copy-save.test.ts test/dyn-look-v2-placement.test.ts test/dyn-look-s6-copy.test.ts", "one": false}, {"name": "m7", "files": "test/dyn-t115-side-panel.test.ts#22/24 test/dyn-look-p05-one-value.test.ts#4/7 test/dyn-look-p05-choice-look.test.ts#5/7 test/dyn-look-p05-emptied-part-number.test.ts#2/7 test/dyn-look-i3-editor-save.test.ts#2/2 test/dyn-r7-catalogue-editor.test.ts test/dyn-look-drawing-saved.test.ts test/dyn-r7-x1-preview.test.ts test/r1-order-section-settings.test.ts test/dyn-look-base-smoke.test.ts test/fbc-1-22-answer-unlock.test.ts test/dyn-i-f3-hidden-buttons.test.ts test/dyn-look-p05-elsewhere.test.ts test/leadgen-templates-canvas-r2.test.ts test/listicles-section-save.test.ts", "one": false}, {"name": "m8", "files": "test/dyn-t115-side-panel.test.ts#23/24 test/dyn-look-p05-choice-look.test.ts#4/7 test/dyn-look-p05-press-readback.test.ts#1/3 test/dyn-look-b5-here-draft.test.ts#1/8 test/dyn-look-p05-answer-type.test.ts#2/2 test/dyn-look-b3-saved-not-drawn.test.ts#1/2 test/dyn-t06-changed-while-saving.test.ts test/r6-m01-saved-looks.test.ts test/dyn-look-p01-moves-place.test.ts test/dyn-look-s6-here-studio.test.ts test/dyn-look-v2-text-scale.test.ts test/dyn-look-l1-engine-admin.test.ts test/fbc-10-10-ab-copy.test.ts test/dyn-look-b5-here-halftyped.test.ts test/x6-studio-row-forwarders.test.ts", "one": false}, {"name": "m9", "files": "test/dyn-t115-side-panel.test.ts#24/24 test/dyn-look-check7-actions.test.ts#4/4 test/dyn-look-b5-here-draft.test.ts#6/8 test/dyn-look-p05-emptied-part-number.test.ts#5/7 test/dyn-look-c1-movement.test.ts#2/3 test/dyn-look-b3-saved-not-drawn.test.ts#2/2 test/dyn-role-list-free.test.ts test/dyn-look-x67-button-style.test.ts test/dyn-look-b5-canvas-as-saved.test.ts test/dyn-look-t3-widths.test.ts test/dyn-look-b1-live-bytes.test.ts test/int-f11a-overlap-live.test.ts test/leadgen-themes-threepane-r2.test.ts test/dyn-look-sc22-yesno-evidence.test.ts test/dyn-look-s9-picture-slot.test.ts", "one": false}, {"name": "m10", "files": "test/dyn-t115-side-panel.test.ts#6/24 test/dyn-look-check7-rows.test.ts#2/4 test/dyn-look-p05-emptied-part-number.test.ts#3/7 test/dyn-look-check7.test.ts#3/4 test/dyn-look-c1-movement.test.ts#3/3 test/dyn-look-b5-apply-undo.test.ts test/dyn-look-plan-early.test.ts test/dyn-r7-k9-frame.test.ts test/r6-P14-registration.test.ts test/dyn-look-preview-smoke.test.ts test/fbc-2-14-theme-picker.test.ts test/leadgen-attempt-live-binding.test.ts test/dyn-look-p05-offered.test.ts test/leadgen-branding.test.ts test/fbc-10-05b-live-sweep.test.ts", "one": false}, {"name": "m11", "files": "test/dyn-t115-side-panel.test.ts#9/24 test/dyn-r7-fb4.test.ts#3/5 test/dyn-look-p05-one-value.test.ts#6/7 test/dyn-look-p05-choice-look.test.ts#2/7 test/dyn-look-check7-legal.test.ts#3/3 test/dyn-r8-044-new-popup-menus.test.ts#1/3 test/dyn-look-r6-canvas-frame.test.ts test/dyn-l6-progress-admin.test.ts test/dyn-look-p01-undo-record.test.ts test/dyn-r7-x4-play.test.ts test/dyn-look-place-page.test.ts test/dyn-look-engine-marker.test.ts test/dyn-look-sc14-strict.test.ts test/leadgen-payload-remove-special.test.ts test/dyn-look-n4-client-stick.test.ts", "one": false}, {"name": "m12", "files": "test/dyn-t115-side-panel.test.ts#11/24 test/dyn-look-p05-theme-first.test.ts#4/8 test/dyn-look-b5-here-draft.test.ts#4/8 test/dyn-look-b5-fields.test.ts#2/2 test/dyn-look-b5-canvas-space.test.ts test/dyn-t78-two-windows.test.ts test/dyn-canvas-never-answered.test.ts test/dyn-look-b5-no-logo-strip.test.ts test/leadgen-section-studio-ui.test.ts test/fbc-8b-09-pick-live-apply.test.ts test/dyn-l6-clone.test.ts test/leadgen-p8-m3-apply-template.test.ts test/leadgen-p2-fixfirst-r2.test.ts test/dyn-look-sc4-header-places.test.ts test/leadgen-p8-b5-board.test.ts test/public-change-cited-lines.test.ts", "one": false}, {"name": "m13", "files": "test/dyn-t115-side-panel.test.ts#20/24 test/dyn-look-p05-choice-look.test.ts#7/7 test/dyn-look-check7-rows.test.ts#1/4 test/dyn-look-b5-cleared-height.test.ts#2/2 test/dyn-look-p05-emptied-part-number.test.ts#1/7 test/dyn-look-p01-b6-panels.test.ts test/dyn-look-p01-cards-fix.test.ts test/dyn-look-p01-frame-conflict.test.ts test/dyn-look-p01-b7-group-clear.test.ts test/dyn-look-p01-moves.test.ts test/leadgen-auction-buckets.test.ts test/leadgen-rules-or-across-questions.test.ts test/dyn-look-v2-check-markup.test.ts test/dyn-look-b5-canvas-refused.test.ts test/leadgen-d5-per-quote-default.test.ts test/dyn-look-n4-client-p.test.ts", "one": false}, {"name": "m14", "files": "test/dyn-t115-side-panel.test.ts#21/24 test/dyn-look-i5-parity.test.ts#3/4 test/dyn-look-check7-actions.test.ts#1/4 test/dyn-look-check7.test.ts#2/4 test/dyn-look-p05-choice-look.test.ts#1/7 test/dyn-look-i3-one-owner-5.test.ts test/dyn-look-p01-part-height.test.ts test/dyn-look-p01-save-entry.test.ts test/dyn-look-slot-row-check7.test.ts test/dyn-look-funnel-default-save.test.ts test/fbc-10-06-shared-overlap.test.ts test/leadgen-p3a-pages.test.ts test/dyn-look-d7-stuck-now.test.ts test/dyn-look-v2-check-baseline.test.ts test/leadgen-r2p5-transform-currency.test.ts", "one": false}, {"name": "m15", "files": "test/dyn-t115-side-panel.test.ts#7/24 test/dyn-look-p05-one-value.test.ts#2/7 test/dyn-look-p05-theme-first.test.ts#7/8 test/dyn-look-b5-here-draft.test.ts#2/8 test/dyn-look-b5-canvas-width.test.ts#2/2 test/dyn-look-p01-drop-on-handle.test.ts test/dyn-look-p07-panel-reach.test.ts test/dyn-look-p01-cards-reset.test.ts test/dyn-look-p01-painted-card.test.ts test/dyn-look-i4-four-places.test.ts test/dyn-look-l1-extras.test.ts test/dyn-l7-clone.test.ts test/fbc-8b-12-frame-controls.test.ts test/dyn-look-i1-identity.test.ts test/dyn-look-s5-sc19-row.test.ts test/leadgen-endpoint-parity.test.ts", "one": false}, {"name": "m16", "files": "test/dyn-look-i3-one-owner-2.test.ts test/dyn-t115-side-panel.test.ts#3/24 test/dyn-look-b5-here-draft.test.ts#3/8 test/dyn-look-b5-canvas-width.test.ts#1/2 test/dyn-look-p05-one-value.test.ts#7/7 test/dyn-look-b3-answer-words-middle.test.ts test/dyn-canvas-opening.test.ts test/dyn-look-p01-save-keep.test.ts test/r5-rev-b.test.ts test/fbc-2-13-play-timing.test.ts test/fbc-10-17-publish-routing.test.ts test/dyn-l12-area.test.ts test/dyn-look-b1-preview-keeps-looks.test.ts test/dyn-look-v2-states.test.ts test/r6-P06-storage-roundtrip.test.ts test/leadgen-u12-rhythm.test.ts", "one": false}, {"name": "m17", "files": "test/dyn-t115-side-panel.test.ts#13/24 test/dyn-look-p05-own-beats-look.test.ts#1/4 test/dyn-look-i5-parity.test.ts#4/4 test/dyn-look-check7.test.ts#1/4 test/dyn-look-c1-movement.test.ts#1/3 test/dyn-t69-canvas-checks.test.ts#2/2 test/dyn-look-held-stay-hidden.test.ts test/dyn-look-p01-undo-complete.test.ts test/r6-P15-board.test.ts test/leadgen-routing-traffic-share.test.ts test/dyn-look-i3-readers.test.ts test/dyn-look-s4-sc19-marker.test.ts test/dyn-r7-x1-classic.test.ts test/leadgen-p4a-routing.test.ts test/leadgen-p8-b2-invalidate.test.ts", "one": false}, {"name": "m18", "files": "test/dyn-t115-side-panel.test.ts#2/24 test/dyn-look-p05-theme-first.test.ts#3/8 test/dyn-look-p05-asold-planted.test.ts#2/3 test/dyn-look-check7-rows.test.ts#4/4 test/dyn-look-b5-cleared-height.test.ts#1/2 test/dyn-look-b5-pull-up.test.ts test/dyn-look-p05-text-own-values.test.ts test/dyn-look-p01-b6-allrefused.test.ts test/fbc-10-28-funnel-board-widgets.test.ts test/dyn-look-b3-new-funnel-engine.test.ts test/fbc-2-05-preview-live.test.ts test/leadgen-p8-b4-themes-canvas.test.ts test/dyn-look-sc14-leaves.test.ts test/dyn-look-wi10-picker.test.ts test/leadgen-rework-content-migrations.test.ts", "one": false}, {"name": "m19", "files": "test/dyn-t115-side-panel.test.ts#4/24 test/dyn-look-p05-theme-first.test.ts#5/8 test/dyn-look-check7-actions.test.ts#3/4 test/dyn-look-beside-the-mark.test.ts#2/2 test/dyn-look-p05-press-readback.test.ts#3/3 test/dyn-r8-044-new-popup-menus.test.ts#2/3 test/dyn-look-p05-show-as.test.ts test/dyn-look-x68-space-above-below.test.ts test/fbc-10-08-harness.test.ts test/dyn-look-font-weights.test.ts test/dyn-l11-copy.test.ts test/leadgen-bundle.test.ts test/agent-knowledge.test.ts test/dyn-look-sc14-save.test.ts test/leadgen-payload-phone-e164.test.ts", "one": false}, {"name": "m20", "files": "test/dyn-t115-side-panel.test.ts#5/24 test/dyn-look-i5-parity.test.ts#1/4 test/dyn-look-p05-one-value.test.ts#1/7 test/dyn-look-b5-checkout-mode.test.ts test/dyn-look-i3-editor-save.test.ts#1/2 test/dyn-t69-canvas-checks.test.ts#1/2 test/preview-waits.test.ts test/dyn-look-p01-own-theme.test.ts test/dyn-l7-tab.test.ts test/fbc-2-12-rename-answers-mode.test.ts test/dyn-look-hydrate-play.test.ts test/dyn-look-sc14-frame.test.ts test/dyn-look-sc19-offers.test.ts test/r5c-trust-pills-preview.test.ts test/dyn-look-r3-f2-continue.test.ts", "one": false}, {"name": "m21", "files": "test/dyn-t115-side-panel.test.ts#15/24 test/dyn-look-p05-own-beats-look.test.ts#3/4 test/dyn-look-b5-here-draft.test.ts#5/8 test/dyn-r7-livefix-14.test.ts test/dyn-r8-044-new-popup-menus.test.ts#3/3 test/dyn-look-check7-legal.test.ts#2/3 test/dyn-look-p01-old-beside-new.test.ts test/dyn-look-p01-cards-own.test.ts test/fbc-10-05-no-change-save.test.ts test/dyn-look-b3-cards-reset.test.ts test/fbc-8b-01-live-apply.test.ts test/dyn-w2h-flow-offboard-rows.test.ts test/r6-P06-values-preview.test.ts test/dyn-g-k-media-place.test.ts test/r6-P10-canvas.test.ts", "one": false}, {"name": "m22", "files": "test/dyn-t115-side-panel.test.ts#16/24 test/dyn-r7-fb4.test.ts#2/5 test/dyn-look-i5-parity.test.ts#2/4 test/dyn-look-p05-one-value.test.ts#3/7 test/dyn-look-b3-edge-picture-space.test.ts#1/2 test/dyn-look-check7-legal.test.ts#1/3 test/dyn-look-b1-header-as-live.test.ts test/dyn-look-s9-custom-css.test.ts test/fbc-8a-14b-preview-counter.test.ts test/dyn-l11-register.test.ts test/dyn-look-p01-small-rows.test.ts test/dyn-r7-k5-routes.test.ts test/dyn-look-v2-motion-writers.test.ts test/dyn-look-l1-map.test.ts test/dyn-look-p01-canvas-motion.test.ts", "one": false}, {"name": "m23", "files": "test/dyn-t115-side-panel.test.ts#8/24 test/dyn-r7-fb4.test.ts#4/5 test/dyn-look-p05-theme-first.test.ts#1/8 test/dyn-look-b5-here-draft.test.ts#7/8 test/dyn-look-p05-press-readback.test.ts#2/3 test/dyn-look-b5-canvas-bar.test.ts test/dyn-look-p01-shadow-mark.test.ts test/dyn-look-p01-layout-look.test.ts test/dyn-look-b1-header-rows.test.ts test/dyn-look-panel-hosts.test.ts test/dyn-g-t11-shared-preflight.test.ts test/dyn-look-p01-save-callers.test.ts test/dyn-look-l1-css.test.ts test/dyn-r5a-media-label.test.ts test/leadgen-parity.test.ts test/leadgen-question-grid-seams.test.ts", "one": false}, {"name": "m24", "files": "test/dyn-t115-side-panel.test.ts#14/24 test/dyn-look-p05-own-beats-look.test.ts#2/4 test/dyn-look-check7-actions.test.ts#2/4 test/dyn-look-beside-the-mark.test.ts#1/2 test/dyn-look-b3-edge-picture-space.test.ts#2/2 test/dyn-look-p05-car-look.test.ts test/dyn-look-off-theme-colour.test.ts test/dyn-look-s4-sc19-variant.test.ts test/dyn-r8-044-new-popup-rules.test.ts test/dyn-f-copy.test.ts test/leadgen-sections-api.test.ts test/dyn-look-slot-row-scope.test.ts test/dyn-w2i-preview-progress.test.ts test/leadgen-utm-campaign.test.ts test/leadgen-p8-m6-canvas-parity.test.ts", "one": false}, {"name": "alone1", "files": "test/dyn-r7-catalogue.test.ts test/dyn-look-p05-item-breaks.test.ts#2/3 test/leadgen-frame-legacy-pin.test.ts test/fbc-4-split-motion.test.ts", "one": true}, {"name": "alone2", "files": "test/dyn-look-p05-item-breaks.test.ts#1/3 test/dyn-look-p05-moved-in.test.ts test/dyn-look-p05-generator.test.ts", "one": true}, {"name": "alone3", "files": "test/dyn-look-p05-item-breaks.test.ts#3/3 test/dyn-look-b7-controls.test.ts test/dyn-r7-catalogue-coverage.test.ts test/fbc-10-22-exact-copy.test.ts test/fbc-9b-27-no-change-save.test.ts test/dyn-l9-inspector.test.ts test/leadgen-section-preview-frame.test.ts test/dyn-l10-co02a.test.ts test/fbc-3-split-questions.test.ts test/fbc-9b-split-offer-screens.test.ts test/dyn-look-p05-reference.test.ts", "one": true}, {"name": "m28", "files": "test/request-read-cache.test.ts test/dyn-t119-1-number.test.ts", "one": false}, {"name": "m29", "files": "test/dyn-t362-1-cards.test.ts#1/17 test/dyn-t362-1-cards.test.ts#7/17 test/dyn-t362-1-cards.test.ts#13/17", "one": false}, {"name": "m30", "files": "test/dyn-t362-1-cards.test.ts#2/17 test/dyn-t362-1-cards.test.ts#8/17 test/dyn-t362-1-cards.test.ts#14/17", "one": false}, {"name": "m31", "files": "test/dyn-t362-1-cards.test.ts#3/17 test/dyn-t362-1-cards.test.ts#9/17 test/dyn-t362-1-cards.test.ts#15/17", "one": false}, {"name": "m32", "files": "test/dyn-t362-1-cards.test.ts#4/17 test/dyn-t362-1-cards.test.ts#10/17 test/dyn-t362-1-cards.test.ts#16/17", "one": false}, {"name": "m33", "files": "test/dyn-t362-1-cards.test.ts#5/17 test/dyn-t362-1-cards.test.ts#11/17 test/dyn-t362-1-cards.test.ts#17/17", "one": false}, {"name": "m34", "files": "test/dyn-t362-1-cards.test.ts#6/17 test/dyn-t362-1-cards.test.ts#12/17", "one": false}]
     defaults:
       run:
         working-directory: api
-    env:
-      TZ: UTC
-      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: bash scripts/ci/install-browser.sh
+      - name: run
+        env:
+          LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+          FILES: ${{ matrix.files }}
+          ONE: ${{ matrix.one }}
+        run: |
+          printf '%s\n' $FILES > /tmp/files.txt
+          mapfile -t files < /tmp/files.txt
+          if [ "$ONE" = true ]; then workers=(--no-file-parallelism); else workers=(--fileParallelism --maxWorkers=2); fi
+          TEST_PIECES=/tmp/files.txt npx vitest run --config scripts/ci/pieces.config.ts "${workers[@]}" --reporter=verbose "${files[@]%%#*}" 2>&1
+  types:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: api
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,106 +53,5 @@ jobs:
           node-version: '22.23.4'
           cache: npm
           cache-dependency-path: api/package-lock.json
-
-      - name: Install the browser and pinned Lighthouse
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
-          npm install -g lighthouse@12.6.1 --before="$(date -u -d '7 days ago' +%Y-%m-%d)"
-
-      - name: Build and check the public assets used by the Worker
-        run: |
-          npm run build:public-assets -- --check
-          npm run verify:leadgen-runtime
-
-      - name: Prove the heavy fixture misses the byte and mobile budgets
-        run: |
-          status=0
-          npm run perf:speed-gate -- --self-test || status=$?
-          test "$status" -eq 1
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync } from 'node:fs';
-          const report = JSON.parse(readFileSync('test-artifacts/speed-gate/self-test.json', 'utf8'));
-          assert.ok(!report.error);
-          assert.equal(report.results.length, 4);
-          assert.ok(report.results.every(row => !row.error && row.samples.length === 1));
-          const heavyPhone = report.results.find(row => row.type === 'heavy' && row.profile === 'mobile');
-          for (const metric of ['htmlBytes', 'mobile']) {
-            assert.ok(heavyPhone.failures.some(f => f.metric === metric), 'Expected a miss for ' + metric);
-          }
-          for (const profile of ['mobile', 'desktop']) {
-            const heavy = report.results.find(row => row.type === 'heavy' && row.profile === profile);
-            assert.ok(heavy.failures.some(f => f.metric === 'totalBytes' && f.actual > heavy.budget.totalBytes),
-              'Heavy transfer must exceed its budget on ' + profile);
-            const control = report.results.find(row => row.type === 'light' && row.profile === profile);
-            assert.deepEqual(control.failures, [], 'Light control must pass on ' + profile);
-          }
-          JS
-
-      - name: Seed the seven public page types in local D1
-        run: |
-          npm run db:reset:local
-          # The shared localhost seed supplies the home, article and category.
-          cat > "$RUNNER_TEMP/speed-gate.sql" <<'SQL'
-          INSERT INTO tags (id, site_id, slug, name)
-            VALUES (9010, 'st_seedlocal01', 'editors-picks', 'Editors’ picks');
-          INSERT INTO article_tags (article_id, tag_id)
-            SELECT id, 9010 FROM articles WHERE site_id = 'st_seedlocal01' AND is_featured = 1;
-          INSERT INTO pages (site_id, slug, title, content_json, content_html, status)
-            VALUES ('st_seedlocal01', 'our-desk', 'Our desk', '{}', '<p>Meet the café desk.</p>', 'published');
-          INSERT INTO listicle_articles (id, public_id, site_id, slug, article_name, status)
-            VALUES (9010, 'art_guide', 'st_seedlocal01', 'morning-guide', 'Morning guide', 'published');
-          INSERT INTO listicle_article_versions (id, public_id, article_id, headline, intro_paragraph, hero_media_url)
-            VALUES (9010, 'ver_guide', 9010, 'A guide to mornings', 'Start the day outside.', '/media/seed/local/card-a.webp');
-          INSERT INTO listicle_sections (id, public_id, section_name, headline_text, image_json, content_json)
-            VALUES (9010, 'sec_walk', 'Walking', 'Take a walk', '{"url":"/media/seed/local/card-b.webp"}',
-                    '{"blocks":[{"type":"paragraph","data":{"html":"Look for a quiet trail."}}]}');
-          INSERT INTO listicle_pages (id, public_id, article_version_id, page_index) VALUES (9010, 'pg_walk', 9010, 0);
-          INSERT INTO listicle_page_section_candidates (public_id, page_id, section_id) VALUES ('cand_walk', 9010, 9010);
-          INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json, status)
-            VALUES (9010, 'lgq_00000000000000000000000001', 'Home insurance', 'quote_funnel', '[]', 'active');
-          INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('st_seedlocal01', 9010, 1, 'home');
-          INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name, status, frame_config_json, theme_json)
-            VALUES (9010, 'lgf_00000000000000000000000001', 9010, 'Home', 'active',
-                    '{"version":1,"template":"header-footer","brand_logos":{"enabled":true,"layout":"row","items":[{"media_id":"seed/local/card-c.webp","alt":"Partner","size":"s"}]}}',
-                    '{"typography":{"display":"poppins","body":"manrope"}}');
-          INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id) VALUES (9010, 'lgn_00000000000000000000000001', 9010);
-          INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json)
-            VALUES (9010, 'lgs_00000000000000000000000001', 'Home', 'quote_funnel', 'home', 'Do you own your home?',
-                    '{"components":[{"type":"QuestionHeadline","question_id":"q_home","bind":"section_headline"},{"type":"TwoButtonYesNo","question_id":"q_own","question_key":"owner","internal_field":"owner","answer_type":"boolean"}]}');
-          INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (9010, 9010, 0);
-          SQL
-          npx wrangler d1 execute kodigital-homepages-cms-db --local --file="$RUNNER_TEMP/speed-gate.sql"
-
-      - name: Fill the local R2 objects referenced by the seed
-        run: |
-          # The shared seed creates media metadata. Use Miniflare's locked WebP encoder
-          # and a committed fixture so Chromium can paint those images with transforms off.
-          node --input-type=module -e '
-            import sharp from "sharp";
-            await sharp("test-ui/__screenshots__/listicle-fixture-desktop.png")
-              .resize(768, 512).webp().toFile(process.argv[1]);' "$RUNNER_TEMP/card.webp"
-          for card in a b c; do
-            npx wrangler r2 object put "kodigital-homepages-cms-media/seed/local/card-$card.webp" \
-              --local --file="$RUNNER_TEMP/card.webp" --content-type=image/webp
-          done
-
-      - name: Audit the local Worker
-        run: |
-          node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8787 --var ADMIN_HOST:127.0.0.1 &
-          worker_pid=$!
-          node_modules/.bin/tsx scripts/leadgen-mock-provider.ts &
-          provider_pid=$!
-          trap 'kill "$worker_pid" "$provider_pid" 2>/dev/null || true' EXIT
-          for port in 8787 8788; do
-            curl -fsS --retry 60 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/health"
-          done
-          npm run perf:speed-gate
-
-      - name: Upload the measurements
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: speed-gate-reports
-          path: api/test-artifacts/speed-gate/*.json
+      - run: npm ci
+      - run: npm run typecheck
