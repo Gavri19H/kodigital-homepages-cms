@@ -3,11 +3,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { until, WIDTHS } from "./helpers/dyn-r2-sight";
 import { png } from "./helpers/media-browser";
-import { option } from "./helpers/t41-controls";
-import { chosen, editor, eyes, files, go_on, openPart, openStage, save, stored, tab, text, THEME, type Obj, type Stage, type Tab } from "./helpers/t41-stage";
+import { saveSection } from "./helpers/dyn-look-section-save";
+import { pressIn, seenRow } from "./helpers/dyn-r2-ways";
+import { editor, files, go_on, openPart, openStage, stored, tab, text, THEME, type Obj, type Stage, type Tab } from "./helpers/t41-stage";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
-const T = 90_000, LOOK = "part-picture-answers/style/look", ROW = `[data-insp-control="${LOOK}"]`;
+// The row Look is the one a person sees under that name on Style, with its list and its Reset; it has no name of the code here.
+const T = 90_000, LOOK = "Look";
 
 describe.skipIf(!hasSqlite)("release 2: Look after Reset", () => {
   let s: Stage;
@@ -24,20 +26,20 @@ describe.skipIf(!hasSqlite)("release 2: Look after Reset", () => {
       choices: [["One", "square-one.png"], ["Two", "square-two.png"]].map(([l, m]) => ({ label: l, value: l, analytics_id: `p_${l}`, imageMediaId: m, image_alt: l })) };
     const sec = await s.section(`Look ${slug}`, [text("t", "Page words"), cards, go_on()]), f = await s.funnel(slug, await s.section(`Welcome ${slug}`, [text("w", "Welcome"), go_on("w_go")]), [sec]);
     await s.send("PUT", `/funnels/${f.funnel}/theme`, { theme_json: { theme_id: (await s.send("POST", "/themes", { name: slug, ...THEME, button_style: { fill: "fill", layout: "grid" } })).item.id } });
-    const p = await editor(s, width), at = async () => { await openPart(p, sec, f.id, "q_p"); await tab(p, "Style"); await chosen(p, LOOK); };
+    const p = await editor(s, width), at = async () => { await openPart(p, sec, f.id, "q_p"); await tab(p, "Style"); await seenRow(p, LOOK); };
     await at(); return { p, at, look: () => stored(s, sec).components[1].props.dyn?.answer_style?.look as string | undefined };
   }
   /** What the control shows as picked: the entry of its list, or the pressed button of its bar. */
-  const now = (p: Tab) => eyes(p, ROW).evaluate((e: any) => {
+  const now = async (p: Tab) => (await seenRow(p, LOOK)).evaluate((e: any) => {
     const list = [...e.querySelectorAll("select")].find((x: any) => x.checkVisibility()) as any;
     return (list ? [list.selectedOptions[0]?.label ?? ""] : [...e.querySelectorAll('button[aria-pressed="true"]')].filter((x: any) => x.checkVisibility()).map((x: any) => x.textContent)).map((x: string) => x.trim()) as string[];
   });
   const shows = async (p: Tab, name: string) => { const got = await now(p); return JSON.stringify(got) === JSON.stringify([name]) ? "" : `Look should show ${name}, saw ${JSON.stringify(got)}`; };
-  const own = (p: Tab) => eyes(p, ROW).evaluate((e: any) => { // the fault of the find, planted
+  const own = async (p: Tab) => (await seenRow(p, LOOK)).evaluate((e: any) => { // the fault of the find, planted
     const list = [...e.querySelectorAll("select")].find((x: any) => x.checkVisibility()) as any;
     if (list) { const o = e.ownerDocument.createElement("option"); o.textContent = "Own"; list.append(o); o.selected = true; } else e.querySelector('button[aria-pressed="true"]').textContent = "Own";
   });
-  const reset = async (p: Tab) => { await eyes(p, ROW).locator('button:visible:text-is("Reset")').first().click(); };
+  const reset = async (p: Tab) => { await pressIn(p, LOOK, "Reset"); };
   const saved = async (look: () => string | undefined, wanted: string | undefined) => expect.poll(() => look() ?? "nothing", { message: "the stored look", timeout: 10_000 }).toBe(wanted ?? "nothing");
 
   describe.each(WIDTHS)("%s", (_, width) => {
@@ -54,7 +56,7 @@ describe.skipIf(!hasSqlite)("release 2: Look after Reset", () => {
       const { p, at, look } = await open(`again${width}`, width);
       try {
         await reset(p); await expect.poll(async () => (await now(p)).join(), { message: "the pick has gone" }).not.toBe("Photo and bar");
-        await save(p); await saved(look, undefined); await at();
+        await saveSection(p); await saved(look, undefined); await at();
         expect(await until(() => shows(p, "Plain tile")), "opened again").toBe("");
         await own(p); expect(await shows(p, "Plain tile"), "planted: the list on Own").not.toBe("");
       } finally { await p.context().close(); }
@@ -65,8 +67,8 @@ describe.skipIf(!hasSqlite)("release 2: Look after Reset", () => {
       try {
         expect(await until(() => shows(p, "Photo and bar")), "stored").toBe(""); await reset(p);
         await expect.poll(async () => (await now(p)).join(), { message: "the pick has gone" }).not.toBe("Photo and bar");
-        await option(p, LOOK, "Photo and bar"); expect(await until(() => shows(p, "Photo and bar")), "picked").toBe("");
-        await save(p); await saved(look, "photo_band"); await at();
+        await pressIn(p, LOOK, "Photo and bar"); expect(await until(() => shows(p, "Photo and bar")), "picked").toBe("");
+        await saveSection(p); await saved(look, "photo_band"); await at();
         expect(await until(() => shows(p, "Photo and bar")), "opened again").toBe("");
         await own(p); expect(await shows(p, "Photo and bar"), "planted: the list on Own").not.toBe("");
       } finally { await p.context().close(); }
