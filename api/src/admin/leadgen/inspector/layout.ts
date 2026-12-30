@@ -203,7 +203,8 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       var words = labels.map(function (label, i) { return shortChoice(buttons[i], label); });
       // A second press clears Picture cards' tile style. A select cannot
       // reselect its current option, so expose that same action explicitly.
-      var tile = group.closest('[data-insp-control="part-picture-answers/style/look"]');
+      // The look's own row of the same setting has no second press: there its Reset is that action.
+      var tile = group.closest('[data-insp-control="part-picture-answers/style/look"],[data-look-preset="part-picture-answers/style/look"][data-look-editing="place.variant"]');
       if (tile) words.push('Plain tile');
       var key = JSON.stringify(words);
       if (key !== select.inspWords) {
@@ -218,7 +219,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
         if (b.checked || b.getAttribute('aria-pressed') === 'true' && (picked < 0 || !group.storyControl)) picked = i;
       });
       if (tile) {
-        select.inspButtons = buttons.concat(buttons[picked]);
+        select.inspButtons = buttons.concat(tile.querySelector(':scope > [data-look-reset]') || buttons[picked]);
         if (picked < 0) picked = buttons.length;
       }
       // A partial preset has no selected shortcut. Show that explicitly
