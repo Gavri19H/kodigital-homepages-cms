@@ -46,6 +46,10 @@ const ENGINE_SRC = readFileSync(
 );
 const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGINE_SRC)?.[1];
 
+// v25 again (2026-12-29, T455): the boxes of an entered screen show the stored answers; one change is told once. The digest was 82fde5af…
+// v25 again (2026-12-29): the same engine with long names said once (runtime/short.ts), to make room; it does the same. The digest was b86a685e…
+// v25 again (2026-12-29): the second tap of a double tap no longer counts on the next screen; one Continue asks a checkpoint's answer once.
+// v25 again (2026-12-29): a switch the server made is carried out though Back was pressed; only a press that counted holds the next one back; a mere tap no longer counts as typing.
 // v21 (2026-12-02) serves the engine used with the shell's Continue spinner.
 // The shell defers eligible Continue taps outside Apple WebKit. Answers stay synchronous.
 // The engine differs from v20 only by the version it reports. The v20 digest was 60b56164…
@@ -83,10 +87,11 @@ const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGI
 // from v21 (0ce719aa…); 22 is skipped (closed perf/p5-at, PR #254).
 // v24 (2026-12-24, looks release 2): shell markup and sheets change; the engine's version string is its only change from v23.
 // v25 (2026-12-25, looks T24): the engine itself changes: entries made before the page's script runs are kept.
-const RUNTIME_BUNDLE_SHA256 = "b86a685e00888bd21dfb4989b9a624ebf4161aec83dd79d9759beff419f31633";
-const RUNTIME_BUNDLE_VERSION = 25;
-// What the release before serves under its own number (release 3, a79bca325). Its open and stored pages still ask for it.
-const PREVIOUS_BUNDLE_SHA256 = "1a49fa1e361999f6d0c4163fe1c78484b4051859fe610753a2acedb18f51655f";
+// v26 (2026-12-30, looks T455): the engine and the early script change: one press moves one screen on, an early press carries its own event time.
+const RUNTIME_BUNDLE_SHA256 = "6e19f27d5482b6d5b7697042b38594882250a41c463ddb47489a6dd6e7a69198"; // T455: was b35d2d09…
+const RUNTIME_BUNDLE_VERSION = 26; // T455: was 25
+// What the release before serves under its own number (release 1, 57e39b09b). Its open and stored pages still ask for it.
+const PREVIOUS_BUNDLE_SHA256 = "b86a685e00888bd21dfb4989b9a624ebf4161aec83dd79d9759beff419f31633";
 
 describe("the runtime bundle is pinned to its immutable URL version", () => {
   it("engine bytes unchanged, or the version moved with them", () => {
@@ -116,10 +121,11 @@ describe("the runtime bundle is pinned to its immutable URL version", () => {
     expect(LEADGEN_TEMPLATE_VERSION).toBe(RUNTIME_BUNDLE_VERSION);
   });
 
-  it("the release before keeps its own script under its own number, byte for byte; any older number is gone", async () => {
+  it("the release before keeps its own script under its own number, byte for byte, and so does 24 (T455 / S0-0975); any older number is gone", async () => {
     const digest = (js: string) => createHash("sha256").update(js, "utf8").digest("hex");
-    expect(Object.keys(RUNTIME_FILES).sort()).toEqual([`${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`, `${LEADGEN_TEMPLATE_VERSION}.js`]);
+    expect(Object.keys(RUNTIME_FILES).sort()).toEqual(["24.js", `${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`, `${LEADGEN_TEMPLATE_VERSION}.js`]);
     expect(digest(RUNTIME_FILES[`${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`]!)).toBe(PREVIOUS_BUNDLE_SHA256);
+    expect(digest(RUNTIME_FILES["24.js"]!)).toBe("1a49fa1e361999f6d0c4163fe1c78484b4051859fe610753a2acedb18f51655f"); // release 3, a79bca325
     expect(RUNTIME_FILES[`${LEADGEN_TEMPLATE_VERSION}.js`]).toBe(LEADGEN_RUNTIME_JS);
   });
 
