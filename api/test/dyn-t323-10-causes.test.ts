@@ -38,6 +38,7 @@ import { sectionRevision, sectionPartsFor, sectionPartsMatch, SECTION_CHANGED_ME
 import { escapeHtml } from "../src/admin/templates/layout";
 import { BACK_ARROW_SVG } from "../src/public/leadgen/dynamic/l6/back-arrow";
 import { flowArea } from "../src/public/leadgen/dynamic/l12/area";
+import { effectiveThemeDyn } from "../src/public/leadgen/designs/theme-dyn";
 import { motionThemeCssVars } from "../src/public/leadgen/dynamic/l5/theme-motion";
 import { headerScreenFor } from "../src/public/leadgen/dynamic/l6/progress-types";
 import { sheetField, sheetFontCss } from "../src/public/leadgen/dynamic/l7/sheet";
@@ -56,6 +57,19 @@ function cut(text, start, end) {
   const i = text.indexOf(start), j = text.indexOf(end, i + start.length);
   if (i < 0 || j < 0) throw Error("Missing source boundary " + start + " … " + end);
   return text.slice(i, j);
+}
+// The whole bracketed term around one call, whatever its condition says.
+function around(text, call) {
+  const at = text.indexOf(call);
+  if (at < 0 || text.indexOf(call, at + 1) >= 0) throw Error("Missing source boundary, wanted once: " + call);
+  const edge = (i, step, open, close) => {
+    for (let depth = 0; text[i]; i += step) {
+      if (text[i] === close) depth++;
+      else if (text[i] === open && depth-- === 0) return i;
+    }
+    throw Error("Missing source boundary around " + call);
+  };
+  return text.slice(edge(at - 1, -1, "(", ")"), edge(at, 1, ")", "(") + 1);
 }
 function run(code, scope = {}) {
   return Function(...Object.keys(scope), '"use strict";\n' + code)(...Object.values(scope));
@@ -568,16 +582,22 @@ const headerStyle = ts(cut(visitor("designs/frames"), "export const HEADER_ROW_M
   cut(frame, "function headerGrid", "// Screen ids") +
   cut(frame, "function headerRowStyle", "function renderHeaderRegion") + "return headerRowStyle");
 const pageFont = ts("return (config, dyn) => " + cut(visitor("serve"), "sheetFontCss(config.sections,", " +\n"), { sheetFontCss });
+// The page's own decision whether it draws a pop-up, and all that asks it. The body always says what it draws, so the
+// saved row is never read: its await goes, and a read would fail on the missing name.
 const preview = ts("return (body, frame, canvasScreen) => {\n" +
-  (prior ? "" : cut(handler, "const drawsDraft =", "// --- v2.5 13")) +
+  (prior ? "" : cut(handler, "const pageFrame =", "const drawing =").replace(/\bawait /g, "") +
+    cut(handler, "const theme = pickedThemeRecord", "\n") + "\n" +
+    cut(handler, "const drawsDraft =", "// --- v2.5 13")) +
   cut(handler, "const sectionPublicId =\n      typeof body", "    const composed = withPlainMediaUrls") +
   cut(handler, (prior ? "const" : "let") + " liveConfig = frame.liveConfig ??", "// C-37: the funnel") +
   "return { liveConfig, sectionsHtml, headerScreen, " + (prior ? "" : "sheetCss, extra: " +
-    cut(handler, "(canvasScreen && body.display_mode", " +\n")) + "}; }", {
+    around(handler, "screenBackgroundCss(") + " + " + around(handler, "screenHiddenCss(")) + "}; }", {
     ...sectionFns, headerScreenFor, sheetFontCss, escapeHtml, ...colours, screenHiddenCss: background.hidden,
+    screenBackgroundCss: background.screenBackgroundCss, effectiveThemeDyn, popupThemeValues, isPopupShape,
+    themeFrame: null, pickedThemeRecord: null, pickedFunnelDyn: undefined, renderFrame: {},
     inspector: true, sectionCtx: { headline_text: "Example" }, draftInHeader: false, rendered: "Example",
   });
-function canvas(db, saved, draft, edit = false, header = {}) {
+function canvas(db, saved, draft, edit = false, header = {}, theme = undefined) {
   const body = { section_public_id: id, studio_preview: !edit, display_mode: draft.display_mode, dyn: draft.dyn };
   if (edit) {
     delete body.display_mode;
@@ -586,7 +606,7 @@ function canvas(db, saved, draft, edit = false, header = {}) {
       previewBody: Object.assign(body, { canvas_screen: {} }), draft,
     });
   }
-  const view = preview(body, { liveConfig: config(db, saved) }, body.canvas_screen ?? {});
+  const view = preview(body, { liveConfig: config(db, saved), themeRecord: { dyn: theme } }, body.canvas_screen ?? {});
   const css = headerStyle({ headerScreen: view.headerScreen, frame: { header, back: {}, section_slot: {}, progress: {} } }, { content: { maxWidth: "600px" } }, false) + (view.extra ?? "");
   return { ...view, css };
 }
@@ -641,7 +661,7 @@ function dialogFor(data, theme = {}) {
 for (const font of ["Theme", "Poppins"]) it("C " + font + " sheet font reaches both drawings", () => {
   const db = store(), s = section({ ...asPopup, "Sheet font": font });
   const dyn = { popups: popupThemeValues({ shape: "sheet", font: "roboto" }) };
-  const view = canvas(db, s.read, s.read), dialog = dialogFor(s.read, dyn.popups);
+  const view = canvas(db, s.read, s.read, false, {}, dyn), dialog = dialogFor(s.read, dyn.popups);
   const visitorCss = pageFont(config(db, s.read), dyn), canvasCss = pageFont(view.liveConfig, dyn) + (view.sheetCss ?? "");
   // Check presence of the emitted selector and its required parent, not computed style.
   const rule = css => css.match(/(?:\.lg-dyn-popup--sheet > )?\[data-lg-section-id="lgs_second"\][^{}]*\{font-family:[^}]+}/g)?.at(-1);

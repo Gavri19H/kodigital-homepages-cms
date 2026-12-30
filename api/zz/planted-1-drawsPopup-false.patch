@@ -1,0 +1,12 @@
+diff --git a/api/src/admin/leadgen/sections-handlers.ts b/api/src/admin/leadgen/sections-handlers.ts
+index 7f5b84172..49659feee 100644
+--- a/api/src/admin/leadgen/sections-handlers.ts
++++ b/api/src/admin/leadgen/sections-handlers.ts
+@@ -3223,6 +3223,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response>
+       drawsPopup = saved?.display_mode === "popup";
+     }
+   }
++  drawsPopup = false;
+   const drawing = studio && await studio.studioDrawing(c.env.DB, nodes, body,
+     frame?.funnelPublicId ?? body.studio_funnel, frame?.variantPublicId ?? body.studio_variant, pageFrame?.stored?.pages);
+   if (drawing) {
