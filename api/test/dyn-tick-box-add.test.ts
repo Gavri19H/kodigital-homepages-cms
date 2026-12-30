@@ -87,6 +87,7 @@ describe("Add, every tile, at 1280px", () => {
   const NEEDS: Record<string, string> = {
     "part-timer": "Pick a timer from Funnel › Values.", "part-plan-cards": PICK_OFFER, "part-checkout": PICK_OFFER, "part-addon-offer": PICK_OFFER,
     "part-answer-toast": ELSEWHERE, "part-popup": ELSEWHERE, "part-exit-offer": ELSEWHERE,
+    "part-beforeafter": ELSEWHERE, // asks for the second picture first
   };
   let t: SetUp, page: Page, editor: string, api: string, tiles: string[], empty: () => void;
   beforeAll(async () => {
