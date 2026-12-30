@@ -221,6 +221,13 @@ const getAppLinks = String.raw`(function () {
   var anchor = content + 'iphone-link';
   var opens = 'part-get-app/action/opens';
   var path = 'props.dyn.button_action';
+  // A half typed address ("https://ex") is no link yet. A site path or a whole HTTPS address is.
+  function wholeLink(value) {
+    if (/[\\\u0000-\u001f\u007f]/.test(value)) return false;
+    if (value.charAt(0) === '/') return value.charAt(1) !== '/';
+    if (!/^https:\/\/[^\/]/i.test(value)) return false;
+    try { return /\.[^.]{2,}$|^\d+(\.\d+){3}$/.test(new URL(value).hostname); } catch (_) { return false; }
+  }
 
   adapter.populate = function (record, slot, ctx) {
     if (ctx.controlId !== anchor) return populateGroup(record, slot, ctx);
@@ -257,19 +264,22 @@ const getAppLinks = String.raw`(function () {
   adapter.collect = function (record, slot, ctx) {
     if (ctx.controlId !== anchor) return collectGroup(record, slot, ctx);
     var changed = false;
-    Object.keys(slot.getAppInputs).forEach(function (device) {
+    var boxes = { ios: slot, android: ctx.covered[content + 'android-link'], other: ctx.covered[content + 'other-devices-link'] };
+    var devices = Object.keys(slot.getAppInputs);
+    var edited = devices.filter(function (device) { return slot.getAppInputs[device].value !== slot.getAppDisplayed[device]; });
+    var half = edited.find(function (device) { return slot.getAppInputs[device].value && !wholeLink(slot.getAppInputs[device].value); });
+    var emptied = !half && edited.length && devices.every(function (device) { return !slot.getAppInputs[device].value; }) && edited[0];
+    // This collector replaces the shared one, so it names its own box (adapter.ts saveError) and stores nothing.
+    devices.forEach(function (device) { if (device !== half && device !== emptied) collectedField(boxes[device]); });
+    if (half) throw saveError(boxes[half], 'Store link', 'Enter the whole link, starting with https://, or a site path starting with /.');
+    if (emptied) throw saveError(boxes[emptied], 'Store link', 'Add at least one store link.');
+    edited.forEach(function (device) {
       var value = slot.getAppInputs[device].value;
-      if (value === slot.getAppDisplayed[device]) return;
       writePath(record, path + '.links.' + device, value || undefined);
       changed = true;
     });
     var selected = ctx.covered[opens].querySelector('[data-insp-option][aria-pressed="true"]');
     var tab = selected && selected.getAttribute('data-insp-option');
-    var links = readPath(record, path + '.links');
-    if (changed && (!links || !Object.keys(links).length)) {
-      writePath(record, path, undefined);
-      return;
-    }
     var tabChanged = tab && tab !== slot.getAppTab;
     if (tabChanged) writePath(record, path + '.new_tab', tab === 'New tab');
     if (changed || tabChanged) writePath(record, path + '.do', 'link');
