@@ -2698,5 +2698,6 @@
 "test/dyn-look-dead-size-boxes.test.ts":1904.1,
 "test/dyn-fixed-marks.test.ts":60.0,
 "test/dyn-kind-elements.test.ts":186.0,
-"test/dyn-dev-header.test.ts":27.0
+"test/dyn-dev-header.test.ts":27.0,
+"test/dyn-look-canvas-now.test.ts":85.0
 }
