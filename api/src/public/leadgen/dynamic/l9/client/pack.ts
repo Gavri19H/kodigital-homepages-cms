@@ -224,7 +224,7 @@ if (!deferred) registerCheckout();
 else {
   let loading = false;
   let ready = false;
-  let api: CheckoutEngine;
+  let api: LgDynEngineApi;
   const urls = deferred.split(" ");
   const loaded = new Set<string>();
   async function start() {
@@ -463,7 +463,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const selected = state && chosenPlan(state);
     let fallback: HTMLElement | undefined;
     function preferredSlot(root: HTMLElement | null): HTMLElement | undefined {
-      for (const slot of root?.querySelectorAll<HTMLElement>(selector) ?? []) {
+      for (const slot of Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? [])) {
         if (!slot.firstChild || slot.closest(unavailableControl) || slot.closest(checkoutDialog) !== dialog) continue;
         fallback ??= slot;
         const checkout = slot.closest<HTMLElement>("[data-l9-checkout]");
@@ -735,7 +735,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const panel = group && host.querySelector(".l9-panel");
     if (!retainedSlot) mountedSlot = undefined;
     if (retainedSlot || group) {
-      for (const child of [...host.childNodes]) {
+      for (const child of Array.from(host.childNodes)) {
         if (child !== retainedSlot && child !== summaryNode && child !== group && child !== panel) host.removeChild(child);
       }
     } else host.textContent = "";

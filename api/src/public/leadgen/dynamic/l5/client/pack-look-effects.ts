@@ -14,7 +14,7 @@ const taps = new WeakMap<Element, Animation>();
 document.addEventListener("click", event => {
   const tile = event.target instanceof Element && event.target.closest("[data-lg-choice]");
   if (!tile) return;
-  for (const image of tile.querySelectorAll(".lg-card-img,.lg-card-img-placeholder,.lg-card-icon")) {
+  for (const image of Array.from(tile.querySelectorAll(".lg-card-img,.lg-card-img-placeholder,.lg-card-icon"))) {
     const css = getComputedStyle(image);
     if (css.getPropertyValue("--lg-look-tap-filter").trim() !== "invert") continue;
     const duration = Number(css.getPropertyValue("--lg-look-tap-ms").trim() || "300");

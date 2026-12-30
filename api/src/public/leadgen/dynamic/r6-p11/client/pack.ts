@@ -110,7 +110,7 @@ function show(entry: Entry): void {
     node.style.maxWidth = `min(${column.getBoundingClientRect().width}px, calc(100% - 2rem))`;
     node.style.cssText += ";" + toastStyle(placed);
     if (place === "top") {
-      for (const progress of root.querySelectorAll(".lg-frame-progress,.lg-progress,[role=progressbar]")) {
+      for (const progress of Array.from(root.querySelectorAll(".lg-frame-progress,.lg-progress,[role=progressbar]"))) {
         const rect = progress.getBoundingClientRect();
         if (rect.height && rect.bottom > 0 && rect.top < window.innerHeight / 2) {
           node.style.top = `max(1rem,env(safe-area-inset-top),${rect.bottom + 8}px)`;

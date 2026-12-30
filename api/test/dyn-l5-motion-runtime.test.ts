@@ -361,6 +361,55 @@ it("cancels pending work on leave even when an old intersection is delivered dur
   expect([timed, scroll, follower].map(times)).toEqual([[300], [270], [770]]);
 });
 
+it("without Promise.allSettled, waits for the other exit after one is cancelled", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const page = await openPage([
+    { components: [part("first", { motion: { enter: "fade" } }), part("second")] },
+    { components: [] },
+  ], { tokens: { "--lg-look-play-out-type": "fade" } });
+  const section = Object.assign(page.sectionEls[0]!, { inert: false });
+  section.style.cssText = "color:red";
+  let cancel!: () => void, complete!: () => void;
+  const cancelled = new Promise<void>((_, reject) => { cancel = () => reject(new Error("cancelled")); });
+  const finished = new Promise<void>(resolve => { complete = resolve; });
+  Object.assign(page.host("first"), { animate: () => ({ finished: cancelled, cancel }) });
+  Object.assign(page.host("second"), { animate: () => ({ finished, cancel() {} }) });
+
+  const allSettled = Promise.allSettled;
+  try {
+    Reflect.deleteProperty(Promise, "allSettled");
+    await page.visit(1);
+  } finally {
+    Promise.allSettled = allSettled;
+  }
+  cancel();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(section.inert).toBe(true);
+  expect(section.style.cssText).toContain("position:fixed");
+  complete();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(section.inert).toBe(false);
+  expect(section.style.cssText).toBe("color:red");
+});
+
+it("releases the outgoing section when animate returns an animation without finished", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const page = await openPage([
+    { components: [part("first", { motion: { enter: "fade" } })] },
+    { components: [] },
+  ], { tokens: { "--lg-look-play-out-type": "fade" } });
+  const section = Object.assign(page.sectionEls[0]!, { inert: false });
+  section.style.cssText = "color:red";
+  const cancel = vi.fn();
+  Object.assign(page.host("first"), { animate: () => ({ cancel }) });
+
+  await page.visit(1);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(section.inert).toBe(false);
+  expect(section.style.cssText).toBe("color:red");
+});
+
 it.each([0, 250])("skips the first screen effect and honors the later screen's %i ms theme duration", async screenMs => {
   const page = await openPage([
     { components: [part("plain")] }, { components: [part("also-on-first-page")] },

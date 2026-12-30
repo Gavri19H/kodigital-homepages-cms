@@ -507,7 +507,8 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
         root.inert = inert;
       };
       exiting.set(root, finish);
-      void Promise.allSettled(animations.map(a => a.finished)).then(finish);
+      // Cancellation rejects finished. Wait for the other exits before restoring the section.
+      void Promise.all(animations.map(a => Promise.resolve(a.finished).catch(() => {}))).then(finish);
     }
     active = false;
     for (const timer of timers) clearTimeout(timer);
