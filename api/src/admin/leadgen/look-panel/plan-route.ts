@@ -229,6 +229,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       if (funnel && !readEngineMarker(funnel.row.theme_json) && !Object.keys(nodeLooks ?? {}).length) {
         reply["legacyTiming"] = true;
       }
+      reply["inheritedKeys"] = [...new Set(partRows.map(r => r.role))].flatMap(r =>
+        Object.keys({ ...src.savedTheme?.[r], ...src.funnelTheme?.[r] }).map(key => r + ":" + key));
       // A different role still owns its mapped originals. Keep that
       // ownership when switching the picker, including companion keys.
       reply["otherControls"] = partRows.flatMap(r => {

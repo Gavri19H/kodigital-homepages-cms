@@ -105,16 +105,22 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       }
     }
     const entry = panel.dataset.inspEntry;
-    // T320 replaces this list. Picture's Exact height stays visible because Height → Custom focuses its input.
-    const cards = ["exact-card-width", "exact-card-height", "minimum-answer-height"];
-    const masked: Record<string, string[]> = {
-      "part-choice": [...cards, "answer-text-size"], "part-picture-answers": cards, "part-multi-select": cards,
-      "part-yes-no": ["exact-card-width"], "part-dropdown": ["box-fill", "box-text-size", "box-text-weight", "corners"],
-      "part-email": ["exact-box-height", "label-size", "label-weight"], "part-free-text": ["box-fill", "box-corner-radius"], "part-highlight": ["exact-number-size"],
+    const cards = { "exact-card-width": "answer_card:size.width", "exact-card-height": "answer_card:size.height",
+      "minimum-answer-height": "answer_card:size.min_height" };
+    const masked: Record<string, Record<string, string>> = {
+      "part-choice": { ...cards, "answer-text-size": "answer_text:text.size" },
+      "part-picture-answers": cards, "part-multi-select": cards,
+      "part-yes-no": { "exact-card-width": cards["exact-card-width"] },
+      "part-dropdown": { "box-fill": "input:box.fill.colour", "box-text-size": "input:text.size",
+        "box-text-weight": "input:text.weight", corners: "input:box.corners.all" },
+      "part-email": { "exact-box-height": "input:size.height", "label-size": "field_label:text.size", "label-weight": "field_label:text.weight" },
+      "part-free-text": { "box-fill": "input:box.fill.colour", "box-corner-radius": "input:box.corners.all" },
+      "part-highlight": { "exact-number-size": "big_number:text.size" },
     };
-    for (const id of masked[entry] || []) {
+    panel.maskedFields = new Map();
+    for (const [id, key] of Object.entries(masked[entry] || {})) {
       const field = panel.querySelector('[data-insp-control="' + entry + '/style/' + id + '"]');
-      if (field) field.partHeld = field.parentElement.hasAttribute("data-insp-look-held");
+      if (field) { field.partHeld = false; panel.maskedFields.set(field, key); }
     }
     panel.querySelectorAll("[data-insp-look-held]").forEach((el: any) => { el.hidden = !!el.firstElementChild?.partHeld; });
     panel.querySelector("[data-insp-look-held-note]")?.remove();
@@ -259,7 +265,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     }
   }
   function hold(field: any, permanent = false) {
-    if (field.partHeld !== undefined) return; // The engine owns this row's visibility for the life of the panel.
+    if (field.partHeld === false) return;
     let box = field.parentElement;
     if (!box.hasAttribute("data-insp-look-held")) {
       box = doc.createElement("div");
@@ -271,9 +277,12 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     if (!permanent) held.push(box);
   }
   const held: any[] = [], moved: any[] = [], restore: (() => void)[] = [];
-  function release() {
+  function release(keepMaskFor?: any) {
     restore.splice(0).forEach(putBack => putBack());
-    held.splice(0).forEach(box => { box.hidden = false; });
+    held.splice(0).forEach(box => {
+      if (keepMaskFor?.maskedFields?.has(box.firstElementChild)) held.push(box);
+      else box.hidden = false;
+    });
     moved.splice(0).forEach(row => row.remove());
   }
   function active() {
@@ -297,7 +306,14 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
   }
   // A weight, for example, is mapped as a number but also has named
   // shortcuts. Let the shell draw and update both from that same number.
-  function shortcuts(panel: any, data: any) {
+  function shortcuts(panel: any, data: any, look?: Record<string, Record<string, unknown>>) {
+    for (const [field, target] of panel.maskedFields || []) {
+      const [role, key] = target.split(":");
+      if (look?.[role]?.[key] == null && !data.inheritedKeys?.includes(target)) continue;
+      field.partHeld = true;
+      hold(field);
+      restore.push(() => { field.partHeld = false; });
+    }
     // Some old editors supply a relative choice or a separate pixel value
     // without a reversible map. Keep their handlers next to the exact field.
     const controls = data.controls ??= [];

@@ -911,7 +911,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         const source = data.sources?.[key];
         if (values[key] === null || (source && (source.level ?? source.from) !== "part" && !Object.hasOwn(still?.edits || {}, key))) delete values[key];
       }
-      if (home) panel.shortcuts(home, data);
+      if (home) panel.shortcuts(home, data, node.look);
       // Old role picks resolve through the section palette. New look keys
       // use the funnel palette, including edits awaiting a plan reply.
       const oldColours = new Set(Object.keys(values).filter(key =>
@@ -995,7 +995,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     async function fail(error: Error, mine: number) {
       await waitToDraw(mine);
       if (turn !== generation || mine !== loads) return;
-      panel.release();
+      panel.release(home);
       loading = picker.disabled = false;
       label.hidden = tabs.hidden = true;
       // A re-read can fail while a change is still waiting for its answer.

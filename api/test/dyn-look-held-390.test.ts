@@ -68,6 +68,9 @@ const samples = parts.map((part, index) => {
   return { ...part, entry, node, qid: String(node.question_id) };
 });
 type Sample = typeof samples[number];
+const partialChoice: Obj = makePart("part-choice", samples.length + 2);
+partialChoice.props = { dyn: { choice_look: { card_width: 153, card_height: 101, min_height: 67 } } };
+partialChoice.look = { answer_text: { "text.size": 23 }, answer_card: { "box.fill.colour": "#126397" } };
 const roundedFreeText: Obj = makePart("part-free-text", samples.length + 1);
 roundedFreeText.props = { ...roundedFreeText.props, dyn: { field_appearance: { box_radius: 8 } } };
 const radiusInput = '[data-insp-control="part-free-text/style/box-corner-radius"] input[type="number"]';
@@ -77,7 +80,7 @@ beforeAll(async () => {
   // Serve Studio's Inter files from /lg/runtime/lgfonts/ through the public router.
   stage = await openStage({ seedOffers: false, usVisitor: true, runtimeAssets: true, ordinaryBrowser: true });
   const first = await stage.section("Welcome", [text("welcome", "Welcome"), go_on("start")]);
-  section = await stage.section("Style samples", [...samples.map(s => s.node), roundedFreeText, go_on()]);
+  section = await stage.section("Style samples", [...samples.map(s => s.node), roundedFreeText, partialChoice, go_on()]);
   plain = (await stage.funnel("Without looks", first, [section])).id;
   const withLooks = await stage.funnel("With looks", first, [section]);
   held = withLooks.id;
@@ -123,6 +126,7 @@ async function openStyle(page: Page, quote: string, sample: Sample, qid = sample
 // ancestor or a transparent box is different from being below the fold.
 async function original(style: Locator, entry: string, id: string, show: boolean, where: string) {
   const row = style.locator(`[data-insp-control="${entry}/style/${id}"]`);
+  expect.soft(await row.count(), id + " original " + where).toBeGreaterThan(0);
   const visible = await row.evaluateAll((rows: any[], wantField) => rows.some(r => {
     // When shown, require an actual control. When hidden, even a leftover caption is a fault.
     const fields = [...r.querySelectorAll("input,select,button:not([data-insp-help])")];
@@ -227,6 +231,15 @@ for (const width of [390, 1280]) for (const sample of samples) {
             expect.soft(await corners.locator(":scope > [data-part-caption]:visible").innerText()).toBe("All corners");
             await corners.locator(':scope > [data-look-input] input[type="number"]').waitFor({ state: "visible" });
           }
+        }
+      });
+      if (sample.entry === "part-choice") await check("part text size and card fill", async () => {
+        const style = await openStyle(page, plain, sample, partialChoice.question_id);
+        for (const role of ["answer_card", "answer_text", "answer_card"]) {
+          await chooseElement(style, role);
+          await unfold(style);
+          await original(style, sample.entry, "answer-text-size", false, role);
+          for (const id of Object.keys(cards)) await original(style, sample.entry, id, true, role);
         }
       });
       if (sample.entry === "part-free-text") await check("stored box corner radius without looks", async () => {

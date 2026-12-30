@@ -44,6 +44,10 @@ function sample(entry: string): Obj {
     return {
       rules: [{ id: "a", popup: SEC.a, shape: "sheet_card", trigger: { kind: "leave" }, where: [SEC.b], panel: "button_primary_bg" }],
     };
+  if (entry === "part-highlight") {
+    const part: Obj = makePart(entry, 1);
+    return { ...part, props: { ...part.props, number: { num: 150 } } };
+  }
   if (entry === "part-email") return { ...makePart(entry, 1), props: { label: "Email" } };
   if (entry === "part-text")
     return { ...makePart(entry, 1), props: { text: "100, then 300", role: "body", dyn: { motion: { count_up: true } } } };
@@ -195,7 +199,7 @@ function studio(entry: string, roles: string[]) {
   const edits: Obj = {};
   function arrange(data: Obj, node: Obj) {
     panel.release();
-    panel.shortcuts(root, data);
+    panel.shortcuts(root, data, node.look);
     const values = { ...data.values };
     for (const k of Object.keys(values))
       if (data.sources[k] && (data.sources[k].level ?? data.sources[k].from) !== "part") delete values[k];
@@ -254,7 +258,7 @@ function studio(entry: string, roles: string[]) {
     api.nodes.push(structuredClone(node));
     return api.mount(node.question_id);
   }
-  return { collect, root, wrapped, select, arrange, edits, tidy, mount, fail() { failPlan = true; } };
+  return { collect, root, wrapped, select, arrange, edits, tidy, mount, fail(value = true) { failPlan = value; } };
 }
 
 const visible = (el: any) => {
@@ -360,6 +364,7 @@ async function storeLooks(looks: Obj, scope: Scope) {
 }
 
 function keyFor(id: string) {
+  if (dead.has(id)) return target(id).key;
   const draws = MAP_ROWS.find(r => r.control === id)?.draws?.[0];
   if (draws) return draws;
   const tail = id.split("/").at(-1)!;
@@ -445,9 +450,14 @@ function page(node: Obj) {
 }
 // Use the published cascade. A change to an inline style under an important
 // rule (in particular the answer button's font-size) does not change its paint.
+// Resolve the zero-specificity card guard against the actual parent before matching the cascade.
+const cardSelector = declareElements("part-choice").find(e => e.role === "answer_card" && e.selector.includes(":where("))!.selector;
+const fixedCard = cardSelector.slice(cardSelector.indexOf(":where("));
+const ordinaryCard = ":not(" + fixedCard + ")";
 const sheets = new Map<string, Rule[]>();
-function sheet(css: string) {
-  if (!sheets.has(css)) {
+function sheet(css: string, fixed = false) {
+  const cacheKey = fixed ? "fixed:" + css : css;
+  if (!sheets.has(cacheKey)) {
     const rules: Rule[] = [];
     for (const r of parse(css).nodes) {
       if (r.type !== "rule") continue;
@@ -456,8 +466,8 @@ function sheet(css: string) {
         decls.set(d.prop, d.value + (d.important ? "!important" : ""));
       });
       rules.push({
-        selectors: r.selectors.map(s =>
-          s
+        selectors: r.selectors.filter(s => !s.includes(fixedCard) || s.includes(ordinaryCard) !== fixed).map(s =>
+          s.replaceAll(fixed ? fixedCard : ordinaryCard, "")
             .replace(/:where\(\.lg-field-boxed\):has\(\[data-lg-look=("[^"]+")\]\)/g, "[data-held-descendant=$1]")
             .replace(/:is\((\[data-lg-box-[a-z]+\]),[^)]*\)/g, "$1")
             .replace(/\.lg-field-boxed:has\(\.lg-input[^)]*q_check7_1[^)]*\)/g, ".lg-field-boxed")
@@ -469,9 +479,9 @@ function sheet(css: string) {
       });
     }
     if (sheets.size > 30) sheets.clear();
-    sheets.set(css, rules);
+    sheets.set(cacheKey, rules);
   }
-  return sheets.get(css)!;
+  return sheets.get(cacheKey)!;
 }
 const resolved: Record<string, string> = {
   "answer-text-size": "text.size",
@@ -502,11 +512,11 @@ const props: Record<string, string> = {
 };
 
 function target(id: string) {
-  const role = held.get(id)!.role;
+  const role = MAP_ROWS.find(r => r.control === id)!.role;
   const key = resolved[id.split("/").at(-1)!]!;
   const selectors = declareElements(id.split("/")[0]!)
     .filter(x => x.role === role)
-    .map(x => x.selector);
+    .map(x => x.selector.replace(ordinaryCard, ""));
   return { role, key, selectors };
 }
 
@@ -530,7 +540,10 @@ function drawing(entry: string, id: string, html: string) {
     const marker = e.attrs.get("data-lg-look");
     if (marker) parent.attrs.set("data-held-descendant", marker);
   }
-  const rules = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].flatMap(m => sheet(m[1]!));
+  const parent = el.parent === null ? undefined : els[el.parent]?.attrs;
+  const fixed = parent?.get("data-l2-look") === "picture_right" ||
+    (parent?.has("data-r6-answer-look") && parent.get("data-r6-answer-look") !== "tall_cards");
+  const rules = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].flatMap(m => sheet(m[1]!, fixed));
   if (entry === "part-dropdown") rules.unshift(...sheet(fieldCss));
   const style = computedStyle(rules, el, els);
   let value = style.get(props[t.key]!)?.value ?? "inherit";
@@ -773,7 +786,7 @@ it.each([...dead, ...works, pictureHeight])(
     const entry = id.split("/")[0]!,
       node = sample(entry);
     const row = base(entry, node);
-    const role = held.get(id)!.role;
+    const { role } = target(id);
     const looks = { [role]: trigger(role, keyFor(id)) };
     if (dead.has(id)) expect(Object.keys(looks[role]!)).toEqual([keyFor(id)]);
     const original = await open(entry, node, await storeLooks({}, "funnel"));
@@ -781,7 +794,7 @@ it.each([...dead, ...works, pictureHeight])(
     const stored = await press(original, id, node, row);
     for (const scope of ["funnel", "theme"] as const) {
       const s = await open(entry, node, await storeLooks(looks, scope));
-      expect(s.wrapped).toContain(id);
+      expect(field(s.root, id), id).toBeTruthy();
       const shown = visible(field(s.root, id));
       expect.soft(shown, scope + " " + id).toBe(!dead.has(id));
       // Picture height remains a focus target even when the look overrides its pixels.
@@ -810,6 +823,52 @@ async function ready(root: any, role?: string) {
   }, { interval: 5, timeout: 2000 });
 }
 
+const otherRole: Record<string, string> = {
+  answer_card: "answer_text", answer_text: "answer_card", input: "field_label", field_label: "input", big_number: "slot",
+};
+
+const originalValues: Record<string, string | number> = {
+  "exact-card-width": 153, "exact-card-height": 101, "minimum-answer-height": 103, "answer-text-size": "s",
+  "box-fill": "own_f12345", "box-text-size": 17, "box-text-weight": 400, corners: "sharp",
+  "exact-box-height": 101, "label-size": 17, "label-weight": 400, "box-corner-radius": 7, "exact-number-size": 42,
+};
+
+it.each([...dead])("%s hides only for the matching element and key", async id => {
+  const entry = id.split("/")[0]!;
+  const { role, key } = target(id);
+  const other = otherRole[role]!;
+  const match = { [role]: trigger(role, key) };
+  const different = trigger(role, "text.colour");
+  expect(different).not.toHaveProperty([key]);
+  const node = sample(entry);
+  const path = MAP_ROWS.find(row => row.control === id)!.binding.path.split(".");
+  const prop = path.pop()!;
+  const parent = path.reduce<Obj>((obj, name) => obj[name] ??= {}, node);
+  parent[prop] = originalValues[id.split("/").at(-1)!];
+  base(entry, node);
+  for (const [name, inherited, own, shown] of [
+    ["no look", {}, undefined, true],
+    ["other element", { [other]: trigger(other, key) }, undefined, true],
+    ["other key", { [role]: different }, undefined, true],
+    ["draft", {}, match, false],
+  ] as const) {
+    const s = studio(entry, await storeLooks(inherited, "funnel"));
+    s.mount({ ...node, look: own });
+    const picker = await ready(s.root);
+    const original = field(s.root, id);
+    expect(original, id).toBeTruthy();
+    if (shown) expect(original.dataset.partShortcut, name).not.toBe("empty");
+    expect.soft(visible(original), name + " on opening").toBe(shown);
+    if (picker.value !== role) {
+      picker.value = role;
+      picker.fire("change");
+      await ready(s.root, role);
+      expect(field(s.root, id) === original).toBe(true);
+      expect.soft(visible(original), name + " on " + role).toBe(shown);
+    }
+  }
+}, 15000);
+
 const affected = [...new Set([...dead].map(id => id.split("/")[0]!))];
 it.each(affected)("%s keeps original rows across role changes, part selection, Undo and a failed plan", async entry => {
   const ids = [...dead].filter(id => id.startsWith(entry + "/"));
@@ -817,7 +876,7 @@ it.each(affected)("%s keeps original rows across role changes, part selection, U
   base(entry, node);
   const looks: Obj = {};
   for (const id of ids) {
-    const role = held.get(id)!.role;
+    const { role } = target(id);
     Object.assign(looks[role] ??= {}, trigger(role, keyFor(id)));
   }
   for (const masked of [true, false]) {
@@ -829,12 +888,12 @@ it.each(affected)("%s keeps original rows across role changes, part selection, U
     expect(new Set(roles)).toEqual(new Set(declareElements(entry).map(element => element.role)));
     const others = roles.filter(role => role !== first);
     const away = others.includes("field_label") ? "field_label" : others[0];
-    const check = (step: string) => {
+    const check = (step: string, hidden = masked) => {
       for (const id of ids) {
         const original = field(s.root, id);
         expect(original, id).toBeTruthy();
-        if (masked) expect(original.hasAttribute("data-part-shortcut"), id).toBe(false);
-        expect.soft(visible(original), id + " " + step + (masked ? " held" : " unheld")).toBe(!masked);
+        if (hidden) expect(original.hasAttribute("data-part-shortcut"), id).toBe(false);
+        expect.soft(visible(original), id + " " + step + (hidden ? " held" : " unheld")).toBe(!hidden);
       }
     };
     const pick = async (role: string) => {
@@ -843,7 +902,6 @@ it.each(affected)("%s keeps original rows across role changes, part selection, U
       await ready(s.root, role);
       check(role);
     };
-    for (const id of ids) expect(s.wrapped.includes(id), id).toBe(masked);
     check("opening");
     if (away) {
       await pick(away);
@@ -874,16 +932,22 @@ it.each(affected)("%s keeps original rows across role changes, part selection, U
     current.value = first;
     current.fire("change");
     await vi.waitFor(() => expect(s.root.querySelector("[data-look-status]")?.textContent).toBe("Look unavailable"), { interval: 5 });
-    check("failed plan");
+    check("failed plan retains the last successful mask");
+    await storeLooks(masked ? {} : looks, "funnel");
+    s.fail(false);
+    current.value = away ?? first;
+    current.fire("change");
+    await ready(s.root, current.value);
+    check("next successful plan replaces the mask", !masked);
   }
 }, 15000);
 
 it("Picture Height Custom focuses a visible Exact height under a held key", async () => {
   const entry = "part-picture", node = sample(entry);
   base(entry, node);
-  const role = held.get(pictureHeight)!.role;
+  const { role } = target(pictureHeight);
   const s = studio(entry, await storeLooks({ [role]: trigger(role, keyFor(pictureHeight)) }, "funnel"));
-  expect(s.wrapped).toContain(pictureHeight);
+  expect(field(s.root, pictureHeight)).toBeTruthy();
   s.mount(node);
   await ready(s.root);
   s.root.querySelector('[data-insp-tab-btn="Style"]').click();
