@@ -454,10 +454,10 @@ ${studioPanel} :is([role=group],.studio-pair,[data-picture-row-actions]):has(> [
 ${studioPanel} :is([role=group],.studio-pair,[data-picture-row-actions]):has(> [data-ai-upload],> [data-picture-row-action])>button.btn{flex:0 1 auto!important;min-width:0!important;width:auto!important;padding:5px 3px!important;margin:0!important;white-space:nowrap}
 ${studioPanel} [data-picture-row-actions].studio-pair{display:flex;flex-wrap:nowrap!important;gap:4px;flex:1 0 100%;grid-column:1/-1;width:100%;min-width:0}
 ${studioPanel} [data-picture-row-actions] button[data-picture-row-action]{padding:5px 4px!important;white-space:nowrap;flex:1 1 auto;width:auto;margin:0}
-${studioPartRoot} :is([data-insp-entry=part-picture],[data-insp-entry=part-picture-answers]) .studio-pair:has(>[data-ai-upload],>[data-picture-row-action]){flex-wrap:wrap!important;flex:1 1 0;min-width:0}
+${studioPartRoot} :is([data-insp-entry=part-picture],[data-insp-entry=part-picture-answers],[data-insp-entry=part-reviews]) .studio-pair:has(>[data-ai-upload],>[data-picture-row-action]){flex-wrap:wrap!important;flex:1 1 0;min-width:0}
 ${studioPartRoot} [data-insp-entry=part-picture] .lg-choice-image-row>.studio-pair:has(>[data-ai-upload]){flex:1 0 max-content;max-width:100%}
 ${studioPartRoot} [data-insp-entry=part-picture] .lg-choice-image-row>.lg-choice-thumb{flex-shrink:1;min-width:0}
-${studioPartRoot} :is([data-insp-entry=part-picture],[data-insp-entry=part-picture-answers]) .studio-pair:has(>[data-ai-upload],>[data-picture-row-action])>button.btn{flex:none!important;padding:5px 12px!important}
+${studioPartRoot} :is([data-insp-entry=part-picture],[data-insp-entry=part-picture-answers],[data-insp-entry=part-reviews]) .studio-pair:has(>[data-ai-upload],>[data-picture-row-action])>button.btn{flex:none!important;padding:5px 12px!important}
 ${studioPartRoot} [data-insp-entry=part-zip] .studio-maps-fill-row select{flex:1 1 0;min-width:0}
 ${studioPanel} [data-studio-switches] button[role=switch]::after{flex:none}
 ${studioPanel} [data-size-pixels]{margin-top:4px}
