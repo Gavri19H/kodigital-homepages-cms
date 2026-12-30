@@ -167,7 +167,12 @@ jobs:
           fonts=$(fc-list -f '%{file}\n' | sort -u | xargs -d '\n' sha256sum | sha256sum)
           export PANEL_ENV="$(node -p 'require("playwright/package.json").version') $fonts"
           run_width() {
-            PANEL_WIDTH="$1" node_modules/.bin/vitest run --maxWorkers=1 --reporter=verbose test/zz-panels-same.test.ts
+            local output="$RUNNER_TEMP/width-$1.log"
+            PANEL_WIDTH="$1" node_modules/.bin/vitest run --maxWorkers=1 --reporter=verbose test/zz-panels-same.test.ts | tee "$output" || return 1
+            # Plant 3 measures the first draw of the >=961px grid only.
+            if [[ "$PLANT" != 0 && !( "$PLANT" == 3 && "$1" == 390 ) ]]; then
+              [[ $(grep -c "^PLANT $PLANT SEEN | $1 | ." "$output") == 1 ]] || return 1
+            fi
           }
           run_width 390 & narrow=$!
           run_width 1280 & wide=$!

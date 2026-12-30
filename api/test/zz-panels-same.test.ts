@@ -127,7 +127,9 @@ function recorder(run: Run, phase: Phase, part: string, width: number, failures:
     const rows = await checkSample(before, value, () => freshEditor(editor =>
       replay(key, save => reopen(editor, save))));
     if (rows.length) findings[name] = rows;
-    if (rows.some(row => !moving(row))) failures.push("DIFFERENCE | " + name);
+    const target = plantsFor(width).find(f => name === plantName(f, width));
+    if (rows.some(row => !moving(row)) && !(target && planted.has(name) && detected(target, rows, width)))
+      failures.push("DIFFERENCE | " + name);
   };
   const finish = () => {
     record(run, phase, part, width, states);
@@ -244,7 +246,7 @@ async function witness(root: Locator, label: string) {
 
 // Runs in Chromium. Include off-screen settings reachable by scrolling. Text belongs to
 // its immediate element, so one word change doesn't swamp the report with ancestors.
-async function readPanel(root: any, request: { fault?: Fault; closeKind?: boolean; press?: string } | null) {
+async function readPanel(root: any, request: { fault?: Fault; closeKind?: boolean; press?: string; rail?: boolean } | null) {
   const fault = request?.fault;
   const doc = root.ownerDocument, w = doc.defaultView;
   const visible = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
@@ -270,7 +272,8 @@ async function readPanel(root: any, request: { fault?: Fault; closeKind?: boolea
       "border-radius", "border-image", "font-size", "font-weight", "text-transform", "letter-spacing",
       "opacity", "display", "position", ...["top", "right", "bottom", "left"].flatMap(side =>
         [`scroll-padding-${side}`, `border-${side}-width`, `border-${side}-style`, `border-${side}-color`, `padding-${side}`, `margin-${side}`])];
-    const scope = root.closest(".studio-cell-inspector") ?? root;
+    const scope = request?.rail ? root.querySelector(".studio-funnel [data-insp-screen][aria-pressed=true]")
+      : root.closest(".studio-cell-inspector") ?? root;
     // Prune display:none subtrees (including every inactive inspector entry).
     // A visibility:hidden ancestor can still have visible children.
     const tree = doc.createTreeWalker(scope, w.NodeFilter.SHOW_ELEMENT, {
@@ -321,7 +324,7 @@ async function readPanel(root: any, request: { fault?: Fault; closeKind?: boolea
         box: [rect.x, rect.y, rect.width, rect.height],
       }));
     }
-    if (!lines.length && !fault) throw Error("empty panel");
+    if (!lines.length) throw Error("empty panel");
     return { lines, styles: [...styles.keys()], names: [...names.keys()] };
   }
   if (request?.closeKind) {
@@ -331,10 +334,10 @@ async function readPanel(root: any, request: { fault?: Fault; closeKind?: boolea
   if (!fault) return read();
 
   // Change the real marker on its owning element. No substitute CSS rules.
-  const owner = root.querySelector(fault.id === "3" ? "[data-builder-studio] .builder-grid"
+  const owner = root.querySelector(fault.mark === "data-funnel-open" ? "[data-builder-studio] .builder-grid"
     : "[data-builder-studio] .studio-cell-inspector");
   const mark = fault.mark;
-  const impossible = () => Error("PLANT " + fault.id + " NOT POSSIBLE | " + mark);
+  const impossible = () => Error("Cannot plant " + mark + " at " + fault.step);
   if (!owner) throw impossible();
   if (fault.id === "3") {
     // The offer press and first measurement must share the page task.
@@ -347,9 +350,16 @@ async function readPanel(root: any, request: { fault?: Fault; closeKind?: boolea
   const original = owner.getAttribute(mark);
   const stale = fault.id === "2";
   if (owner.hasAttribute(mark) === stale) throw impossible();
+  const entry = mark === "data-frame-open" && owner.querySelector("[data-insp-entry]:not([hidden])");
+  if (mark === "data-frame-open" && (!entry || visible(entry) !== stale)) throw impossible();
+  const checkGrid = mark === "data-funnel-open" && fault.id !== "3";
+  const columns = checkGrid && w.getComputedStyle(owner).gridTemplateColumns;
   try {
     owner.toggleAttribute(mark, stale);
     if (fault.id === "3") await new Promise(w.requestAnimationFrame.bind(w));
+    if (owner.hasAttribute(mark) !== stale || (entry && visible(entry) === stale)) throw impossible();
+    if (checkGrid && (w.getComputedStyle(owner).gridTemplateColumns === columns) !== !!request?.rail)
+      throw Error("Expected the funnel grid to resize only from 961px at " + fault.step);
     return read();
   } finally {
     if (fault.id === "3") await new Promise(w.requestAnimationFrame.bind(w));
@@ -1087,21 +1097,78 @@ async function capture(run: Run, phase: Phase, parts: string[], plan: Plan, fail
 }
 
 const faults = [
-  { id: "1", mark: "data-no-entry", step: "nothing selected", kind: "never written" },
-  { id: "2", mark: "data-frame-open", step: "frame hidden", kind: "never cleared" },
-  { id: "3", mark: "data-funnel-open", step: "quote panel", kind: "one draw late" },
+  { id: "1", mark: "data-funnel-open", step: "quote panel" },
+  { id: "1", mark: "data-frame-open", step: "frame Style" },
+  { id: "2", mark: "data-funnel-open", step: "quote panel hidden" },
+  { id: "2", mark: "data-frame-open", step: "frame hidden" },
+  { id: "3", mark: "data-funnel-open", step: "quote panel" },
 ] as const;
 type Fault = typeof faults[number];
 const requested = faults.filter(f => process.env.PLANT?.split(",").includes(f.id));
 const planted = new Set<string>();
-// The iframe can still be loading at the first paint. Only a repeatable grid
-// change proves the late mark was caught, regardless of its loading text.
-function detected(fault: Fault, rows: Change[] = []) {
-  return rows.some(row => !moving(row) && (fault.id !== "3" || row.property === "style.grid-template-columns"));
+const plantsFor = (width: number) => mode === "after" ? requested.filter(f => f.id !== "3" || width >= 961) : [];
+const railProbe = (f: Fault, width: number) => f.mark === "data-funnel-open" && width < 961;
+const plantName = (f: Fault, width: number) => "section pages " + width + " " + f.step + (railProbe(f, width) ? " (rail open)" : "");
+// Loading text, moving neighbours and unrelated changes cannot prove a plant.
+function detected(fault: Fault, rows: Change[] = [], width: number) {
+  return rows.some(row => {
+    if (row.after.length !== 3 || moving(row) || row.before === row.after[0]) return false;
+    if (fault.mark === "data-frame-open")
+      return row.property === "present" && row.before === String(fault.id === "2") && row.after[0] === String(fault.id === "1");
+    if (row.before === "<absent>" || row.after[0] === "<absent>") return false;
+    return railProbe(fault, width) ? row.element === "1 button" && row.property === "style.background-color"
+      : row.property === "style.grid-template-columns";
+  });
 }
 function requireMarks(source: string, selected: readonly Fault[]) {
   const absent = selected.filter(f => !new RegExp("\\b" + f.mark + "(?![\\w-])").test(source));
-  if (absent.length) throw Error(absent.map(f => "PLANT " + f.id + " NOT POSSIBLE | " + f.mark).join(", "));
+  if (absent.length) throw Error("Missing marker in section source: " + absent.map(f => f.mark).join(", "));
+}
+
+function verdict(faults: Fault[], width: number, applied: Set<string>, results: Findings) {
+  const expected = faults.map(f => plantName(f, width));
+  const missing = expected.filter((name, i) => !applied.has(name) || !detected(faults[i]!, results[name], width));
+  const seen = missing.length === 0 && expected.length > 0;
+  return { seen, line: "PLANT " + faults[0]!.id + (seen ? " SEEN" : " NOT SEEN") + " | " + width + " | " +
+    (seen ? expected : missing).join(", ") };
+}
+
+// The recorded section path leaves the rail hidden. Below 961px the grid
+// doesn't resize. Open the real rail separately to exercise the pressed
+// screen's colour, keeping every recorded BEFORE comparison unchanged.
+async function checkRail(fault: Fault, width: number) {
+  const name = plantName(fault, width);
+  let clean: State | undefined;
+  const attempt = () => freshEditor(async editor => {
+    const { page } = editor, body = page.locator("body"), { rest } = watch(page);
+    const paths = await routes(editor);
+    await page.setViewportSize({ width, height: 1000 });
+    const response = await navigate(page, "https://studio.test/admin/leadgen/" + paths.section);
+    requireMarks(await response.text(), [fault]);
+    await rest(body);
+    const tap = (selector: string) => page.locator(selector).first().evaluate((el: any) => el.click());
+    await tap("[data-more-entry=funnel-screens]");
+    await tap(".studio-funnel details:has([data-offer-page-link=quote]) > summary");
+    const screen = ".studio-funnel [data-insp-screen=scr-lead-offers-split]";
+    await tap(screen);
+    await tap(".studio-funnel [data-offer-page-link=quote]");
+    await rest(body);
+    const grid = page.locator("[data-builder-studio] .builder-grid[data-funnel-open]");
+    if (!await grid.count()) throw Error("data-funnel-open was never set");
+    if (fault.id === "2") {
+      await tap("[data-panel-close]");
+      await rest(body);
+    }
+    await page.locator(screen + "[aria-pressed=true]").waitFor({ state: "visible" });
+    const control = encode(await body.evaluate(readPanel, { rail: true }));
+    clean ??= control;
+    if (digest(clean) !== digest(control)) throw Error("Unstable rail control at " + name);
+    const changed = encode(await body.evaluate(readPanel, { rail: true, fault }));
+    planted.add(name);
+    return changed;
+  });
+  const first = await attempt();
+  findings[name] = await checkSample(clean!, first, attempt);
 }
 
 const cases = [
@@ -1212,17 +1279,14 @@ async function visit(editor: Editor, name: Case, url: string, width: number, res
   const { page } = editor, body = page.locator("body"), alias = aliasIds(editor);
   const first = (selector: string) => page.locator(selector).first();
   const tap = async (selector: string) => first(selector).evaluate((e: any) => e.click());
-  const plants = mode === "after" && name === "section" && width === 1280 ? requested : [];
+  const plants = name === "section" ? plantsFor(width).filter(f => !railProbe(f, width)) : [];
   const save = async (step: string, root = body, press?: string) => {
     const key = width + " " + step;
     const fault = plants.find(f => f.step === step);
     if (!press) await rest(root);
     await witness(root, name + " " + key);
     const sample = encode(await root.evaluate(readPanel, { fault, press }), alias);
-    if (fault) {
-      planted.add(fault.id);
-      log("PLANT " + fault.id + " " + fault.mark + " " + fault.kind);
-    }
+    if (fault) planted.add(plantName(fault, width));
     await put(key, sample);
     if (press) await rest(root);
   };
@@ -1308,6 +1372,9 @@ async function visit(editor: Editor, name: Case, url: string, width: number, res
       await press(link + " panel", "[data-offer-page-link=" + link + "]", "[data-funnel-panel]:not([hidden]) iframe:not([hidden])");
       const frame = page.frameLocator("[data-funnel-panel] iframe:not([hidden])");
       await save(link + " embedded", frame.locator("html[data-studio-embed] body"));
+      if (plants.some(f => f.step === link + " panel hidden") &&
+          !await first("[data-builder-studio] .builder-grid[data-funnel-open]").count())
+        throw Error("data-funnel-open was never set before close");
       await press(link + " panel hidden", "[data-panel-close]");
     }
     await press("canvas", email);
@@ -1322,7 +1389,7 @@ async function visit(editor: Editor, name: Case, url: string, width: number, res
     await save("frame Style");
     await press("frame Content", "[data-frame-tab=Content]");
     if (plants.some(f => f.id === "2") && !await first("[data-builder-studio] .studio-cell-inspector[data-frame-open]").count())
-      throw Error("PLANT 2 NOT POSSIBLE | data-frame-open was never set");
+      throw Error("data-frame-open was never set before close");
     await press("frame hidden", email, "[data-frame-panel][hidden]");
     await press("part-email style", entry + " [data-insp-tab-btn=Style]");
     const panel = first(entry);
@@ -1804,36 +1871,59 @@ async function synthetic() {
       .toEqual(["MOVING", "part-email", "390", "presses changed", "1 input", "style.margin-left",
         '"5.2px"', '"4.8px" / "5.2px" / "5.2px"']);
   }
-  for (const fault of faults) {
-    expect(() => requireMarks("<body></body>", [fault])).toThrow("NOT POSSIBLE");
+  const results: Findings = {};
+  for (const width of allWidths) for (const fault of faults) {
+    if (fault.id === "3" && width === 390) continue;
+    expect(() => requireMarks("<body></body>", [fault])).toThrow("Missing marker");
     requireMarks("[" + fault.mark + "]", [fault]);
-    const property = fault.id === "3" ? "grid-template-columns" : "width";
+    const frame = fault.mark === "data-frame-open", rail = railProbe(fault, width);
+    const property = rail ? "background-color" : "grid-template-columns";
     let opens = 0, presses = 0, draws = 0;
     const openAndPress = () => replay(fault.step, async save => {
       opens++;
-      let marked = fault.id === "1";
+      let marked = fault.id === "1", padding = "12px";
       const root = {
         ownerDocument: {
           defaultView: {
             NodeFilter: {}, requestAnimationFrame: (fn: () => void) => { draws++; fn(); },
-            getComputedStyle: () => ({ content: "none", getPropertyValue: (key: string) =>
-              key === property ? marked ? "12px" : "10px" : "" }),
+            getComputedStyle: () => ({ content: "none", gridTemplateColumns: rail ? "390px" : marked ? "460px" : "270px",
+              getPropertyValue: (key: string) => {
+                if (key === "padding-top" || key === "padding-bottom") return padding;
+                if (frame || key !== property) return "";
+                if (rail) return marked ? "transparent" : "navy";
+                return marked ? "460px" : "270px";
+              } }),
           },
-          createTreeWalker: () => ({ nextNode: () => null }),
+          createTreeWalker: () => {
+            let pending = frame;
+            return { nextNode: () => {
+              if (!pending) return null;
+              pending = false;
+              return entry;
+            } };
+          },
         },
-        localName: "aside", childNodes: [], classList: [], closest: () => null,
+        localName: rail ? "button" : "aside", childNodes: [], classList: [], closest: () => null,
         matches: () => false, checkVisibility: () => true, hasAttribute: (name: string) => name === fault.mark && marked,
         getBoundingClientRect: () => ({ width: 100, height: 30 }),
-        querySelector: (selector: string) => selector === "button" ?
-          { click: () => { presses++; marked = true; } } : root,
+        querySelector: (selector: string): any => selector === "button" ?
+          { click: () => { presses++; marked = true; } } : selector.startsWith("[data-insp-entry]") ? entry : root,
         getAttribute: (name: string) => name === fault.mark && marked ? "" : null,
         toggleAttribute: (_: string, on: boolean) => { marked = on; },
         setAttribute: () => { marked = true; }, removeAttribute: () => { marked = false; },
       };
+      const entry: any = { ...root, checkVisibility: () => !marked };
       await save("initial", before);
-      const first = encode(await readPanel(root, { fault, press: "button" }));
+      const first = encode(await readPanel(root, { fault, press: "button", rail }));
       expect(marked).toBe(fault.id !== "2");
-      const settled = encode(await readPanel(root, null));
+      const settled = encode(await readPanel(root, { rail }));
+      if (frame && fault.id === "1" && opens === 1) {
+        padding = "10px";
+        const padded = encode(await readPanel(root, null));
+        const diff = await checkSample(settled, padded, async () => padded);
+        expect(diff.map(r => r.property)).toEqual(["style.padding-top", "style.padding-bottom"]);
+        expect(detected(fault, diff, width)).toBe(false);
+      }
       if (!baseline) baseline = settled;
       expect(settled).toEqual(baseline);
       await save(fault.step, first);
@@ -1842,15 +1932,27 @@ async function synthetic() {
     let baseline: State | undefined;
     const first = await openAndPress();
     const rows = await checkSample(baseline!, first, openAndPress);
-    expect(detected(fault, rows)).toBe(true);
+    results[plantName(fault, width) + fault.id] = rows;
+    expect(detected(fault, rows, width)).toBe(true);
+    expect(detected(fault, rows.map(r => ({ ...r, after: [...r.after.slice(1), r.before] })), width)).toBe(false);
+    expect(detected(fault, rows.map(r => ({ ...r, property: "text" })), width)).toBe(false);
     expect(opens).toBe(3);
     if (fault.id === "3") {
       expect(presses).toBe(3);
       expect(draws).toBe(6);
     }
-    expect(resultRows("section", 1280, "section pages 1280 " + fault.step, rows))
-      .toEqual([["DIFFERENCE", "section", "1280", "pages " + fault.step, "1 aside", "style." + property,
-        fault.id === "2" ? '"10px"' : '"12px"', fault.id === "2" ? '"12px"' : '"10px"']]);
+    if (!rail && !frame) expect(resultRows("section", width, plantName(fault, width), rows))
+      .toEqual([["DIFFERENCE", "section", String(width), "pages " + fault.step, "1 aside", "style." + property,
+        fault.id === "2" ? '"270px"' : '"460px"', fault.id === "2" ? '"460px"' : '"270px"']]);
+  }
+  for (const width of allWidths) for (const id of ["1", "2", "3"]) {
+    if (id === "3" && width === 390) continue;
+    const group = faults.filter(f => f.id === id);
+    const names = group.map(f => plantName(f, width));
+    const evidence = Object.fromEntries(names.map(name => [name, results[name + id]!]));
+    expect(verdict(group, width, new Set(names), evidence).line).toBe("PLANT " + id + " SEEN | " + width + " | " + names.join(", "));
+    expect(verdict(group, width, new Set(names.slice(1)), evidence).seen).toBe(false);
+    expect(verdict(group, width, new Set(names), { ...evidence, [names[0]!]: [] }).seen).toBe(false);
   }
   log("Verified unchanged, MOVING, mixed properties, missing marks and three repeatable plants");
 }
@@ -1879,6 +1981,8 @@ it.skipIf(!mode && set === undefined)("P05 settings and builder pages match the 
     const environment = process.env.PANEL_ENV ?? "";
     let plan: Plan = {};
     try {
+      if (mode === "after" && new Set(requested.map(f => f.id)).size > 1)
+        throw Error("Run each PLANT in its own worker");
       if (mode === "before") {
         writeFileSync(marker, "null");
         mkdirSync(join(dir, mode, "pages"), { recursive: true });
@@ -1898,20 +2002,20 @@ it.skipIf(!mode && set === undefined)("P05 settings and builder pages match the 
       await documents(mode, pages, failures);
       if (mode === "before" && !failures.length)
         writeFileSync(marker, JSON.stringify({ files: manifest(), plan, planHash: hash(JSON.stringify(plan)), environment }));
-      if (mode === "after" && size === 1280) for (const fault of requested) {
-        const name = "section pages 1280 " + fault.step;
-        if (!planted.has(fault.id)) failures.push("PLANT " + fault.id + " NOT POSSIBLE | " + fault.mark);
-        else if (!detected(fault, findings[name])) failures.push("PLANT " + fault.id + " escaped detection | " + name);
-        else log("PLANT " + fault.id + " DETECTED | " + name);
-      }
+      for (const fault of plantsFor(size)) if (railProbe(fault, size)) await checkRail(fault, size);
     } catch (error) {
       failures.push(owners(Number(set)).join(" ") + " " + size + " " + reason(error));
       throw error;
     } finally {
+      log("PART_SET " + set + " " + size + " " + mode + " " + Math.round((performance.now() - start) / 1000) + "s");
+      for (const id of new Set(plantsFor(size).map(f => f.id))) {
+        const proof = verdict(plantsFor(size).filter(f => f.id === id), size, planted, findings);
+        log(proof.line);
+        if (!proof.seen) failures.push("Missing visual evidence for plant " + id + " at " + size);
+      }
       const report: Report = { states: statesSeen, failures, coverage, plan, environment };
       if (mode === "after") report.findings = findings;
       writeFileSync(reportPath(mode, process.env.JOB_ID ?? set, size), JSON.stringify(report));
-      log("PART_SET " + set + " " + size + " " + mode + " " + Math.round((performance.now() - start) / 1000) + "s");
     }
     expect(failures).toEqual([]);
   } finally { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
