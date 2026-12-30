@@ -263,7 +263,11 @@ for (const width of WIDTHS) {
       }
       let drawingAsked = false;
       await page.route(PREVIEW, async route => {
-        if (!drawingAsked && route.request().method() === "POST") { drawingAsked = true; await drawing.shut; }
+        const request = route.request();
+        if (!drawingAsked && request.method() === "POST" && request.postDataJSON()?.picture_editor && request.postData()?.includes(words)) {
+          drawingAsked = true;
+          await drawing.shut;
+        }
         await route.fallback().catch(() => {});
       });
       await page.clock.fastForward(20_000 - 5000 - 1000);

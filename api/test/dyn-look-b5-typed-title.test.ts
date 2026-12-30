@@ -384,10 +384,13 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       await expect.poll(stored).toEqual({ labels: ["Orange juice", "Two"], size: 27 });
     }, 120_000);
 
+    const refuseSize = () => hold("**/looks/plan", (_method, body) =>
+      body?.part?.questionId === "q_pick" && body.role === ROLE && body.changes?.[KEY] === 27, 500);
+    const sizeFailure = () => here().locator(`[data-look-key="${KEY}"] [data-look-status]`).filter({ hasText: "Not changed. Try again." });
+
     it("Content stays open when a value is refused and through Undo and Redo", async () => {
-      const answer = await hold("**/looks/plan", (_method, body) =>
-        body?.part?.questionId === "q_pick" && body.role === ROLE && body.changes?.[KEY] === 27, 500);
-      const failure = here().locator(`[data-look-key="${KEY}"] [data-look-status]`).filter({ hasText: "Not changed. Try again." });
+      const answer = await refuseSize();
+      const failure = sizeFailure();
       const content = page.locator('[data-insp-entry="part-choice"]:visible [data-insp-tab="Content"]');
       await value("27");
       await expect.poll(answer.held).toBe(1);
@@ -414,6 +417,45 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       await failure.waitFor();
       expect(await size().isVisible()).toBe(true);
       expect(await size().inputValue()).toBe("27");
+    }, 120_000);
+
+    it("Save while Undo reads the panel opens Style on the refused size", async () => {
+      const answer = await refuseSize();
+      answer.go();
+      await value("27");
+      await sizeFailure().waitFor();
+      await tab("Content");
+      await label(0, "Orange juice");
+      const read = await hold("**/looks/plan", (_method, body) =>
+        body.part?.questionId === "q_pick" && body.role === ROLE && !body.changes);
+      try {
+        await act("undo");
+        await expect.poll(read.held).toBe(1);
+        expect(await shown()).toEqual(["One", "Two"]);
+        expect(await size().count()).toBe(0);
+        await page.locator("#lg-section-save").click();
+        await expect.poll(answer.held).toBe(2);
+        // Save has heard the refusal again, but the row for it is still missing.
+        await here().locator("[data-look-status]").filter({ hasText: "Not changed. Try again." }).waitFor({ state: "attached" });
+        await page.locator("[data-insp-save-status]").filter({ hasText: /^Waiting for Different here:/ }).waitFor({ state: "hidden" });
+      } finally { read.go(); }
+      await sizeFailure().waitFor({ state: "attached" });
+      expect(await here().isVisible()).toBe(true);
+      expect(await sizeFailure().isVisible()).toBe(true);
+      expect(await size().inputValue()).toBe("27");
+      expect(stored()).toEqual({ labels: ["One", "Two"], size: undefined });
+
+      // With the rows already there, Save must not leave a reveal for the next Undo.
+      await tab("Content");
+      await page.locator("#lg-section-save").click();
+      await sizeFailure().waitFor();
+      await tab("Content");
+      await label(0, "Apple juice");
+      await act("undo");
+      await sizeFailure().waitFor({ state: "attached" });
+      expect(await here().isVisible()).toBe(false);
+      expect(await shown()).toEqual(["One", "Two"]);
+      expect(stored()).toEqual({ labels: ["One", "Two"], size: undefined });
     }, 120_000);
 
     it("labels typed while a Save runs stay and belong to the next Save", async () => {
