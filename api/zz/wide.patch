@@ -1,0 +1,11 @@
+--- a/api/src/public/leadgen/runtime/engine.ts	2026-12-30 18:18:47.323590474 +0200
++++ b/api/src/public/leadgen/runtime/engine.ts	2026-12-30 18:18:47.323590474 +0200
+@@ -1086,7 +1086,7 @@
+         // Back is never held up and never the press that counts. Only its place is kept: it brings a screen too.
+         const back = near(target, "[data-lg-back]");
+         // The click of a press held up at its pointerdown is held up too, however long the finger stayed.
+-        hold = !back && (click && hold || this.went && presses.some((press) => ev.timeStamp - press.timeStamp < 400 &&
++        hold = !back && (click && hold || this.went && presses.some((press) => ev.timeStamp - press.timeStamp < 1200 &&
+           // An early press has no place (NaN).
+           !(Math.hypot(ev.clientX - press.clientX!, ev.clientY - press.clientY!) > 40))) as boolean;
+         if (hold) {

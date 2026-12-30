@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import { API, EDITOR, VISITOR, openKit } from "./helpers/t02-nothing-lost";
 import { openPlace } from "./helpers/quote-tabs";
+import { reads, readsFirst } from "./helpers/reads-first";
 
 type Kit = Awaited<ReturnType<typeof openKit>>;
 const pictures = "https://pictures.example";
@@ -313,7 +314,11 @@ async function servePictures(page: Page) {
   return requests;
 }
 
-const next = (page: Page) => page.locator("[data-lg-continue]:visible", { hasText: /^Continue$/ }).click();
+/** Every screen here has Continue at the same place, so the visitor reads a new screen before the next press. */
+const next = async (page: Page) => {
+  await reads(page);
+  await page.locator("[data-lg-continue]:visible", { hasText: /^Continue$/ }).click();
+};
 
 describe.each([390, 1280])("T81 page frame at %i", width => {
   let kit: Kit, editor: Page, saved: Awaited<ReturnType<typeof save>>;
@@ -362,6 +367,7 @@ describe.each([390, 1280])("T81 page frame at %i", width => {
     let back: Locator;
     beforeAll(async () => {
       page = await kit.open(width);
+      await readsFirst(page);
       requests = await servePictures(page);
       await page.goto(VISITOR + "/lg/frame");
       await screen(page, "Welcome");

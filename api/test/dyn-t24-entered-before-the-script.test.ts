@@ -481,7 +481,7 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
     }, !later), CASE_MS);
   }
 
-  // At c80f53eb1 the untouched box is empty while the default 1500 is stored: held to the record, and told to the manager.
+  // Since T455 the box shows the stored default from the first entry on (it was empty). It stays a default.
   it(`row 11, ${engine}, an amount with a default, untouched; script arrives; Continue`, () => visiting(engine, "amount", async (v) => {
     const box = v.page.locator('[data-lg-question="q_sum"] input, input[data-lg-question="q_sum"]').first();
     await v.arrives();
@@ -489,7 +489,7 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
     await v.continues();
     const c = await v.came(2, []);
     tell("11, amount (untouched)", engine, c, "box shows " + JSON.stringify(shown));
-    expect({ shown, screen: c.screen, stored: c.stored }).toEqual({ shown: "", screen: 2, stored: { sum: "1500 default_applied" } });
+    expect({ shown, screen: c.screen, stored: c.stored }).toEqual({ shown: "1500", screen: 2, stored: { sum: "1500 default_applied" } });
   }), CASE_MS);
 
   if (engine === "newer") it(`row 12, ${engine}: a town typed over the filled-in one, then reload; script arrives; Continue`, () => visiting(engine, "town", async (v) => {
