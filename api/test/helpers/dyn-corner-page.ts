@@ -19,7 +19,7 @@ export interface Box { x: number; y: number; w: number; h: number }
 export interface Word extends Box { word: string; rows: number }
 export interface Part { box: Box; words: Word[] }
 /** Places count from the window's left edge and from the top of the part above. */
-export interface Snap { missing: string; window: number; document: number; above: Box; aboveWords: Word[]; picture: Box | null; parts: Part[] }
+export interface Snap { missing: string; window: number; document: number; above: Box; /** the text's (or the picture's) own box, without what stands around it */ own: Box; aboveWords: Word[]; picture: Box | null; parts: Part[] }
 
 const WALK = String.raw`const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\s+/g, " ").trim();
   const walk = root => [...root.querySelectorAll("*")].flatMap(e => [e, ...(e.shadowRoot ? walk(e.shadowRoot) : []), ...(e.matches("iframe") && e.contentDocument ? walk(e.contentDocument) : [])]);
@@ -36,7 +36,7 @@ const READ = String.raw`((from, above, parts) => { ${WALK}
     const tops = new Set([...r.getClientRects()].filter(q => q.width > .5).map(q => Math.round(q.top))); return { word: m[0], rows: tops.size, ...box(r.getBoundingClientRect()) }; }));
   // The box a person sees as the part's own: the first one, from the outside in, with a ground, a border or a shadow; else the outermost.
   const seen = e => { const s = view.getComputedStyle(e); return !/^transparent$|, 0\)$|\/ 0\)$/.test(s.backgroundColor) || s.backgroundImage !== "none" || s.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some(k => s["border" + k + "Style"] !== "none" && parseFloat(s["border" + k + "Width"]) > 0); };
-  return { missing: "", window: view.innerWidth, document: root.scrollWidth, above: box(zero), aboveWords: above === "(picture)" ? [] : words(top), picture: above === "(picture)" ? box(top.getBoundingClientRect()) : null,
+  return { missing: "", window: view.innerWidth, document: root.scrollWidth, above: box(zero), own: box(top.getBoundingClientRect()), aboveWords: above === "(picture)" ? [] : words(top), picture: above === "(picture)" ? box(top.getBoundingClientRect()) : null,
     parts: inside.map(ls => { const l = line(ls[0]), outer = roof(l, topLine), chain = l.slice(0, l.indexOf(outer) + 1).filter(e => ls.every(x => line(x).includes(e))).reverse();
       return { box: box((chain.find(seen) ?? outer).getBoundingClientRect()), words: ls.flatMap(words) }; }) };
 })`;
@@ -80,6 +80,13 @@ export async function onPage<T>(s: Stage, slug: string, script: Read<T>, photo =
     } finally { await p.context().close(); } }));
   return { 390: got[0]!, 1280: got[1]! }; }
 
+/** The page at 1280 as it is opened, and again after the window went to 900 and back, without a reload. */
+export async function turned<T>(s: Stage, slug: string, script: Read<T>): Promise<{ first: T; small: T; back: T }> {
+  const p = await s.open(1280, 900) as Tab, to = async (width: number) => { await p.setViewportSize({ width, height: 900 }); await p.waitForFunction(`innerWidth === ${width}`); return still<T>(p, script("")); };
+  try { p.setDefaultTimeout(LIMIT); await p.goto(`https://one.test/lg/${slug}`); await p.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });
+    const first = await still<T>(p, script("")), small = await to(900); return { first, small, back: await to(1280) };
+  } finally { await p.context().close(); } }
+
 /* ---------- a funnel with the parts on its first screen ---------- */
 
 export interface Funnel { section: string; slug: string; edit: string }
@@ -98,6 +105,7 @@ export async function put(s: Stage, parts: Obj[], row?: Obj): Promise<Funnel> {
 export const stage = () => openStage({ seedOffers: false, usVisitor: true, runtimeAssets: true, ordinaryBrowser: true });
 export const box = (type: string, id: string, words: string[]): Obj => ({ type, question_id: id, props: {}, children: words.map((w, i) => text(`${id}_in${i + 1}`, w)) });
 export const PICTURE: Obj = { type: "ImageBlock", question_id: "p_above", props: { logoMediaId: "still-picture.png", alt: "A picture" } };
+export const EDGE: Obj = { ...PICTURE, props: { ...PICTURE.props as Obj, dyn: { picture: { edge_to_edge: true } } } };
 export const TEXT: Obj = text("p_above", LINES);
 
 /* ---------- the panel ---------- */
@@ -114,26 +122,32 @@ export async function edit(s: Stage, at: Funnel): Promise<Ed> { const p = await 
 
 /* ---------- what is true ---------- */
 
-export interface On { corner: string; words: string[]; /** beside each other at 1280 */ cols?: number; /** the words want more than half */ long?: boolean; /** a width of its own */ own?: number }
+export interface On { corner: string; words: string[]; /** beside each other at 1280 */ cols?: number; /** the words want more than half */ long?: boolean; /** a width of its own */ own?: number; /** the width it had without a corner (‘Row width’, an older stored width) still counts */ kept?: boolean }
+/** Whose corner: the whole part above, the picture's own (edge to edge), or the text's own (a ‘Row width’ of its own). */
+export type Whose = "part" | "picture" | "text";
 const say = (b: Box) => `${b.x},${b.y} ${b.w}x${b.h}`, right = (b: Box) => b.x + b.w, low = (b: Box) => b.y + b.h;
 const cover = (a: Box, b: Box) => Math.min(right(a), right(b)) - Math.max(a.x, b.x) > 1 && Math.min(low(a), low(b)) - Math.max(a.y, b.y) > 1;
 
-/** AFTER 1, 2, 3 and 4 in numbers; `b` = the same place without a corner. */
-export function wrongs(a: Snap, b: Snap, on: On[], w: Width): string[] {
-  const bad: string[] = [], up = a.above, half = up.w / 2;
-  if (Math.abs(up.x - b.above.x) > 1 || Math.abs(right(up) - right(b.above)) > 1) bad.push(`the part above goes from ${b.above.x}..${right(b.above)} to ${up.x}..${right(up)}`);
+/** AFTER 1 to 4 and 6 to 10 in numbers; `b` = the same place without a corner. */
+export function wrongs(a: Snap, b: Snap, on: On[], w: Width, whose: Whose = "part"): string[] {
+  const bad: string[] = [], up = whose === "picture" ? a.own : whose === "text" ? { ...a.above, x: b.own.x, w: b.own.w } : a.above;
+  const sides = on.some(o => /left/i.test(o.corner)) && on.some(o => /right/i.test(o.corner)), share = sides ? "a third" : "half", half = up.w / (sides ? 3 : 2);
+  if (Math.abs(a.above.x - b.above.x) > 1 || Math.abs(right(a.above) - right(b.above)) > 1) bad.push(`the part above goes from ${b.above.x}..${right(b.above)} to ${a.above.x}..${right(a.above)}`);
   if (a.document > a.window) bad.push(`the document is ${a.document} wide in a window of ${a.window}`);
   if (a.picture && b.picture && (["w", "h", "x", "y"] as const).some(k => Math.abs(a.picture![k] - b.picture![k]) > 1)) bad.push(`the picture turns from ${say(b.picture)} to ${say(a.picture)}`);
-  a.parts.forEach((part, i) => { const o = on[i]!, m = part.box, name = `‘${o.corner}’ (${say(m)}, above ${say(up)})`, text = Math.max(...part.words.map(x => right(x))) - Math.min(...part.words.map(x => x.x));
-    if (m.w > half + 1) bad.push(`${name}: ${m.w} wide, half of the part above is ${half}`);
-    if (o.own && Math.abs(m.w - o.own) > 1) bad.push(`${name}: ${m.w} wide, its own width is ${o.own}`);
+  a.parts.forEach((part, i) => { const o = on[i]!, own = o.kept ? Math.min(b.parts[i]!.box.w, half) : o.own, m = part.box, name = `‘${o.corner}’ (${say(m)}, above ${say(up)})`, text = Math.max(...part.words.map(x => right(x))) - Math.min(...part.words.map(x => x.x));
+    if (m.w > half + 1) bad.push(`${name}: ${m.w} wide, ${share} of the part above is ${Math.round(half * 10) / 10}`);
+    if (own && Math.abs(m.w - own) > 1) bad.push(`${name}: ${m.w} wide, its own width${o.kept ? ` (${b.parts[i]!.box.w} without a corner, at most ${share})` : ""} is ${Math.round(own * 10) / 10}`);
     if (o.long && m.w < half * .8) bad.push(`${name}: only ${m.w} wide, its long text has room for ${half}`);
-    if (!o.long && !o.own) { const cols = w === 1280 ? o.cols ?? 1 : 1, widest = Math.max(...part.words.map(x => x.w)), most = (cols > 1 ? widest * cols : text) + 80; if (m.w > most) bad.push(`${name}: ${m.w} wide, its content needs at most ${Math.round(most)}`); }
+    if (!o.long && !own) { const cols = w === 1280 ? o.cols ?? 1 : 1, widest = Math.max(...part.words.map(x => x.w)), most = (cols > 1 ? widest * cols : text) + 80; if (m.w > most) bad.push(`${name}: ${m.w} wide, its content needs at most ${Math.round(most)}`); }
     const x = /right/i.test(o.corner) ? right(m) - right(up) : m.x - up.x, y = /top/i.test(o.corner) ? m.y - up.y : low(m) - low(up);
     if (Math.abs(x) > 1 || Math.abs(y) > 1) bad.push(`${name}: not flush, off by ${Math.round(x * 10) / 10} and ${Math.round(y * 10) / 10}`);
     const cut = part.words.filter(q => q.rows > 1 || q.x < m.x - 1 || right(q) > right(m) + 1 || q.y < m.y - 1 || low(q) > low(m) + 1); if (cut.length) bad.push(`${name}: its own words are cut: ${cut.map(q => q.word).join(" ").slice(0, 80)}`);
     const under = a.aboveWords.filter(q => cover(q, m)); if (under.length) bad.push(`${name}: ${under.length} words lie under it: ${under.map(q => q.word).join(" ").slice(0, 80)}`);
-    const beside = a.aboveWords.filter(q => /right/i.test(o.corner) ? right(q) > m.x + 1 : q.x < right(m) - 1); if (beside.length) bad.push(`${name}: ${beside.length} words stand in its room at that side`); });
+    const beside = a.aboveWords.filter(q => /right/i.test(o.corner) ? right(q) > m.x + 1 : q.x < right(m) - 1); if (beside.length) bad.push(`${name}: ${beside.length} words stand in its room at that side`);
+    const line = a.aboveWords.filter(q => Math.min(low(q), low(m)) - Math.max(q.y, m.y) > 1), gap = Math.min(...line.map(q => /right/i.test(o.corner) ? m.x - right(q) : q.x - right(m)));
+    if (gap < 11) bad.push(`${name}: ${Math.round(gap * 10) / 10} px between it and the nearest word beside it, not 12`);
+    if (whose === "text") { const free = Math.min(...a.aboveWords.map(q => /right/i.test(o.corner) ? m.x - right(q) : q.x - right(m))); if (free > 12 + 80) bad.push(`${name}: the words keep ${Math.round(free)} px away from it, its room is wider than the part`); } });
   const cut = a.aboveWords.filter(q => q.rows > 1 || q.x < up.x - 1 || right(q) > right(up) + 1 || q.y < up.y - 1 || low(q) > low(up) + 1);
   if (cut.length) bad.push(`${cut.length} words of the part above are cut or stand outside: ${cut.map(q => q.word).join(" ").slice(0, 80)}`);
   return bad; }
@@ -146,22 +160,34 @@ export function apart(a: Snap, b: Snap, by: number): string {
     || a.aboveWords.map((q, i) => one(`the word ‘${q.word}’ above`, q, b.aboveWords[i]!)).find(Boolean) || a.parts.flatMap((p, i) => p.words.map((q, k) => one(`the word ‘${q.word}’ inside`, q, b.parts[i]!.words[k]!))).find(Boolean) || ""; }
 
 /** Presses the corners, saves, loads anew, and holds page and canvas against the numbers. Gives back every wrong thing. */
-export async function walk(s: Stage, name: string, above: Obj, parts: { part: Obj; words: string[]; cols?: number; long?: boolean; own?: number }[], rounds: string[][], photo = ""): Promise<string[]> {
+export async function walk(s: Stage, name: string, above: Obj, parts: { part: Obj; words: string[]; cols?: number; long?: boolean; own?: number; kept?: boolean; /** ‘Row width’, pressed before the corner */ row?: string }[], rounds: string[][], photo = "", more: { whose?: Whose; /** ‘Row width’ of the part above */ row?: string; /** the window goes 1280, 900, 1280 */ turn?: boolean } = {}): Promise<string[]> {
   const bad: string[] = [], look = read(above.type === "ImageBlock" ? "(picture)" : LINES, parts.map(p => p.words)) as Read<Snap>, at = await put(s, [above, ...parts.map(p => p.part)]), id = (i: number) => parts[i]!.part.question_id as string;
-  const page0 = await onPage<Snap>(s, at.slug, look), p = await edit(s, at);
+  let page0 = await onPage<Snap>(s, at.slug, look); const p = await edit(s, at), whose = more.whose ?? "part";
   try {
-    await drawn(p); const canvas0 = await onCanvas<Snap>(p, look);
+    await drawn(p); let canvas0 = await onCanvas<Snap>(p, look);
     for (const w of WIDTHS) { const d = apart(canvas0[w], page0[w], 2); if (d) process.stdout.write(`CORNER | ${name} | before any press, ${w}, canvas / page apart: ${d}\n`); }
     for (const [i, q] of parts.entries()) if (q.own) { await openPart(p, id(i)); await find(p, "Exact width"); await fill(p, "Exact width", String(q.own)).catch(async () => { await press(p, "Exact width", "px"); await fill(p, "Exact width", String(q.own)); }); await drawn(p); }
+    if (more.row || parts.some(q => q.row)) {
+      const plain = page0; if (more.row) await set(p, "p_above", "Row width", more.row);
+      for (const [i, q] of parts.entries()) if (q.row) await set(p, id(i), "Row width", q.row);
+      await keep(p, at); canvas0 = await onCanvas<Snap>(p, look); page0 = await onPage<Snap>(s, at.slug, look);
+      if (more.row && page0[1280].own.w > plain[1280].own.w - 10) bad.push(`${name}: ‘Row width’ ${more.row} leaves the text above ${page0[1280].own.w} wide`);
+      parts.forEach((q, i) => { if (q.row && page0[1280].parts[i]!.box.w > plain[1280].parts[i]!.box.w - 10) bad.push(`${name}: ‘Row width’ ${q.row} leaves the part ${page0[1280].parts[i]!.box.w} wide`); });
+    }
+    if (whose === "picture") for (const w of WIDTHS) if (page0[w].own.w < page0[w].parts[0]!.box.w + 4) bad.push(`${name}: at ${w} the picture (${page0[w].own.w}) isn't wider than the column (${page0[w].parts[0]!.box.w})`);
+    if (whose !== "part" || parts.some(q => q.kept)) for (const w of WIDTHS) process.stdout.write(`CORNER | ${name} | without a corner | ${w} | page ${page0[w].parts.map(x => say(x.box)).join(" + ")} on ${say(page0[w].own)} | canvas ${canvas0[w].parts.map(x => say(x.box)).join(" + ")} on ${say(canvas0[w].own)}\n`);
     for (const corners of rounds) {
       for (const [i, c] of corners.entries()) await set(p, id(i), SETTING, c);
       await keep(p, at);
       for (const [i, c] of corners.entries()) { const got = await saying(p, id(i)); if (got !== c) bad.push(`${name}: the panel says ‘${got}’, not ‘${c}’`); }
-      const on = corners.map((corner, i): On => ({ corner, words: parts[i]!.words, cols: parts[i]!.cols, long: parts[i]!.long, own: parts[i]!.own }));
+      const on = corners.map((corner, i): On => ({ corner, words: parts[i]!.words, cols: parts[i]!.cols, long: parts[i]!.long, own: parts[i]!.own, kept: parts[i]!.kept }));
       const canvas = await onCanvas<Snap>(p, look), page = await onPage<Snap>(s, at.slug, look, corners === rounds[0] ? photo : "");
       for (const w of WIDTHS) {
         process.stdout.write(`CORNER | ${name} | ${corners.join(" + ")} | ${w} | page ${page[w].parts.map(x => say(x.box)).join(" + ")} on ${say(page[w].above)} | canvas ${canvas[w].parts.map(x => say(x.box)).join(" + ")} on ${say(canvas[w].above)}\n`);
-        bad.push(...wrongs(page[w], page0[w], on, w).map(x => `${name}, page at ${w}: ${x}`), ...wrongs(canvas[w], canvas0[w], on, w).map(x => `${name}, canvas at ${w}: ${x}`));
-        /* A picture is higher on the phone canvas than on the page before any press too: older, not this row's. */ const d = apart(canvas0[w], page0[w], 2) ? "" : apart(canvas[w], page[w], 2); if (d) bad.push(`${name} ${corners.join(" + ")} at ${w}, canvas / page: ${d}`); } }
+        bad.push(...wrongs(page[w], page0[w], on, w, whose).map(x => `${name}, page at ${w}: ${x}`), ...wrongs(canvas[w], canvas0[w], on, w, whose).map(x => `${name}, canvas at ${w}: ${x}`));
+        /* A picture is higher on the phone canvas than on the page before any press too: older, not this row's. */ const d = apart(canvas0[w], page0[w], 2) ? "" : apart(canvas[w], page[w], 2); if (d) bad.push(`${name} ${corners.join(" + ")} at ${w}, canvas / page: ${d}`); }
+      if (more.turn) { const t = await turned<Snap>(s, at.slug, look), d = apart(t.first, t.back, 1);
+        process.stdout.write(`CORNER | ${name} | ${corners.join(" + ")} | window 1280, 900, 1280 | ${[t.first, t.small, t.back].map(x => x.parts.map(y => say(y.box)).join(" + ")).join(" | ")}\n`);
+        if (d) bad.push(`${name}, page after the window went 1280, 900, 1280: ${d}`); bad.push(...wrongs(t.back, page0[1280], on, 1280, whose).map(x => `${name}, page after 1280, 900, 1280: ${x}`)); } }
   } finally { await p.context().close().catch(() => {}); }
   return bad; }

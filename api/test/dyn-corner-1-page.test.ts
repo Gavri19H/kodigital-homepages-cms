@@ -7,11 +7,11 @@ import { renderVariantSectionsHtml } from "../src/public/leadgen/serve";
 import { stored } from "./helpers/t41-stage";
 import { reset, undo } from "./helpers/dyn-t317-pieces";
 import { find } from "./helpers/dyn-t317-table";
-import { apart, box, drawn, edit, everyPart, keep, LINES, onCanvas, onPage, PICTURE, put, read, saying, set, SETTING, stage, TEXT, walk, WIDTHS, type Obj, type Placed, type Read, type Snap, type Stage } from "./helpers/dyn-corner-page";
+import { apart, box, drawn, EDGE, edit, everyPart, keep, LINES, onCanvas, onPage, PICTURE, put, read, saying, set, SETTING, stage, TEXT, walk, WIDTHS, type Obj, type Placed, type Read, type Snap, type Stage } from "./helpers/dyn-corner-page";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import RECORDED from "./fixtures/dyn-corner-1-recorded.json";
 
-const T = 240_000, LONG = "This one has a long line of words inside, far more than there is room for on half of the part above";
+const T = 240_000, AGAIN = "Here stands a second long line with other words, and it wants more than its share of the room as well", LONG = "This one has a long line of words inside, far more than there is room for on half of the part above";
 const card = (id = "p_part", word = "New") => ({ part: box("CardPanel", id, [word]), words: [word] }), columns = () => ({ part: box("Columns", "p_part", ["Left", "Right"]), words: ["Left", "Right"], cols: 2 });
 let s: Stage; beforeAll(async () => { s = await stage(); }, 120_000); afterAll(async () => { await s?.close(); });
 
@@ -22,6 +22,13 @@ it("CORNER b. Card over a Picture", async () => { expect(await walk(s, "Card ove
 it("CORNER b. Columns over a Picture", async () => { expect(await walk(s, "Columns over a Picture", PICTURE, [columns()], [["Bottom right"]])).toEqual([]); }, T);
 it("CORNER b. Card with ‘Exact width’ 120", async () => { expect(await walk(s, "Card, 120 wide", TEXT, [{ ...card(), own: 120 }], [["Top right"]])).toEqual([]); }, T);
 it("CORNER c. Two Cards on two corners of one Text", async () => { expect(await walk(s, "Two Cards", TEXT, [card("p_part", "New"), card("p_part2", "Hot")], [["Top left", "Bottom right"]])).toEqual([]); }, T);
+it("CORNER c. Two Cards with long texts at two sides: a third each", async () => { expect(await walk(s, "Two Cards, long texts", TEXT, [{ ...card("p_part", LONG), long: true }, { ...card("p_part2", AGAIN), long: true }], [["Top left", "Bottom right"]])).toEqual([]); }, T);
+
+it("CORNER f. Card with ‘Row width’ Small, also after the window changed", async () => { expect(await walk(s, "Card, Row width Small", TEXT, [{ ...card(), row: "Small", kept: true }], [["Top right"]], "", { turn: true })).toEqual([]); }, T);
+it("CORNER f. Columns with ‘Row width’ Medium, also after the window changed", async () => { expect(await walk(s, "Columns, Row width Medium", TEXT, [{ ...columns(), row: "Medium", kept: true }], [["Bottom left"]], "", { turn: true })).toEqual([]); }, T);
+it("CORNER f. Card with a width stored by an older version", async () => { const one = card(); expect(await walk(s, "Card, older width 150", TEXT, [{ ...one, part: { ...one.part, layout: { width: { custom_px: 150 } } }, kept: true }], [["Top right"]], "", { turn: true })).toEqual([]); }, T);
+it("CORNER g. Card over a Picture that runs edge to edge", async () => { expect(await walk(s, "Card over an edge-to-edge Picture", EDGE, [card()], [["Top right"], ["Bottom left"]], "card-over-edge-picture", { whose: "picture" })).toEqual([]); }, T);
+it("CORNER h. Card over a Text with ‘Row width’ Small", async () => { expect(await walk(s, "Card over a small Text", TEXT, [card()], [["Top right"], ["Bottom left"]], "card-over-small-text", { whose: "text", row: "Small" })).toEqual([]); }, T);
 
 for (const [name, one, back] of [["Card", card(), "No"], ["Columns", columns(), "Reset"]] as const) it(`CORNER d. ${name}: Undo and ‘${back}’ bring back what stood there`, async () => {
   const look = read(LINES, [one.words]) as Read<Snap>, at = await put(s, [TEXT, one.part]), page0 = await onPage<Snap>(s, at.slug, look), store0 = stored(s, at.section), p = await edit(s, at), bad: string[] = [];
