@@ -769,23 +769,30 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       }
       markShown();
     };
+    async function canDraw(mine: number) {
+      if (turn !== generation || mine !== loads) return false;
+      // Only the request owns the picker. Moving fields still has to wait for blur.
+      picker.disabled = false;
+      if (status.textContent === "Loading…") report("");
+      await idlePanel();
+      return turn === generation && mine === loads;
+    }
     async function load() {
       const mine = ++loads;
       const sameRole = picker.value === showing;
-      picker.disabled = true;
-      report("Loading…");
       const role = showing = picker.value;
       let data: any;
       // An answer can put a value into the section meanwhile: what is drawn is what stands there now.
       let asked;
       do {
+        picker.disabled = true;
+        report("Loading…");
         asked = lookNow();
         data = await plan(qid, partType, funnelId, role);
         // Never move an original field under the caret. Recheck the draft
         // after blur has collected it, including a Tab into another field.
-        await idlePanel();
-      } while (turn === generation && mine === loads && lookNow() !== asked);
-      if (turn !== generation || mine !== loads) return;
+        if (!await canDraw(mine)) return;
+      } while (lookNow() !== asked);
       if (home && (home !== panel.active() || studio.selected()?.question_id !== qid)) return;
       // The press that blurs a list after Reset can switch another row to computer while we wait.
       const twins = home && sameRole ? Array.from<any>(home.querySelectorAll("[data-look-key]:has([data-look-desktop][aria-pressed=true])")).map(row => row.dataset.lookKey) : [];
@@ -842,7 +849,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
           else change(at, key, value);
         },
       }, shell);
-      picker.disabled = tabs.hidden = false;
+      tabs.hidden = false;
       if (home) {
         // Is the picked element the part itself? A fold-out has no Starts and Wait by its look, so timingElement doesn't name its box.
         const own = role === (entry === "part-foldout" ? "group_box" : timingElement(partOf(qid).node));
@@ -876,10 +883,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       }
     }
     async function fail(error: Error) {
-      await idlePanel();
-      if (turn !== generation) return;
+      if (!await canDraw(loads)) return;
       panel.release();
-      picker.disabled = false;
       label.hidden = tabs.hidden = true;
       // A re-read can fail while a change is still waiting for its answer.
       const pending = all().find(h => h.qid === qid && h.role === picker.value && !isTiming(h));
