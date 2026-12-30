@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: [SMALL-1, SMALL-2]
+        set: ["d4cf41d50", "a79bca325"]
     defaults:
       run:
         working-directory: api
@@ -30,17 +30,5 @@ jobs:
       - run: npm ci
       - run: bash scripts/ci/install-browser.sh
       - run: |
-          export SIZE=SMALL SNAP=off
-          one() {
-            bash test/zz-pieces/lay.sh $2 $3
-            echo "MEASURING $1 $2 $3"
-            LABEL=$1 SEEN_AS=$1 HAS=${HAS:-} npx vitest run --maxWorkers=1 --reporter=verbose test/zz-r-why.test.ts 2>&1 || true
-          }
-          bash test/zz-pieces/lay.sh a79bca325 none
-          SEEN_AS=PROVEN-LIVE npx vitest run --maxWorkers=1 --reporter=verbose test/zz-press-speed.test.ts 2>&1 || true
-          one LIVE a79bca325 none
-          one BASE1 d4cf41d50 none
-          one R d4cf41d50 now-R
-          HAS=marks one H d4cf41d50 none
-          HAS=marks one RH d4cf41d50 now-R
-          one BASE2 d4cf41d50 none
+          bash test/zz-pieces/lay.sh ${{ matrix.set }} none
+          SEEN_AS=at-${{ matrix.set }} npx vitest run --maxWorkers=1 --reporter=verbose test/zz-role-list.test.ts 2>&1
