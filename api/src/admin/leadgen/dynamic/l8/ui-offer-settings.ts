@@ -18,19 +18,21 @@ function periodWords({ count, unit }: OfferProduct["interval"]): string {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
-// Also embedded in the editor for unsaved edits and save responses.
+// Also embedded in the editor for unsaved edits and save responses: an empty or unreadable box
+// leaves out its own part of the line, never the rest. A period goes with its price.
 export function shortPlanPrice(product: OfferProduct, renewal?: OfferProduct, currency?: string): string {
   const first = product.first_cents ?? product.regular_cents;
-  const price = (currency ? currency + " " : "") + (first / 100).toFixed(2);
-  if (!renewal && product.interval.unit === "once") return price + " once";
+  const price = Number.isFinite(first) ? (currency ? currency + " " : "") + (first / 100).toFixed(2) : "";
+  if (!renewal && product.interval.unit === "once") return [price, "once"].filter(Boolean).join(" ");
   const next = renewal ?? product;
   const { count, unit } = next.interval;
-  const period = " / " + count + " " + unit + (count === 1 ? "" : "s");
+  const period = Number.isFinite(count) ? " / " + count + " " + unit + (count === 1 ? "" : "s") : "";
   const trial = product.trial_days;
-  const start = trial ? "Trial " + trial + " days, " + price : price + " today";
-  if (trial && next === product && first === next.regular_cents) return start + period;
-  return start + " · " + (trial || next !== product ? "then " : "")
-    + (next.regular_cents / 100).toFixed(2) + period;
+  const start = [trial ? "Trial " + trial + " days" : "", trial || !price ? price : price + " today"].filter(Boolean).join(", ");
+  if (trial && next === product && first === next.regular_cents) return start + (price && period);
+  const rest = Number.isFinite(next.regular_cents)
+    ? (trial || next !== product ? "then " : "") + (next.regular_cents / 100).toFixed(2) + period : "";
+  return [start, rest].filter(Boolean).join(" · ");
 }
 
 function describePlan(product: OfferProduct, renewal: OfferProduct | undefined, currency?: string): string {

@@ -331,7 +331,7 @@ async function priceLine(row: Locator, expected: string, why: string) {
     const boxes = Array.from(range.getClientRects()).filter(r=>r.width>0);
     return { text: el.innerText, single: boxes.length>0 && Math.max(...boxes.map(r=>r.top)) < Math.min(...boxes.map(r=>r.bottom)) };
   }));
-  check(seen.map(line=>[clean(line.text).replaceAll(",",""),line.single]),[[expected,true]],why + " price line in " + clean(await row.innerText()));
+  check(seen.map(line=>[clean(line.text).replace(/(\d),(?=\d{3}\b)/g,"$1"),line.single]),[[expected,true]],why + " price line in " + clean(await row.innerText()));
 }
 async function readPlan(row: Locator, cents: number, id: string, app: string, addon: boolean, why: string, saved = true) {
   const dollars = (cents / 100).toFixed(2);
@@ -571,7 +571,7 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     check(plan,initial.products[0],"checkout plan unchanged");
     check([intro?.regular_cents,intro?.first_cents,trial?.regular_cents,trial?.trial_days,starter?.regular_cents,
       starter?.renews_into,once?.kind,once?.regular_cents],[2499,999,2499,7,999,plan?.key,"one_time",2400],"stored prices");
-    const lines = [recurring(2499),"USD 9.99 today · 24.99 / 4 weeks","Trial 7 days · 24.99 / 4 weeks",
+    const lines = [recurring(2499),"USD 9.99 today · 24.99 / 4 weeks","Trial 7 days, USD 24.99 / 4 weeks",
       "USD 9.99 today · then 24.99 / 4 weeks","USD 24.00 once"];
     const read = async () => {
       check(await plans(page).count(),lines.length,"plans with price lines");
