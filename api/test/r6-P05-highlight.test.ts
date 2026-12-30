@@ -445,13 +445,21 @@ describe("number size: after any short sequence the part has the size given last
     const ui = open(structuredClone(shown.components[0]!));
     const box = () => ui.control("style/exact-number-size", "input");
     let named = start.style?.number_size as string | undefined;
+    let typedExact = false;
     let want: number | undefined = start.look ?? (start.style?.number_size_px as number | undefined) ?? (named ? px[named] : undefined);
     for (const step of steps) {
+      if (step === "leave") {
+        Object.assign(ui.node, ui.client.collect(ui.node).record);
+        ui.client.select(ui.node);
+        // T430.md:20–21 — saving a typed size drops the name. Leaving untouched keeps the original pair.
+        if (typedExact) named = undefined;
+        continue;
+      }
+      typedExact = false;
       if (step === "reset") { ui.field("style/look-for-the-whole-funnel").querySelector("[data-m02-reset]")!.click(); named = want = undefined; }
-      else if (step === "leave") { Object.assign(ui.node, ui.client.collect(ui.node).record); ui.client.select(ui.node); }
       else if (step === "empty") { ui.enter(box(), ""); want = start.look ? undefined : named ? px[named] : undefined; }
       else if (step in names) { ui.press(path, step); named = names[step as keyof typeof names]; want = px[named]; }
-      else { ui.enter(box(), step); want = Number(step); }
+      else { ui.enter(box(), step); want = Number(step); typedExact = true; }
     }
     const sent = { components: [ui.client.collect(ui.node).record] } as any;
     const after = (start.rows ? writePartEdits(partWithoutEchoes(stored, sent, start.rows), partLookEdits(stored, sent, start.rows, true), start.rows) : sent) as any;
