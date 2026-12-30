@@ -1057,8 +1057,8 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
         (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
       decls = [...decls, ["flex", "none"]];
     }
-    // Keep the element's own grid or flex flow. Visibility still owns hide and restore.
-    if (def.id === "answer_list" && c.has("place.layout") && c.get("place.layout") === "row") {
+    // Plain plans wrap at their natural width. Only plan cards get equal columns below.
+    if (def.id === "answer_list" && el.sel !== PLANS && c.has("place.layout") && c.get("place.layout") === "row") {
       decls = [...decls, ["flex-wrap", "nowrap"], ["grid-template-columns", "none"]];
       out.push(rule(forms(scope, el, partScope).map(sel => sel + " > *"), [["flex", "1 1 0"], ["min-width", "0"]]));
     }
