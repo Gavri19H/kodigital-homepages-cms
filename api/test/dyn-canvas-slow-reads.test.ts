@@ -232,6 +232,9 @@ for (const width of WIDTHS) {
       const page = await editor(stage, width);
       await page.clock.install();
       await page.addInitScript(countDrawings);
+      const seen: string[] = [];
+      page.on("requestfailed", r => { seen.push("FAILED " + r.method() + " " + new URL(r.url()).pathname + " " + r.failure()?.errorText); });
+      page.on("response", r => { if (r.status() >= 400) seen.push(r.status() + " " + new URL(r.url()).pathname); });
       const catalogue = await hold(page, r => /\/quotes\?page_size=100&page=1$/.test(r.url()));
       await page.goto(quote.url);
       await isHeld(catalogue, "the opening catalogue");
@@ -248,8 +251,11 @@ for (const width of WIDTHS) {
       expect(await canvas.locator(".lg-frame-slot").count(), "SET-UP: the frame is waiting for the edit").toBe(0);
       const position = await frame.boundingBox();
       expect(position).not.toBeNull();
+      console.log("DIAG0", width, JSON.stringify(await page.evaluate(`({ line: document.querySelector("[data-preview-status]").textContent, typing: window.__LG_INSPECTOR__.studio.typingOnCanvas() })`)), JSON.stringify(seen));
       for (const elapsed of [20_000, 20_000, 5000]) {
         await page.clock.fastForward(elapsed);
+        console.log("DIAG", width, elapsed, JSON.stringify(await page.evaluate(`({ line: document.querySelector("[data-preview-status]").textContent, role: document.querySelector("[data-preview-status]").getAttribute("role"), typing: window.__LG_INSPECTOR__.studio.typingOnCanvas(), stands: window.__LG_INSPECTOR__.studio.canvasStands(), said: window.__said })`)));
+        console.log("DIAGR", JSON.stringify(seen));
         expect(await page.locator("[data-preview-status]").getAttribute("role")).toBe("status");
         expect(await page.locator("[data-preview-retry]").isHidden()).toBe(true);
         expect(await frame.boundingBox()).toEqual(position);
