@@ -2760,8 +2760,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     // Only when it is not there yet: put in again, the field being typed in would lose its place.
     if (style && looks && looks.parentNode !== style) style.appendChild(looks);
   }
-  function seedNewPart(type) {
-    var entry = data.entries[resolveEntry(data.typeMap, { type: type })];
+  // Takes a type, or { type, props } with a tile's own props where parts of several kinds share the type.
+  function seedNewPart(part) {
+    var node = typeof part === 'string' ? { type: part } : part;
+    var type = node.type;
+    var entryId = resolveEntry(data.typeMap, node);
+    var entry = data.entries[entryId];
     var record = {};
     if (!entry) return record;
     var fromDrawing = Object.create(null);
@@ -2781,14 +2785,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     Object.keys(fromDrawing).forEach(function (id) { touch(fresh, id); });
     var props = binderCollect(fresh, fromDrawing, function (id) { return values[id]; }).record.props || {};
     // C-31: the new part's catalogue Animation defaults (a part type the motion group accepts: forTypes "*").
-    var motion = motionSeeds[resolveEntry(data.typeMap, { type: type })];
+    var motion = motionSeeds[entryId];
     if (motion) {
       if (!props.dyn || typeof props.dyn !== 'object') props.dyn = {};
       // A motion key the part's own seeds already wrote (e.g. Question group's hidden_question_appears) is kept.
       props.dyn.motion = Object.assign(cloneRecord(motion), props.dyn.motion);
     }
     // X9 (C-33 / C-31): a new picture-answers part gets the catalogue default Look written (absent draws the plain tile).
-    var looks = lookSeeds[resolveEntry(data.typeMap, { type: type })];
+    var looks = lookSeeds[entryId];
     if (looks) {
       if (!props.dyn || typeof props.dyn !== 'object') props.dyn = {};
       Object.keys(looks).forEach(function (key) { props.dyn[key] = Object.assign({}, looks[key], props.dyn[key]); });
