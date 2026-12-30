@@ -1,3 +1,4 @@
+import { tabMarkScript } from "./fixed-mark";
 import { FLOW_READ_ERROR } from "../dynamic/l12/flow-editor";
 import { SAVE_FETCH } from "../save-fetch";
 import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
@@ -121,6 +122,7 @@ export function studioRecordsScript(): string {
   var inspector = window.__LG_INSPECTOR__;
   if (!inspector) return;
 
+  ${tabMarkScript}
   var olderNames = {
     HeaderBar: 'Header bar', FooterBar: 'Footer bar', TrustBar: 'Trust bar', LogoStrip: 'Logo strip',
     StepIndicator: 'Step counter', ProgressBar: 'Progress bar', HeaderLogo: 'Header logo',
@@ -423,12 +425,7 @@ export function studioRecordsScript(): string {
         if (button && button.getAttribute('aria-selected') === 'true') selected = button;
       });
       if (selected && selected.hasAttribute(mark) && firstShown) {
-        // Open on the first tab that still has a row (the same markup state the tab buttons set).
-        var section = function (button) { return panel.querySelector('[data-insp-tab="' + button.getAttribute('data-insp-tab-btn') + '"]'); };
-        selected.setAttribute('aria-selected', 'false');
-        firstShown.setAttribute('aria-selected', 'true');
-        if (section(selected)) section(selected).hidden = true;
-        if (section(firstShown)) section(firstShown).hidden = false;
+        setOtherTab(panel, firstShown);
       }
       var tabs = panel.querySelector('.studio-tabs');
       if (tabs && !firstShown) tabs.setAttribute(mark, '');

@@ -286,12 +286,14 @@ export function leadgenPageShell(options: {
 // surface use, and the studio's own #lg-preview-theme was measured clipping an
 // operator-authored theme name by +35px at 1280 AND 375 with title=null.
 export function leadgenStandalonePageShell(options: {
+  editor?: "quote" | "studio";
   builder?: boolean;
   content: string;
   styles?: string;
   scripts?: string;
 }): string {
   return adminStandalonePage({
+    leadgenEditor: options.editor,
     title: "LeadGen",
     content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
     styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? editorFontFaces + builderStyles : ""),
