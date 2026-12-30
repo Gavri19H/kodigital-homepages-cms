@@ -19,7 +19,7 @@ export async function until(judge: () => Promise<string>, ms = 10_000): Promise<
 export const sight = (p: Page, words: RegExp, o: { near?: string; bring?: boolean } = {}): Promise<Sight> => p.evaluate(([source, near, bring]) => {
   const w = globalThis as any, d = w.document, walker = d.createTreeWalker(d.body, 4), nodes: { node: any; at: number }[] = [];
   let all = ""; for (let n; (n = walker.nextNode());) { if (n.parentElement.closest("script, style, option, textarea, noscript, template")) continue; nodes.push({ node: n, at: all.length }); all += n.data; }
-  const place = (i: number) => { const k = nodes.findLast((x: any) => x.at <= i)!; return { node: k.node, offset: i - k.at }; };
+  const place = (i: number) => { const k = nodes.filter(x => x.at <= i).at(-1)!; return { node: k.node, offset: i - k.at }; };
   const seen: any[] = [], not: any[] = [], hits = [...all.matchAll(new RegExp(source as string, "g"))];
   hits.forEach((hit, i) => {
     const a = place(hit.index!), b = place(hit.index! + hit[0].length - 1), text = hit[0].replace(/\s+/g, " "), up = a.node.parentElement, range = d.createRange();
