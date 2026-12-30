@@ -2726,6 +2726,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
           (binding.valueMap || []).some(function (option) { return cleared(option.path); })) ||
           binding.kind === 'widget' && binding.owns && binding.owns.length && binding.owns.every(cleared)) {
         showField(control, primary, shown);
+        var pick = fields[control] && fields[control].querySelector('select[data-insp-input]');
+        if (pick && pick.inspectorColours) pick.inspectorColours.sync();
       }
     });
     repaintAbsentRows(paths, primary);
