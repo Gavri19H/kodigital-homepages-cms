@@ -1,0 +1,43 @@
+diff --git a/api/src/public/leadgen/look/css.ts b/api/src/public/leadgen/look/css.ts
+index d6b3f6a628..79477836c4 100644
+--- a/api/src/public/leadgen/look/css.ts
++++ b/api/src/public/leadgen/look/css.ts
+@@ -1283,6 +1283,13 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
+       const key = `motion.${phase}.${value}`;
+       return c.has(key) ? [[`--lg-look-play-${phase}-${value}`, css(c.get(key)!)]] : [];
+     });
++    // The entrance player reads the tagged part itself. These roles can draw only
++    // inside that part, or have no matching element in this variant.
++    if (partScope && phase === "in" && decls.length && ["body_text", "button", "input", "answer_list"].includes(def.id)) {
++      // Keep answer-list waits on the list. Vehicle dropdowns have no list to delay.
++      const host = def.id === "answer_list" ? decls.filter(([key]) => key !== "--lg-look-play-in-delay_ms") : decls;
++      out.push(rule([scoped(scope, partScope)], host));
++    }
+     decls.push(...writeMotion(c, phase));
+     return decls;
+   });
+diff --git a/api/src/public/leadgen/look/motion-played.ts b/api/src/public/leadgen/look/motion-played.ts
+index adf8a20a22..6e1d4982ef 100644
+--- a/api/src/public/leadgen/look/motion-played.ts
++++ b/api/src/public/leadgen/look/motion-played.ts
+@@ -2,8 +2,10 @@ import type { Looks, LookScope, RoleId } from "./shape";
+ 
+ // Which movements the page plays (contract NT-38: a movement that is offered plays). The shape keeps every value, so a stored one stays
+ // valid; the panel offers only these. Entrances and loops are played on the element that IS the part (dynamic/l5/client/motion.ts partHost).
+-const PART: ReadonlySet<string> = new Set(["answer_list", "body_text", "button", "chip", "divider", "group_box", "headline", "info_card", "input", "legal_text",
++const PANEL_PART: ReadonlySet<string> = new Set(["answer_list", "body_text", "button", "chip", "divider", "group_box", "headline", "info_card", "input", "legal_text",
+   "picture", "pinned_bar", "sub_line"]);
++// TextBlock saves helper timing under its own role. Load the player without adding panel controls.
++const PART: ReadonlySet<string> = new Set([...PANEL_PART, "helper_text"]);
+ /** Boxes whose children can come one after another. */
+ const ITEMS: ReadonlySet<string> = new Set(["answer_list", "group_box", "info_card", "pinned_bar"]);
+ /** RQ-P04-01/-02/-03: a save accepts them and the sheet writes them, no script plays them yet (PLAN-P04). Each leaves with the work that plays it. */
+@@ -22,7 +24,7 @@ export function motionPlayed(role: RoleId, key: string, mapped: boolean, scope:
+   if (role === "popup") return phase !== "loop" && PANEL.includes(value);
+   // The page names a group or a card to the player only when that one part has a movement (config-dto.ts), not for a theme's or a funnel's look.
+   if (scope !== "part" && (role === "group_box" || role === "info_card")) return false;
+-  return PART.has(role) && (value !== "stagger_ms" || ITEMS.has(role));
++  return PANEL_PART.has(role) && (value !== "stagger_ms" || ITEMS.has(role));
+ }
+ 
+ /** The choices of one value that play there. Words (one word after another) has no player. */
