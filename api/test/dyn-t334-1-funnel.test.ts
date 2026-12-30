@@ -187,17 +187,20 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     a.way = "late";
     await p.locator("#lg-section-save").click();
     await p.locator("[data-insp-save-all]:visible").click();
+    let loaded!: Promise<unknown>;
     try {
       await expect.poll(() => a.asked[0]?.status, {timeout: 10000}).toBe(200);
       const before = state(r);
       await action(p).click();
       expect(await stands(line(p, "Save the section first, then use its look."))).toBe("");
       unchanged(r,before);
+      a.alive();
     } finally {
-      const loaded = p.waitForEvent("load", { timeout: 15000 });
+      loaded = p.waitForEvent("load", { timeout: 15000 });
+      loaded.catch(() => {}); // awaited below: a red above keeps its own words
       a.release();
-      await loaded;
     }
+    await loaded;
     expect(await dot(p, false, 6000)).toBe("");
     await again(r,p);
     await agree(r,p);
