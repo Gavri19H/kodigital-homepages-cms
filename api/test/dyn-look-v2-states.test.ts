@@ -1,4 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { runInNewContext } from "node:vm";
+import { kindsSource } from "../src/admin/leadgen/look-panel/kinds";
+import { lookPanelKinds, lookPanelRole, type LookPanelRole } from "../src/admin/leadgen/look-panel/model";
+import { lookTabs } from "../src/admin/leadgen/look-panel/shell";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { projectSectionComponents } from "../src/public/leadgen/config-dto";
 import { LOOK_CSS_TABLE } from "../src/public/leadgen/look/css";
@@ -55,6 +60,76 @@ function sheets(saved: Looks, funnel: Looks, part: Looks) {
       partLookSheet(LOOK_SCOPE, nodes, looks.breakpoints, { roles }),
   };
 }
+
+describe("Normal in the theme States tab", () => {
+  const kinds = runInNewContext("(" + kindsSource() + ")");
+  const rows = (root: MiniNode) => root.querySelectorAll("[data-look-key]");
+  const controls = (root: MiniNode) => root.querySelectorAll("input,select,textarea,button");
+
+  function panel(model: LookPanelRole) {
+    const host = miniDocument("<div><fieldset></fieldset></div>").querySelector("fieldset")!;
+    const writes: unknown[][] = [];
+    lookTabs(host, {
+      role: model.role, model, kinds, scope: "theme",
+      values: { "box.fill.colour": "accent", "state.hover.time_ms": 300, "state.hover.curve": "linear" },
+      onChange(key, value) { writes.push([key, value]); },
+    });
+    const open = (group: string) => host.querySelector('[data-look-tab-toggle="' + group + '"]')!.click();
+    const normal = host.querySelector("[data-look-state-group=normal]")!;
+    return { host, writes, open, normal };
+  }
+
+  it("returns the same rows in order and leaves all other state controls intact", () => {
+    let roles = 0, baseRows = 0, baseControls = 0, groups = 0, stateControls = 0;
+    for (const { role } of lookPanelKinds()) {
+      const model = lookPanelRole(role, undefined, "theme");
+      if (!model.tabs.some(tab => tab.group === "state" && tab.keys.length)) continue;
+      const { host, writes, open, normal } = panel(model);
+      const before = rows(host);
+      const parents = before.map(row => row.parentNode);
+      const others = host.querySelectorAll("[data-look-state-group]").filter(group => group !== normal);
+      const snapshot = () => others.map(group => [group.innerHTML, controls(group).map(field => field.value)]);
+      const initial = snapshot();
+      open("state");
+      expect(normal.hidden).toBe(false);
+      expect(rows(normal).length, role).toBeGreaterThan(0);
+      expect(normal.querySelector('[data-look-key^="state."]')).toBeNull();
+      roles++;
+      baseRows += rows(normal).length;
+      baseControls += controls(normal).length;
+      groups += others.length;
+      stateControls += others.flatMap(controls).length;
+      expect(snapshot()).toEqual(initial);
+      open("box");
+      const after = rows(host);
+      expect(after).toHaveLength(before.length);
+      expect(after.every((row, i) => row === before[i] && row.parentNode === parents[i])).toBe(true);
+      expect(writes).toEqual([]);
+    }
+    expect([roles, baseRows, baseControls]).toEqual([16, 164, 557]);
+    expect([groups, stateControls]).toEqual([31, 1010]);
+  });
+
+  it("edits the original Answer card fill only in Normal and keeps it in Box", () => {
+    const { host, writes, open, normal } = panel(lookPanelRole("answer_card", undefined, "theme"));
+    const fill = '[data-look-key="box.fill.colour"] select';
+    const field = host.querySelector(fill)!;
+    open("state");
+    expect(rows(normal)).toHaveLength(10);
+    expect(normal.querySelector(fill) === field).toBe(true);
+    expect(field.value).toBe("accent");
+    host.querySelector("[data-look-states] [data-look-chip=Hover]")!.click();
+    expect(normal.hidden).toBe(true);
+    expect(host.querySelector("[data-look-state-group=hover]")!.hidden).toBe(false);
+    host.querySelector("[data-look-states] [data-look-chip=Normal]")!.click();
+    expect(normal.hidden).toBe(false);
+    field.value = "brand_primary";
+    field.fire("change");
+    expect(writes).toEqual([["box.fill.colour", "brand_primary"]]);
+    open("box");
+    expect(host.querySelector('[data-look-tab="box"] ' + fill)!.value).toBe("brand_primary");
+  });
+});
 
 describe("declared look states", () => {
   it("writes state.stuck.above including zero and each responsive override", () => {

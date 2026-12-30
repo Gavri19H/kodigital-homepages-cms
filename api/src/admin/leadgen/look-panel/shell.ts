@@ -484,6 +484,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
   var openGroup: string = host.getAttribute("data-look-open") || "";
   if (!groups.some(function (group) { return group === openGroup; })) openGroup = groups[0] || "";
   var openers: Array<() => void> = [];
+  var baseRows: Record<string, any> = {};
   var heads: any[] = [];
 
   clear(host);
@@ -620,7 +621,28 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         states[s] = group;
         body.appendChild(group);
       });
-      states.normal.appendChild(el("span", {}, "Normal uses base settings. Set time and curve per state."));
+      var bases: Record<string, string[]> = {
+        fill: ["box.fill.colour"], border_colour: ["box.border.colour"], border_width: ["box.border.width"],
+        text_colour: ["text.colour"], text_weight: ["text.weight"], visible: ["box.visible"],
+        shadow: Object.keys(baseRows).filter(key => key.startsWith("box.shadow.")),
+        above: ["place.above"], min_height: ["size.min_height"], pad_y: ["box.pad.top", "box.pad.bottom"],
+        left: ["place.left"], right: ["place.right"], max_width: ["size.max_width"]
+      };
+      new Set(tab.keys.flatMap(k => bases[k.key.split(".")[2]!] || [])).forEach(function (key) {
+        var row = baseRows[key], slot = el("span", { hidden: "" });
+        if (!row) return;
+        function move(): void {
+          if (openGroup === "state" && !slot.parentNode) {
+            row.parentNode.insertBefore(slot, row);
+            states.normal.appendChild(row);
+          } else if (openGroup !== "state" && slot.parentNode) {
+            slot.parentNode.insertBefore(row, slot);
+            slot.parentNode.removeChild(slot);
+          }
+        }
+        openers.push(move);
+        move();
+      });
     }
     tab.keys.forEach(function (k) {
       if (tab.presets.some(function (p) { return p.pair && p.pair[0] === k.key && p.field !== k.key; })) return; // held by the chips' row
@@ -629,6 +651,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       // The chips' own value where the field edits another one (a minimum height beside the exact height).
       var hiddenKey: string = line && line.preset.pair && line.preset.pair[0] !== k.key ? line.preset.pair[0] : "";
       row.setAttribute("data-look-key", k.key);
+      if (!studioPart && tab.group !== "state") baseRows[k.key] = row;
       var label = el("span", {}, k.label);
       var seconds = studioPart && k.key.endsWith("_ms") && k.control.kind === "number";
       var holder = el("span", { "data-look-input": "" });
