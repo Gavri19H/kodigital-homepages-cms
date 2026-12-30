@@ -332,7 +332,7 @@ for (const source of ["own", "version"]) {
     } finally { update.run(null, variant); }
   });
 }
-for (const kind of ["unassigned", "deleted"]) {
+for (const kind of ["unassigned"]) {
   it(`editor explains ${kind} theme by the changed rows and keeps pending edits`, async () => {
     const h = await b3Setup();
     const initial = kind === "unassigned" ? own : { theme_id: "absent" };
@@ -402,6 +402,25 @@ it("a small base_px keeps the saved theme's field font floor", async () => {
   expect(expected.length).toBeGreaterThan(0);
   expect(read(await page({ ...own, typography: { ...own.typography, base_px: 12 } }))).toEqual(expected);
 });
+
+// Release 2, lane 5: a deleted saved theme counts as none, so the funnel keeps its own values and the edit with them.
+for (const beside of [{}, { palette: { text_primary: "#623187" } }] as Obj[]) {
+  it(`editor stores edits of a funnel whose theme was deleted, ${Object.keys(beside).length ? "beside its own values" : "with none of its own"}`, async () => {
+    const { h, editor } = await inlineEditor({ theme_id: "absent", ...beside });
+    const typography: Obj = {};
+    for (const [id, key] of [["fonts/heading-weight", "headline_weight"], ["sizes/line-height", "line_height"]] as const) {
+      press(editor, id);
+      expect((await editor.inspector.saveOwners()).failed).toEqual([]);
+      await editor.settle();
+      const stored = h.themeJson(h.a) as { typography: Obj };
+      typography[key] = stored.typography[key];
+      expect(typography[key]).toBeTruthy();
+      expect(stored).toEqual({ ...beside, typography });
+      expect(heldPaths(editor)).toEqual([]);
+    }
+    expect(editor.writes().map(w => w.status)).toEqual([200, 200]);
+  });
+}
 
 async function inlineEditor(initial: Obj) {
   const h = await b3Setup();

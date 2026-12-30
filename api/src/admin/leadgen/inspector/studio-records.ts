@@ -1337,11 +1337,17 @@ export function studioRecordsScript(): string {
         }
         var theme = body && body.theme;
         if (quoteEditor && !own(theme, 'theme_id')) return theme || {};
+        // Read as {theme} with a theme_id: that saved theme is deleted. What the funnel keeps beside it is its own look.
+        if (quoteEditor) return isObject(body.own) ? body.own : {};
         var dyn = theme && !own(theme, 'theme_id') && theme.dyn && typeof theme.dyn === 'object' ? theme.dyn : null;
         return dyn ? { dyn: JSON.parse(JSON.stringify(dyn)) } : {};
       },
       saved: function (reply, next, row, paths) {
-        if (!funnelValues(row, paths)) return this.read(reply);
+        if (!funnelValues(row, paths)) {
+          // The funnel's own theme took the deleted one's place: the next save compares with that one.
+          if (row.savedThemeGone && reply && !themeId(reply.theme)) row.theme_json = reply.theme;
+          return this.read(reply);
+        }
         ownValues = isObject(reply && reply.own) ? reply.own : {};
         showToastWayBack();
         return withOwnValues(savedItem, ownValues);
@@ -1425,11 +1431,13 @@ export function studioRecordsScript(): string {
       body: function (record, before, paths, row, current) {
         // A screen opened on a preset keeps its bindings after a local copy.
         // The dyn-only edit below still uses the server's group merge.
-        if (current && !themeId(current.theme) && paths.some(function (path) {
+        // A deleted saved theme likewise: the funnel's own values take its place, with this edit among them.
+        var gone = current && row.savedThemeGone && themeId(current.theme);
+        if (current && (gone || !themeId(current.theme)) && paths.some(function (path) {
           return !isName(path) && path.split('.')[0] !== 'dyn';
         })) {
           checkInlineTheme(record, paths);
-          return inlineThemeBody(current.theme || {}, record, paths);
+          return inlineThemeBody((gone ? current.own : current.theme) || {}, record, paths);
         }
         var body = savedThemeBody(record, before);
         if (!before || own(before, 'id')) {
