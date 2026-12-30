@@ -81,12 +81,16 @@ export async function buildRuntimeBundle(): Promise<RuntimeBundle> {
     plugins: [{
       name: "strip-leadgen-dynamic-sites",
       setup(build) {
-        build.onLoad({ filter: /[/\\]src[/\\]public[/\\]leadgen[/\\]runtime[/\\].*\.ts$/ }, ({ path }) => ({
-          contents: readFileSync(path, "utf8")
-            .replace(/^[ \t]*\/\*LG_DYN\*\/[\s\S]*?\/\*END_LG_DYN\*\/[ \t]*\r?\n/gm, "")
-            .replace(/^\/\/\/ <reference path="\.\/dyn-globals\.d\.ts" \/>\r?\n/gm, ""),
-          loader: "ts",
-        }));
+        build.onLoad({ filter: /[/\\]src[/\\]public[/\\]leadgen[/\\]runtime[/\\].*\.ts$/ }, ({ path }) => {
+          // The line ends stay, so a mark left over is named with its own line.
+          const contents = readFileSync(path, "utf8")
+            .replace(/^[ \t]*\/\*LG_DYN\*\/[\s\S]*?\/\*END_LG_DYN\*\/[ \t]*\r?\n/gm, (part) => part.replace(/[^\n]+/g, ""))
+            .replace(/^\/\/\/ <reference path="\.\/dyn-globals\.d\.ts" \/>\r?$/gm, "");
+          const errors = contents.split("\n").flatMap((lineText, i) => /\/\*(END_)?LG_DYN\*\//.test(lineText)
+            ? [{ text: "LG_DYN mark left in the plain engine: the opening mark must begin its line, the closing mark must end one", location: { file: path, line: i + 1, lineText } }]
+            : []);
+          return { contents, loader: "ts" as const, errors };
+        });
       },
     }],
     bundle: true,
