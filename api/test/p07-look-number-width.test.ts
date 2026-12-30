@@ -18,7 +18,8 @@ const LONGEST: Field[] = [["box", "box.border.width", 20], ["box", "box.shadow.s
   ["size", "size.min_height", 2000]];
 // One answer has no movement of its own (look/motion-played.ts): these boxes are offered on the whole list.
 const DELAY = "motion.in.delay_ms";
-const LONGEST_MOTION: Field[] = [["motion", "motion.in.distance", -400], ["motion", DELAY, 30000]];
+const DISTANCE = "motion.in.distance";
+const LONGEST_MOTION: Field[] = [["motion", DISTANCE, -400], ["motion", DELAY, 30000]];
 const longestByRole = [["answer_card", LONGEST], ["answer_list", LONGEST_MOTION]] as const;
 let db: CatalogueDb, ui: Awaited<ReturnType<typeof adminBrowser>>;
 
@@ -99,14 +100,39 @@ it.each([BORDER, ...LONGEST, ...LONGEST_MOTION])("Studio shell separates %s fiel
   const doc = miniDocument('<div data-builder-studio><div data-insp-entry="part-choice"><div id="panel"></div></div></div>');
   const host = doc.querySelector("#panel")!;
   const role = group === "motion" ? "answer_list" : "answer_card";
-  lookTabs(host, { role, model: lookPanelRole(role), values: {}, grey: { [key]: value }, onChange() {} });
+  // A distance with no override uses the unit list below. Only an explicit px value has a box.
+  const values = key === DISTANCE ? { [key]: value } : {};
+  lookTabs(host, { role, model: lookPanelRole(role), values, grey: { [key]: value }, onChange() {} });
   const input = host.querySelector(`[data-look-key="${key}"] input[type="number"]`)!;
-  expect(input.getAttribute("placeholder")).toBe(key === DELAY ? "30" : String(value));
+  if (key === DISTANCE) expect(input.value).toBe(String(value));
+  else expect(input.getAttribute("placeholder")).toBe(key === DELAY ? "30" : String(value));
   const siblings = input.parentNode!.children;
   const unit = siblings[siblings.indexOf(input) + 1]!;
   expect(unit.tagName).toBe("SPAN");
   expect(unit.textContent).toBe(key === DELAY ? "s" : "px");
   expect(unit.hasAttribute("hidden")).toBe(false);
+});
+
+it.each([DISTANCE, "motion.out.distance"])("shows inherited %s in px before a local choice", key => {
+  const doc = miniDocument('<div data-builder-studio><div data-insp-entry="part-choice"><div id="panel"></div></div></div>');
+  const host = doc.querySelector("#panel")!, onChange = vi.fn();
+  lookTabs(host, { role: "answer_list", model: lookPanelRole("answer_list"), values: {}, grey: { [key]: -400 }, onChange });
+  const field = host.querySelector(`[data-look-key="${key}"]`)!;
+  const list = () => field.querySelector('select[aria-label="Unit"]')!;
+  expect(list().value).toBe("");
+  expect(list().querySelectorAll("option").map(o => o.textContent)).toEqual(["Theme: -400 px", "px", "Own", "Screen"]);
+  expect(field.querySelector("input")).toBeNull();
+  const choose = (label: string) => {
+    list().value = list().querySelectorAll("option").find(o => o.textContent === label)!.value;
+    list().fire("change");
+  };
+  choose("px");
+  expect(field.querySelector('input[type="number"]')!.value).toBe("");
+  expect(onChange).not.toHaveBeenCalled();
+  for (const label of ["Own", "Screen"]) {
+    choose(label);
+    expect(onChange.mock.calls.at(-1)?.slice(0, 2)).toEqual([key, label.toLowerCase()]);
+  }
 });
 
 const panel = () => ui.page.locator('[data-studio-module="different-here"]');
@@ -128,7 +154,7 @@ async function openPanel(width: number, theme: Field[], role = "answer_card") {
   await panel().locator("[data-here-role]").selectOption(role, { timeout: 10000 });
   await row(theme[0]![1]).waitFor({ state: "attached", timeout: 10000 });
 }
-async function show([group, key]: Field) {
+async function show([group, key, value]: Field) {
   if (group === "motion") await entry().locator('[data-insp-tab-btn="Animation"]').click();
   // The selected part's Timing editor owns the delay and displays milliseconds as seconds.
   if (key === DELAY) {
@@ -140,6 +166,22 @@ async function show([group, key]: Field) {
       if (node.tagName === "DETAILS") node.setAttribute("open", "");
     }
   });
+  if (key === DISTANCE) {
+    const list = row(key).locator('select[aria-label="Unit"]');
+    const bar = row(key).locator('[data-choice-bar][aria-label="Unit"]');
+    await row(key).scrollIntoViewIfNeeded();
+    expect(await box(key).count()).toBe(0);
+    const label = `Theme: ${value} px`;
+    if (await bar.isVisible()) {
+      expect(await bar.locator('[aria-pressed="true"]').innerText()).toBe(label);
+      await bar.getByRole("button", { name: "px", exact: true }).click();
+    } else {
+      expect(await list.locator("option:checked").textContent()).toBe(label);
+      await list.selectOption({ label: "px" });
+    }
+    await box(key).fill(String(value));
+    await box(key).press("Tab");
+  }
   await box(key).waitFor({ state: "visible", timeout: 10000 });
   await box(key).scrollIntoViewIfNeeded();
 }
@@ -218,7 +260,8 @@ describe.each([390, 1280])("at %i", width => {
       for (const field of fields) {
         await show(field);
         const [, key, value] = field;
-        if (key === DELAY) expect(await box(key).inputValue()).toBe("30");
+        if (key === DISTANCE) expect(await box(key).inputValue()).toBe(String(value));
+        else if (key === DELAY) expect(await box(key).inputValue()).toBe("30");
         else {
           expect(await box(key).inputValue()).toBe("");
           expect(await box(key).getAttribute("placeholder")).toBe(String(value));

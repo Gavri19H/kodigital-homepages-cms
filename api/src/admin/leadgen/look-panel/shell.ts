@@ -91,6 +91,11 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     if (value === undefined) return "";
     if (typeof value === "boolean") return value ? "on" : "off";
     if (typeof value === "number") {
+      // A list like px / Own / Screen has one numeric unit, even before a local choice.
+      if (control?.kind === "switch") {
+        var numbers = control.alts.filter(function (alt: any) { return alt.kind === "number"; });
+        if (numbers.length === 1) control = numbers[0];
+      }
       var unit = control && control.kind === "number" ? control.unit : "";
       return value + (unit ? (unit === "%" || unit === "x" ? unit : " " + unit) : "");
     }
