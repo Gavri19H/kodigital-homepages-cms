@@ -1,0 +1,15 @@
+diff --git a/api/src/admin/leadgen/ui-section-studio.ts b/api/src/admin/leadgen/ui-section-studio.ts
+index deda477b0..f760b806d 100644
+--- a/api/src/admin/leadgen/ui-section-studio.ts
++++ b/api/src/admin/leadgen/ui-section-studio.ts
+@@ -4948,9 +4948,7 @@ ${ENGINE_WAY_SCRIPT}
+     if (typeof setTimeout !== 'function') return;
+     setTimeout(function () {
+       var now = document.activeElement;
+-      // A text open on the canvas is in another document: its letters don't reach this page, so open counts as typing.
+-      var types = typeof inlineEditing !== 'undefined' && inlineEditing ||
+-        typedSince && now && now.matches && now.matches('input,textarea,[contenteditable]');
++      var types = typedSince && now && now.matches && now.matches('input,textarea,[contenteditable]');
+       if (!line.hidden && !types && !studio.fieldShown && line.scrollIntoView) { line.scrollIntoView({ block: 'nearest' }); }
+     }, 0);
+   }
