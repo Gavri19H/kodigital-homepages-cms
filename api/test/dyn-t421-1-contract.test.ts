@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, it } from "vitest";
 import { FLOW_MESSAGE } from "../src/admin/leadgen/dynamic/l12/flow-editor";
@@ -37,15 +37,38 @@ describe("piece 1", () => {
     check("Open After",wrong,"only outcomes, with other settings before After",!wrong.length);
   });
   // A registry entry must contribute a selector to the shared sheet. A list in a comment cannot satisfy this.
+  // The pop-up's speed stands in a tab of the side panel: the line of that panel covers it (measured in dyn-t421-1-shared).
   const places: [number,Record<string,RegExp>][]=[
     [22,{frame:/el-entry|el-row/,panel:/entry-fields/,connections:/connect|integration|conn-|draw-line/,flow:/flow|l12/,progress:/progress|step/}],
-    [23,{frame:/el-unit|el-px|el-pixel|el-size/,panel:/look-control|part-px|insp-unit|part-pixel/,themes:/theme|th-size/,checkout:/checkout|wait|account/,timing:/timing|timeline/,popup:/popup|pop-up|speed/}],
+    [23,{frame:/el-unit|el-px|el-pixel|el-size/,panel:/look-control|part-px|insp-unit|part-pixel/,themes:/theme|th-size/,checkout:/checkout|wait|account/,timing:/timing|timeline/,popup:/data-builder-studio\] :is\(\[data-insp-tab\]/}],
     [24,{themes:/lg-fold/,progress:/progress/,templates:/tpl|template/,connections:/connect|integration|conn-/,events:/event/,settings:/settings/,rules:/rule/,flow:/flow|l12/,offers:/offer/,manager:/theme/}],
     [25,{frame:/el-sw/,panel:/studio-switches|insp-type=.?(toggle)|insp-toggle/,connections:/connect|integration|conn-/,settings:/settings/,rules:/rule/,offers:/offer/,picture:/picture|edge-to-edge/}],
   ];
+  // THE NAMES OF THE LISTS: each class, id and mark in them is made somewhere in src/admin. A selector, a comment and panel-pieces.ts itself don't make it.
+  const admin=new URL("../src/admin/",import.meta.url), PIECES="leadgen/panel-pieces.ts";
+  const code=(text:string)=>text.replace(/^\s*\/\*[\s\S]*?\*\//gm,"").replace(/(^|\s)\/\/.*$/gm,"");
+  let all="";
+  const made=()=>all||=(readdirSync(admin,{recursive:true}) as string[]).filter(f=>f.endsWith(".ts")&&f!==PIECES).map(f=>code(readFileSync(new URL(f,admin),"utf8"))).join("\n");
+  const LISTS:Record<number,string[]>={22:["entry","entryLine"],23:["unit","numberPlaces"],24:["notFolds","foldPlaces"],25:["switches"]};
+  // The page writes these two from the catalogue.
+  const fromCatalogue:Record<string,()=>string[]>={"data-insp-entry":()=>CATALOGUE.map(e=>e.id),"data-insp-type":()=>CATALOGUE.flatMap(e=>e.controls.map(c=>c.t))};
+  const nowhere=(name:string)=>{
+    const [,attr,op,value]=name.match(/^\[([\w-]+)(?:([*^]?=)([\w-]+))?\]$/)??[];
+    if(!new RegExp("(?<![.#\\[\\w-])"+(attr??name.slice(1))+"(?![\\w-])").test(made()))return true;
+    if(!value)return false;
+    const values=[...made().matchAll(new RegExp("(?<![\\[\\w-])"+attr+"(?:=\\\\?[\"']?|[\"'],\\s*[\"']|[\"']?:\\s*[\"'])([\\w-]+)","g"))].map(m=>m[1]!).concat(fromCatalogue[attr!]?.()??[]);
+    return !values.some(v=>op==="="?v===value:op==="^="?v.startsWith(value):v.includes(value));
+  };
   for (const [n,placesOf] of places) it(row(n)+" shared list",()=>{
     const selectors = panelPieces.replace(/\{[^}]*\}/g," ");
     const missing=Object.entries(placesOf).filter(([,pattern])=>!pattern.test(selectors)).map(([name])=>name);
     check("Read panel-pieces selectors",missing,"all named places represented in the shared sheet",!missing.length);
+    const file=code(readFileSync(new URL(PIECES,admin),"utf8")), wrong:string[]=[];
+    for(const list of LISTS[n]!){
+      const text=file.match(new RegExp("const "+list+" = (\\[[\\s\\S]*?\\n\\]|.*);"))?.[1]??"";
+      const names=[...new Set(text.replace(/\$\{\w+\}/g," ").match(/[.#][a-z][\w-]*|\[[a-z][\w-]*(?:[*^]?=[\w-]+)?\]/g))];
+      wrong.push(...(names.length?names.filter(nowhere):["no names"]).map(name=>list+": "+name));
+    }
+    check("Look up each name of the lists in src/admin",wrong,"each is made there",!wrong.length);
   });
 });
