@@ -35,9 +35,10 @@ describe.skipIf(!hasSqlite)("release 2: Look after Reset", () => {
     return (list ? [list.selectedOptions[0]?.label ?? ""] : [...e.querySelectorAll('button[aria-pressed="true"]')].filter((x: any) => x.checkVisibility()).map((x: any) => x.textContent)).map((x: string) => x.trim()) as string[];
   });
   const shows = async (p: Tab, name: string) => { const got = await now(p); return JSON.stringify(got) === JSON.stringify([name]) ? "" : `Look should show ${name}, saw ${JSON.stringify(got)}`; };
-  const own = async (p: Tab) => (await seenRow(p, LOOK)).evaluate((e: any) => { // the fault of the find, planted
+  // The fault of the find, planted: the picked entry the check reads says 'Own'. An entry added to the list doesn't hold: the page puts its own pick back at once.
+  const own = async (p: Tab) => (await seenRow(p, LOOK)).evaluate((e: any) => {
     const list = [...e.querySelectorAll("select")].find((x: any) => x.checkVisibility()) as any;
-    if (list) { const o = e.ownerDocument.createElement("option"); o.textContent = "Own"; list.append(o); o.selected = true; } else e.querySelector('button[aria-pressed="true"]').textContent = "Own";
+    if (list) { const o = list.selectedOptions[0]; o.textContent = "Own"; o.removeAttribute("label"); } else [...e.querySelectorAll('button[aria-pressed="true"]')].find((x: any) => x.checkVisibility()).textContent = "Own";
   });
   const reset = async (p: Tab) => { await pressIn(p, LOOK, "Reset"); };
   const saved = async (look: () => string | undefined, wanted: string | undefined) => expect.poll(() => look() ?? "nothing", { message: "the stored look", timeout: 10_000 }).toBe(wanted ?? "nothing");
