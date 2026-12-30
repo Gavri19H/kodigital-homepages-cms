@@ -18,7 +18,6 @@ import { MAP_ROWS } from "../src/public/leadgen/look/map"
 import { previewRequestBody } from "../src/admin/leadgen/studio/preview"
 const mapping = new Map(MAP_ROWS.map(row => [row.control, row]))
 const widths = [1280, 390] as const
-const groupCount = 16
 type Width = typeof widths[number]
 const partTabs = ["Content", "Style", "Animation", "Show when"]
 const sectionTabs = ["Content", "Timing", "Show when"]
@@ -96,8 +95,15 @@ const viewEntries = new Set(["part-answers-table", "part-answer-toast", "part-po
 const kinds = sample.screens.map(x => x.entry).filter(e => e.startsWith("part-") && e !== "part-defaults")
 const samples = [...kinds, "step", "badge"]
 const sweepParts = [...samples, "Section"]
-const groupSize = Math.ceil(sweepParts.length / groupCount)
-const groupParts = (group:number) => sweepParts.slice(group*groupSize,(group+1)*groupSize)
+// Four neighbours share a sample page (groupedFixture). A case judges all four, or
+// fewer where four take over about 100 seconds: the key is the first of the four.
+const pageSize = 4
+const caseSize: Record<string, number> = {"part-button":1,"part-yes-no":2,"part-date":2,"part-address":2,"part-car":2,
+  "part-headline":2,"part-iconlist":2,"part-create-account":2}
+const slices = (list:string[], size:number) => Array.from({length:Math.ceil(list.length/size)},(_,i)=>list.slice(i*size,(i+1)*size))
+const groups = slices(sweepParts,pageSize).flatMap(four=>slices(four,caseSize[four[0]!] ?? pageSize))
+const groupCount = groups.length
+const groupParts = (group:number) => [...groups[group]!]
 const twiceFor=new Set(["part-headline","part-choice","part-card","part-answer-toast","Section"])
 const location = new Map<string, { screen: string; qid: string }>()
 const keyOf = (part: string) => part.replace(/^part-/, "")
@@ -106,7 +112,8 @@ for (const width of widths) describe(width + "px", () => {
   const sampleCase = (name:string, part:string, tab:string, work:(p:Studio)=>Promise<void>) =>
     caseOf(name,async()=>{ const p = await pick(width,part,tab); await work(p); noSaves(p) })
   if (width===390) sampleCase("T115.1 row 2 Title tabs fit","Title","Content",p=>tabs(p,partTabs))
-  for (const [row, title, key] of [
+  // Group by group: a machine that runs only a piece of this file walks few groups again.
+  for (let group = 0; group < groupCount; group++) for (const [row, title, key] of [
     ["1.1", "all Layers picks fit the 270px panel", "fit"],
     ["1.3", "ordered nonempty tabs and no note-only Step style", "tabs"],
     ["1.7", "twice pressed tabs stay picked without saves", "press"],
@@ -125,17 +132,14 @@ for (const width of widths) describe(width + "px", () => {
   ] as const) {
     if (row === "1.1" && width !== 1280) continue
     const [task, n] = row.split(".")
-    for (let group = 0; group < groupCount; group++) {
-      if(key==="press" && !groupParts(group).some(part=>twiceFor.has(part))) continue
-      // The first metric owns each independent editor. Subsequent rows only
-      // read the completed report. Vitest joins this concurrent block first.
-      const runGroup = key===(width===390 ? "tabs" : "fit") ? it.concurrent : it
-      runGroup("T115." + task + " row " + n + " " + title + " group " + (group + 1), async ({signal}) => {
-        const report = await allParts(width, group, signal)
-        if (report[key].size) throw Error(title + " — " + JSON.stringify(
-          [...report[key]].map(([fault,parts])=>({parts:[...parts],fault}))))
-      }, 600_000)
-    }
+    if(key==="press" && !groupParts(group).some(part=>twiceFor.has(part))) continue
+    // The first metric to run walks the group, later rows only read its report.
+    // One walk at a time: side by side each case also waits for the others.
+    it("T115." + task + " row " + n + " " + title + " group " + (group + 1), async ({signal}) => {
+      const report = await allParts(width, group, signal)
+      if (report[key].size) throw Error(title + " — " + JSON.stringify(
+        [...report[key]].map(([fault,parts])=>({parts:[...parts],fault}))))
+    }, 600_000)
   }
   caseOf("T115.1 row 4 Which funnel has space before the panel heading",async()=>{
     const place=await makeLive(false)
@@ -1067,7 +1071,7 @@ function groupedFixture() {
   for (const [index, id] of samples.entries()) {
     const source = fixture.screens.find(x => x.entry === id)!
     const node = (source.section.content_json as Obj).components[1]
-    const group = Math.floor(index / groupSize)
+    const group = Math.floor(index / pageSize)
     if (!single.has(id) && !leaders.has(group)) leaders.set(group, id)
     const screen = single.has(id) ? id : leaders.get(group)!
     location.set(id, { screen, qid: node.question_id })
