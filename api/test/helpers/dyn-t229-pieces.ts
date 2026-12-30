@@ -1,3 +1,4 @@
+import * as S941 from "./s941";
 // @ts-nocheck
 import type { Locator, Page } from "playwright";
 import { EDITOR, type Stage, type Tab } from "./t39-stage";
@@ -88,6 +89,7 @@ export async function answers(s: Stage, p: Tab, mine: Mine, refusal = () => Resp
     it.way = "right"; // one press, one answer: the next Save is an ordinary one again
     const one: Asked = { way, path: u.pathname, body, match: headers["if-match"] ?? "", status: 0 };
     const held = way === "late" ? new Promise<void>(done => { it.release = done; }) : null;
+    if (held) S941.held("late", "t334", r);
     it.asked.push(one); p.sent.push({ method: r.method(), path: u.pathname + u.search, status: 0, body });
     const reply = way === "refused" ? refusal() : await s.ask(u.pathname + u.search, { method: r.method(), headers, body });
     const words = await reply.text(); one.status = p.sent.at(-1)!.status = reply.status; // from here on it is stored

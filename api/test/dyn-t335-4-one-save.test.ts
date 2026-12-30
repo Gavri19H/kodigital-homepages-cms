@@ -1,3 +1,4 @@
+import * as S941 from "./helpers/s941";
 // T335.4. One press saves once: Row width of Button. Counted on the wire: every PATCH of this section the page sends.
 import { afterAll, describe, it } from "vitest";
 import { exactWait } from "./helpers/page-ready";
@@ -50,6 +51,7 @@ for (const width of [390, 1280] as Width[]) describe(width + "px", () => {
       if (a.asked[0]?.status !== 200) throw Error("no stored PATCH to hold");
       await exactWait(p, 1500); // Cover the full first second even on a fast store, independent of network rest.
       if (await line(p, "Saved.").count()) red.push("Saved. stands before the answer");
+      await S941.slow("late"); S941.said("late");
       a.release(); await line(p, "Saved.").waitFor({ timeout: 8000 }).catch(() => red.push("no Saved."));
       if (await p.evaluate("sessionStorage.getItem('earlySaved')")) red.push("Saved. appeared while the answer was held");
     }

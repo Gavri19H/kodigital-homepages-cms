@@ -1,3 +1,4 @@
+import * as S941 from "./helpers/s941";
 // T143.1 — a refused page move must be rolled back in just its own funnel.
 // Adapted from T139's five-screen fixture. Only the first version PUT is intercepted.
 import { afterAll, beforeAll, describe, it } from "vitest";
@@ -118,6 +119,7 @@ async function visit(width:number, reply=first, many=false, pending=false) {
       puts.push(attempt);
       log.set(request,attempt);
       if (puts.length>1) return route.fallback();
+      if (pending) S941.held("put", "t143 page PUT "+width, request);
       if (pending) await gate;
       await route.fulfill(reply);
     });
@@ -327,6 +329,7 @@ async function overlap(v:Visit, side:Side) {
     same(v.read(),v.initial,"no placement written while held");
     findings.push(...await dot(p,"pending"));
     await picture(p,title+"-pending");
+    await S941.slow("put"); S941.said("put");
     v.release();
     await answered(v,1);
     findings.push(...await feedback(p,true,side));
@@ -768,9 +771,9 @@ function design(width:number, screen:Screen, state:State) {
     afterAll(async()=>{
       if (!v) return;
       try {
-        if (state==="pending") { v.release(); await answered(v,1); }
+        if (state==="pending") { await S941.slow("put"); S941.said("put"); v.release(); await answered(v,1); }
       } finally { await v.close(); }
-    },15000);
+    },15000+Number(process.env.S941_SLOW_MS||0));
     for (const rule of rules) it("Design "+rule+" "+where,async()=>{
       await prove(v,screen,state,region,rule,where);
       const red=found.filter(f=>f.rule===rule || f.rule==="Clear");
@@ -801,7 +804,7 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     catch (e) {
       throw new Error(String(e)+" — "+JSON.stringify({puts:v.puts,stored:v.read(),board:await seen(v.p),errors:v.p.said}));
     } finally { await v.close(); }
-  },30000);
+  },30000+Number(process.env.S941_SLOW_MS||0));
   for (const screen of ["screens-pages","top-screens"] as const)
     for (const state of ["open","many","pending","refused","saved-empty","west"] as const)
       design(width,screen,state);
