@@ -194,6 +194,10 @@ export function renderOneTap(
         mount(child, request, callbacks) {
           Object.defineProperty(request, "revisedAddon", { value: revisedAddon, configurable: true });
           provider.mount(child, request, {
+            retryAddon() {
+              if (child.isConnected && current()) lock(true);
+              callbacks.retryAddon?.();
+            },
             success(result: PaymentSuccess) {
               receipt = { ...result, addonName: result.addonName ?? product!.name };
               callbacks.success(receipt);

@@ -50,7 +50,7 @@ function openPage(options: {
   route?: Route; paypro?: boolean; email?: boolean; account?: boolean; emitMoments?: boolean;
   texts?: Record<string, string>; preparedCurrency?: string; refreshIssuer?: string;
   amountCents?: number; currency?: string; href?: string; storage?: Map<string, string>; listPrices?: Record<string, number>;
-  returned?: (result: Fields) => void; autoMount?: boolean;
+  returned?: (result: Fields) => void; autoMount?: boolean; beforePrepare?: () => Promise<void>;
   previous?: Fields; respond: Respond;
 }) {
   const { route, paypro, email } = options;
@@ -66,6 +66,7 @@ function openPage(options: {
       method: init.method ?? "GET", raw: init.body, body: init.body ? JSON.parse(String(init.body)) as Fields : {} };
     calls.push(call);
     if (call.url === location.origin + pay + "prepare") {
+      await options.beforePrepare?.();
       return Response.json({
         provider: paypro ? "paypro" : "stripe", mode: "test", identity: email ? "email" : "app_account",
         productKind: "addon", addonRoute: route, amountCents: options.listPrices?.[String(call.body.price_list_id)] ?? 2400, currency: options.preparedCurrency ?? "usd",
@@ -141,7 +142,7 @@ function openPage(options: {
     window.Stripe = Stripe;
     document.head!.querySelector("script")!.fire("load");
   }
-  return { ...mount(options.autoMount), mount, calls, ids, document, location, engineUrl, storage, moments, trace, readyWrites, Stripe,
+  return { ...mount(options.autoMount), mount, calls, ids, document, location, engineUrl, storage, moments, trace, readyWrites, Stripe, runtime, engine, sandbox,
     elements, nextAction, confirmPayment, retrievePaymentIntent, loadSdk };
 }
 
@@ -236,6 +237,75 @@ describe("one-tap add-ons through the shipped payment host", () => {
     expect(p.trace.filter(name => name === "payment_failed" || name === "payment_retried")).toEqual(["payment_failed", "payment_retried"]);
     expect(p.moments.filter(m => m.name === "addon_accepted" || m.name === "purchase")).toEqual([]);
     expect(p.readyWrites).not.toHaveBeenCalled();
+  });
+
+  it("checks Special's price on each retry, keeping the lost request's key and stopping at a new total", async () => {
+    const listPrices = { [request.priceListId]: 2400 };
+    const respond = vi.fn<Respond>().mockRejectedValueOnce(new TypeError("Lost reply"))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const p = openPage({ route: "special", listPrices, amountCents: 2400, currency: "USD", respond });
+    await vi.waitFor(() => expect(p.fail).toHaveBeenCalledTimes(1));
+    p.el.querySelector(".lg-dyn-pay-retry")!.click();
+    await vi.waitFor(() => expect(p.fail).toHaveBeenCalledTimes(2));
+    listPrices[request.priceListId] = 3200;
+    p.el.querySelector(".lg-dyn-pay-retry")!.click();
+    await vi.waitFor(() => expect(p.fail).toHaveBeenCalledTimes(3));
+    const prepare = p.location.origin + pay + "prepare", charge = app + apiPaths.special;
+    expect(p.calls.map(call => call.url)).toEqual([prepare, charge, prepare, charge, prepare]);
+    expect(p.ids).toHaveBeenCalledOnce();
+    expect(respond.mock.calls.map(([call]) => call.headers.get("X-Idempotency-Key"))).toEqual(
+      [p.ids.mock.results[0]!.value, p.ids.mock.results[0]!.value]);
+    expect(p.el.querySelector('[role="alert"]')?.textContent).toMatch(/32.*again/);
+    expect(p.success).not.toHaveBeenCalled();
+  });
+
+  it("locks Add throughout Try again and discards another preparation that finishes after success", async () => {
+    let release!: () => void, finish!: (reply: Response) => void;
+    const beforePrepare = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const respond = vi.fn<Respond>().mockResolvedValueOnce(new Response(null, { status: 402 }))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const p = openPage({ route: "special", autoMount: false, respond, beforePrepare });
+    // Use the shipped L9 controls with the real L10 host, omitting the plan cards.
+    let renderComponent!: (component: object, host: MiniNode) => void;
+    Object.assign(p.runtime, { register(_name: string, hooks: { renderComponent: typeof renderComponent }) {
+      renderComponent = hooks.renderComponent;
+    } });
+    runInContext(LG_DYN_PACKS["l9-onetap"]!.js, p.sandbox);
+    const product = { id: request.planId, key: request.productKey, name: "Extra class" };
+    const answer = { offer: { id: request.offerId, provider: "stripe" }, currency: { code: "USD" }, ticket: request.ticket };
+    const mountPayment = vi.fn((slot: MiniNode, runtime: { payment: Host }, _engine, _state, _source, req: typeof request) =>
+      runtime.payment.mount(slot.appendChild(new PaymentNode("div")), req, p));
+    Object.assign(p.el, { l9OneTap({ render }: { render: (...args: unknown[]) => void }) {
+      render(p.el, {}, { answer }, {}, [product], product, { cents: 2400, list: { id: request.priceListId } },
+        p.runtime, p.engine, (s: string) => s, () => true, vi.fn(), {}, Date.now(), 0, { renderPlans: vi.fn(), mountPayment });
+    } });
+    renderComponent({}, p.el);
+    const add = p.el.querySelector("[data-l9-add]") as PaymentNode & { onclick(): void };
+    add.onclick();
+    await vi.waitFor(() => expect(p.fail).toHaveBeenCalledWith("declined"));
+    expect(add.disabled).toBe(false);
+    beforePrepare.mockRejectedValueOnce(new TypeError("Price lookup interrupted"));
+    p.el.querySelector(".lg-dyn-pay-retry")!.click();
+    expect(add.disabled).toBe(true);
+    add.onclick();
+    expect(mountPayment).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(p.fail).toHaveBeenCalledTimes(2));
+    expect(add.disabled).toBe(false);
+    p.el.querySelector(".lg-dyn-pay-retry")!.click();
+    expect(add.disabled).toBe(true);
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(2));
+    expect(add.disabled).toBe(true);
+    // A second host can already be preparing the same purchase even with Add disabled.
+    beforePrepare.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const late = p.mount();
+    await vi.waitFor(() => expect(beforePrepare).toHaveBeenCalledTimes(4));
+    finish(Response.json({ success: true, data: { subscriptionId: "sub_retry" } }));
+    await vi.waitFor(() => expect(p.success).toHaveBeenCalledOnce());
+    release();
+    await vi.waitFor(() => expect(late.fail).toHaveBeenCalledOnce());
+    expect(respond).toHaveBeenCalledTimes(2);
+    expect(p.ids).toHaveBeenCalledTimes(2);
+    expect(late.success).not.toHaveBeenCalled();
   });
 
   it("waits for an app-issued feature-unlock challenge before reporting the purchase", async () => {

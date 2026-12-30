@@ -52,12 +52,14 @@ interface SecureShop {
   received?(url: URL, method: string, body: string): ((status: number, bytes: Buffer) => Promise<"cut" | undefined>) | undefined;
 }
 
-export async function startShop(secure?: SecureShop) {
+/** With an app account, use its own catalogue, a US touch visitor and no coupons. */
+export async function startShop(secure?: SecureShop, account?: PriceSide) {
   for (const name of ["info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
   const db = createDb(), errors: string[] = [], log: { at: number; from: string; url: string; method: string; body: string }[] = [];
-  const env = { ...sqliteEnv(db), LEADGEN_CONFIG_SIGNING_KEY: "t74-fixture", LEADGEN_OFFER_TOKEN_KEY: "t74-fixture", CACHE: memoryKv() } as unknown as Env;
-  const side = new PriceSide([{ appId: "100000000000000000000001", ref: "price_four", introRef: "price_none_four", name: "Four", weeks: 4, price: { regular: FOUR } }]);
-  side.coupon("early", FOUR - 1999); side.coupon("exit", FOUR - 1249);
+  const env = { ...sqliteEnv(db), LEADGEN_CONFIG_SIGNING_KEY: "t74-fixture", LEADGEN_OFFER_TOKEN_KEY: "t74-fixture", CACHE: memoryKv(),
+    ...(account && { CLOUDFLARE_CF_FETCH_ENABLED: "false" }) } as unknown as Env;
+  const side = account ?? new PriceSide([{ appId: "100000000000000000000001", ref: "price_four", introRef: "price_none_four", name: "Four", weeks: 4, price: { regular: FOUR } }]);
+  if (!account) { side.coupon("early", FOUR - 1999); side.coupon("exit", FOUR - 1249); }
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     if (new URL(request.url).hostname !== "partner.example") return side.answer(request);
@@ -84,7 +86,9 @@ export async function startShop(secure?: SecureShop) {
   async function offer(name: string, products: Obj[], price_lists: Obj[] = []) {
     const { id } = await send("POST", "/dyn/l8/offers", { name, provider: "stripe", mode: "test", status: "active", products, price_lists, codes: { from_link: false, items: [] },
       settings: { wallets: { apple_pay: false, google_pay: false, paypal: false }, currency: { code: "USD", show: "offer", rates: [] }, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
-      label_settings: { static: { origin: "fixture" } }, payment_settings: { identity: "email", plan_source: "offer", ltv: { enabled: false } } });
+      label_settings: { static: { origin: "fixture" } }, payment_settings: { identity: account ? "app_account" : "email",
+        ...(account && { app_api_base: account.home }), plan_source: "offer", ltv: { enabled: false } } });
+    if (account) await send("GET", "/dyn/l8/offers/" + id);
     for (const [slot, kind] of [["stripe_secret_key", "sk"], ["stripe_publishable_key", "pk"]] as const) await vaultPut(env.DB, env, { kind: "product_offer", id }, slot, [kind, "test", "fixture"].join("_"));
     return send("GET", "/dyn/l8/offers/" + id);
   }
@@ -153,7 +157,7 @@ export async function startShop(secure?: SecureShop) {
   /** A fresh private window, marked as a test visit unless an address is supplied. `before` runs before the page loads. */
   async function visitor(q: Quote, width: number, before?: (page: Page) => Promise<unknown>, address?: string) {
     const context = await (await launch()).newContext({ viewport: { width, height: 900 }, locale: "en-US", timezoneId: "America/New_York", userAgent: AGENT, serviceWorkers: "block",
-      ...(secure && { ignoreHTTPSErrors: true, hasTouch: true }) });
+      hasTouch: !!(secure || account), ...(secure && { ignoreHTTPSErrors: true }) });
     const page = await context.newPage();
     page.setDefaultTimeout(12_000);
     page.on("pageerror", error => errors.push("page error " + error.message));
@@ -234,7 +238,7 @@ export type Visit = Awaited<ReturnType<Shop["visitor"]>>;
 
 /** What the operator does in the section editor, by the words on the screen. */
 function operator(page: Page) {
-  const settle = async () => { await page.waitForLoadState("networkidle").catch(() => {}); await page.waitForTimeout(400); };
+  const settle = async () => { await page.waitForLoadState("networkidle", { timeout: 1500 }).catch(() => {}); await page.waitForTimeout(400); };
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const control = (label: string) => page.locator("[data-insp-control]:visible").filter({ has: page.locator(".form-label, label, legend").filter({ hasText: new RegExp(`^\\s*${esc(label)}`) }) }).last();
   return {

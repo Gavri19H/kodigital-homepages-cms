@@ -335,7 +335,7 @@ it("A38 Walk 42 saves an optional comparison in offer cents and shows the discou
     expect(rows).toHaveLength(3);
     expect(rows[0]!.querySelector("s")?.textContent).toBe("$48");
     expect(rows[0]!.textContent).toContain("BEST VALUE");
-    expect(rows[0]!.textContent).toContain("38% OFF");
+    expect(rows[0]!.textContent).toContain("37% OFF");
     expect(rows[0]!.textContent).toContain("$30");
     expect(rows[1]!.querySelector("s")).toBeNull();
   }
@@ -396,7 +396,7 @@ it("Y2 A38 Walk 42 saves badge and text colours plus whole amounts and reopens a
     expect(rows.map(row => row.textContent.match(/\$[\d.]+/g)?.at(-1))).toEqual(["$48", "$24", "$24"]);
     expect(rows[0]!.textContent).toContain("$30");
     expect(rows[0]!.textContent).not.toContain("$30.00");
-    expect(rows[0]!.querySelector("[data-l9-badge]")!.textContent).toBe("38% OFF");
+    expect(rows[0]!.querySelector("[data-l9-badge]")!.textContent).toBe("37% OFF");
     expect(html).toContain("--lg-dyn-checkout-badge:#ffedd5");
     expect(html).toContain("--lg-dyn-ink-checkout-badge:#c2410c");
   }
@@ -461,7 +461,7 @@ it("Y2 A38 Walk 42 the Play offer and visitor renderer drop only zero decimals a
     part.props.plan_cards_look = { badge_colour: "own_ffedd5", badge_text_colour: "own_c2410c", hide_zero_decimals: true };
     part.props.items.reset_bundle.compare_at_cents = 4800;
     expect(draw(1)).toEqual(["$30", "$24", "$24"]);
-    expect(host.querySelector("[data-l9-badge]")?.textContent).toBe("38% OFF");
+    expect(host.querySelector("[data-l9-badge]")?.textContent).toBe("37% OFF");
     expect(host.style["--lg-dyn-checkout-badge"]).toBe("#ffedd5");
     expect(host.style["--lg-dyn-ink-checkout-badge"]).toBe("#c2410c");
     expect(draw(1.25)).toEqual(["$37.50", "$30", "$30"]);

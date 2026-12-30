@@ -262,12 +262,15 @@ describe("prepare", () => {
     offer.provider = provider;
     offer.products = [{ ...item, kind: "addon", addon_route: "special" }];
     const buy = await prepare({ mode: "buy" });
+    expect(fetchRouter).not.toHaveBeenCalled();
     const add = await prepare({ mode: "one_tap" });
     expect([buy.status, add.status]).toEqual([200, 200]);
     expect(await buy.json()).not.toHaveProperty("addonPackUrl");
     const pack = LG_DYN_PACKS[provider === "paypro" ? "l10-paypro-addons" : "l10-addons"]!;
     expect(await add.json()).toMatchObject({ provider, addonPackUrl: "/lg/runtime/dyn/" + pack.file });
-    expect(fetchRouter).not.toHaveBeenCalled();
+    expect(calls.map(call => call.method + " " + call.url.href)).toEqual(
+      provider === "stripe" ? ["GET " + account + "/stripe/plans"] : [],
+    );
   });
 
   it("prepares the signed first price and the standalone regular price for a direct one-time add-on", async () => {

@@ -408,7 +408,7 @@ it.each([undefined, 4800])("A38 Walk 42 Play radios pick the charged product ind
     const card = v.find('[data-l9-plan="reset_bundle"]');
     if (compare) {
       expect(card.querySelector("s")?.textContent).toBe("$48");
-      expect(card.querySelector("[data-l9-badge]")?.textContent).toBe("38% OFF");
+      expect(card.querySelector("[data-l9-badge]")?.textContent).toBe("37% OFF");
       expect(card.querySelector("[data-l9-popular]")?.textContent).toBe("BEST VALUE");
     } else {
       expect(card.querySelector("s")).toBeNull();

@@ -394,9 +394,17 @@ async function product(path: string, db: Store, saved: Data) {
     await vaultPut(env.DB, env, { kind: "product_offer", id }, "stripe_publishable_key", "local-placeholder");
     const route = "/lg/dyn/pay/prepare";
     const app = new Hono<{ Bindings: Env }>().post(route, prepareHandler);
+    const reads: string[] = [];
+    if (path === "products.0.addon_route") {
+      vi.mocked(globalThis.fetch).mockImplementationOnce(async (url, init) => {
+        reads.push(init?.method + " " + url);
+        return Response.json({ success: true, data: [{ ...plan, _id: item.app_plan_id, type: "subscription" }] });
+      });
+    }
     const response = await app.request(route, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ quote_id: db.quote.public_id, offer_id: id, product_id: item.id,
         mode: item.kind === "addon" ? "one_tap" : "buy" }) }, env);
+    if (path === "products.0.addon_route") expect(reads).toEqual(["GET https://example.com/stripe/plans"]);
     const proposal = await response.json() as Data;
     expect(response.status, proposal.error?.code).toBe(200);
     expect(get(proposal, prepare[path])).toBe(get(saved, path));

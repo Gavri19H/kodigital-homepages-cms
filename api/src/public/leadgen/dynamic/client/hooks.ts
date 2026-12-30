@@ -54,6 +54,7 @@ export type PaymentHost = {
     cb: {
       success(r: { transactionId: string; amount: number; currency: string; provider: "stripe" | "paypro" }): void;
       fail(reason: string): void;
+      retryAddon?(): void;
     },
   ): void;
 };

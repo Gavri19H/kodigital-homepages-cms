@@ -383,6 +383,7 @@ export function mountPayment(
     const request = texts || look || origin ? { ...req, ...origin, ...(texts && { texts }), ...(look && { look }) } : req;
     if (onRevisedTotal && typeof MutationObserver !== "undefined") watchRevisedTotal(child, texts, req.shownAmount, onRevisedTotal);
     runtime.payment.mount(child, request, {
+      retryAddon() { offers.setPaymentInFlight(child, true); },
       success(result) {
         settle();
         buyForms.delete(child);

@@ -30,7 +30,7 @@ type Attempt = {
   busy?: boolean; unconfirmed?: boolean; challenge?: AppResult["data"];
 };
 // L9 can mount a fresh control for the same purchase. Keep its request and bank challenge in this document only.
-const pendingAttempts = new Map<string, Attempt>();
+const pendingAttempts = new Map<string, { attempt?: Attempt; paidRevision?: number }>();
 
 export interface StripeAddonAttempt {
   mode: "one_tap"; paymentMethod: "card"; attemptId: string; section: number; offerId: string; planId: string; priceListId?: string;
@@ -269,7 +269,12 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
       scope.push("cms", saved.attemptId, ctx.selection.email?.trim().toLowerCase() ?? "");
     }
     const key = JSON.stringify(scope);
-    const prior = pendingAttempts.get(key);
+    const slot = pendingAttempts.get(key) ?? {};
+    // Only a fresh press after this buyer's success can start another charge for this item.
+    if (slot.paidRevision && slot.paidRevision > (ctx.addonPreparation?.revision ?? 0)) {
+      throw new ctx.services.CheckoutError("ADDON_UNCONFIRMED", "");
+    }
+    const prior = slot.attempt;
     const bank = readMarker(ctx.selection.quote_id);
     const unresolvedBank = bank && bank.attemptId !== prior?.id && bank.offerId === req.offerId && bank.planId === req.planId &&
       bank.addonRoute === prepared.addonRoute && bank.appPlanId === prepared.appPlanId &&
@@ -278,7 +283,8 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
     if (prior && prior.terms !== terms && prepared.addonRoute) throw new ctx.services.CheckoutError("ADDON_UNCONFIRMED", "");
     const attempt: Attempt = prior ?? { key, terms, id: newAttemptId(), direct, attribution: direct ? labels(prepared) : firstTouchLabels() };
     attempt.busy = true;
-    pendingAttempts.set(key, attempt);
+    slot.attempt = attempt;
+    pendingAttempts.set(key, slot);
     return attempt;
   }
 
@@ -329,7 +335,9 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
     try {
       attempt = reserve();
       receipt = prepared.addonRoute ? await chargeApp(ctx, prepared, attempt) : await chargeSavedCard(attempt);
-      pendingAttempts.delete(attempt.key);
+      if (prepared.addonRoute && ctx.addonPreparation) {
+        pendingAttempts.set(attempt.key, { paidRevision: ctx.addonPreparation.markPaid() });
+      } else pendingAttempts.delete(attempt.key);
       if (!receipt) {
         if (ctx.active()) showRevisedTotal();
         else ctx.fail("technical");
@@ -339,8 +347,11 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
       const reason = failureReason(error);
       if (attempt) {
         attempt.busy = false;
-        if (reason === "declined" || reason === "no_saved_card") pendingAttempts.delete(attempt.key);
-        else if (prepared.addonRoute === "feature_unlock" && reason === "technical" && !attempt.challenge) attempt.unconfirmed = true;
+        if (reason === "declined" || reason === "no_saved_card") {
+          const slot = pendingAttempts.get(attempt.key)!;
+          if (slot.paidRevision) delete slot.attempt;
+          else pendingAttempts.delete(attempt.key);
+        } else if (prepared.addonRoute === "feature_unlock" && reason === "technical" && !attempt.challenge) attempt.unconfirmed = true;
       }
       const checkPurchase = attempt && (attempt.unconfirmed || attempt.terms !== terms) ||
         (error instanceof ctx.services.CheckoutError && error.code === "ADDON_UNCONFIRMED");
@@ -350,7 +361,8 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
         ui.showError(message, checkPurchase || reason === "no_saved_card" ? undefined : () => {
           if (!ctx.active()) return;
           runtime.emit(PAYMENT_RETRIED, { provider: "stripe" });
-          void submit();
+          if (prepared.addonRoute) ctx.remount();
+          else void submit();
         });
       }
       runtime.emit(PAYMENT_FAILED, { provider: "stripe", payment_method: "card", reason, error_message: message });

@@ -42,6 +42,7 @@ export type PaymentSuccessExtra = {
 export type PaymentResult = Parameters<Parameters<PaymentHost["mount"]>[2]["success"]>[0] & PaymentSuccessExtra;
 export type ExpiredList = { list: string; timer: string; section_public_id: string; dyn_id: string };
 export type PaymentRequest = Parameters<PaymentHost["mount"]>[1] & {
+  retryAddon?(): void;
   expired?: ExpiredList;
   ticket?: string;
   texts?: PaymentTexts;
@@ -99,6 +100,7 @@ type Callbacks = {
   fail(reason: string, redrawRetry?: () => void): void;
 };
 export interface Checkout extends Callbacks {
+  addonPreparation?: { revision: number; markPaid(): number };
   el: HTMLElement;
   req: PaymentRequest;
   engine: LgDynEngineApi;

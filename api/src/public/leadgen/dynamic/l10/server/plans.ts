@@ -26,7 +26,7 @@ interface RuntimePlan extends Omit<ResolvedPlan, "planId" | "firstChargePrice" |
 const CACHE_TTL_MS = 60_000;
 const PLANS_TIMEOUT_MS = 4000;
 /** Only a preparation or press has a deadline. After the payment a slow app may take its time. */
-export type PlanRead = { deadline?: number; fresh?: boolean; plans?: Promise<RuntimePlan[]> };
+export type PlanRead = { deadline?: number; fresh?: boolean; appAddon?: boolean; plans?: Promise<RuntimePlan[]> };
 const planCache = new Map<string, { expiresAt: number; plans: RuntimePlan[] }>();
 
 export function clearPlanCache(): void {
@@ -57,8 +57,8 @@ function isRuntimePlan(value: unknown): value is RuntimePlan {
       (metadata.intro_stripe_price_id === undefined || typeof metadata.intro_stripe_price_id === "string")));
 }
 
-async function fetchPlans(base: string, fetchImpl: typeof fetch, { deadline, fresh }: PlanRead): Promise<RuntimePlan[]> {
-  const cached = planCache.get(base);
+async function fetchPlans(base: string, fetchImpl: typeof fetch, { deadline, fresh, appAddon }: PlanRead): Promise<RuntimePlan[]> {
+  const cached = !appAddon && planCache.get(base);
   if (!fresh && cached && cached.expiresAt > Date.now()) return cached.plans;
 
   let payload: unknown;
@@ -88,7 +88,7 @@ async function fetchPlans(base: string, fetchImpl: typeof fetch, { deadline, fre
     throw new PaymentInputError("PLANS_UPSTREAM");
   }
   const plans = payload.data.filter(isRuntimePlan);
-  planCache.set(base, { expiresAt: Date.now() + CACHE_TTL_MS, plans });
+  if (!appAddon) planCache.set(base, { expiresAt: Date.now() + CACHE_TTL_MS, plans });
   return plans;
 }
 
@@ -112,6 +112,10 @@ export async function resolvePlanFromAppAccount(
   const plans = await (press.plans ??= fetchPlans(appApiBase.replace(/\/+$/u, ""), fetchImpl, press));
   const plan = plans.find(entry => entry._id === planId);
   if (!plan) throw new PaymentInputError("PLAN_NOT_FOUND");
+  if (press.appAddon && (
+    !Number.isSafeInteger(plan.price) || plan.price < 0 || !/^[A-Za-z]{3}$/u.test(plan.currency) ||
+    (plan.trialDays ?? 0) > 0 || (plan.firstChargePrice != null && plan.firstChargePrice !== plan.price)
+  )) throw new PaymentInputError("PLANS_UPSTREAM");
   return {
     planId: plan._id,
     name: plan.name,

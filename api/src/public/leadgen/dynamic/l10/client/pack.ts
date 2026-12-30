@@ -2,7 +2,7 @@ import type { LgDynEngineApi, PaymentHost } from "../../client/hooks";
 import {
   checkoutSection, CheckoutError, checkoutServices, clearAttempt, clearBankToken, finalizeReceipt, loadAttempt, mountOneTap as oneTapExtension, mountPayPro as payProExtension,
   otherConfirmations, PAYPRO_RETURN, postJson, purchased, readBankToken, runtime, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
-  type BankReturn, type PaymentRequest, type PayProReturn, type Prepared, type Selection,
+  type BankReturn, type Checkout, type PaymentRequest, type PayProReturn, type Prepared, type Selection,
   type ProviderMount, type StripeHost, type StripeMount,
 } from "./common";
 import { captureStripeReturn, keepAwayReturn, readAwayReturn, takeAwayReturn } from "./away";
@@ -36,6 +36,7 @@ if (window.frameElement && arrival.searchParams.get(PAYPRO_RETURN) === "1" && !d
 }
 
 export type View = {
+  addonPreparation?: Checkout["addonPreparation"];
   el: HTMLElement;
   req: PaymentRequest;
   cb: Parameters<PaymentHost["mount"]>[2];
@@ -47,6 +48,7 @@ const recoveryState: { pending?: Returning } = {};
 let start: (engine: LgDynEngineApi) => void;
 const booted = new Promise<LgDynEngineApi>(resolve => { start = resolve; });
 const views = new WeakMap<HTMLElement, View>();
+let addonRevision = 0;
 type Extension = StripeMount | ProviderMount | CheckoutTools | CheckoutForm;
 const providerPacks = new Map<string, Promise<Extension>>();
 
@@ -89,6 +91,11 @@ function restoreBankReturn(quote: string, attempt: ReturnType<typeof loadAttempt
 }
 
 async function mount(view: View, recovery?: Returning): Promise<void> {
+  if (view.req.mode === "one_tap") {
+    // Snapshot before the first await, including when a failed price lookup is retried.
+    view.addonPreparation = { revision: addonRevision, markPaid: () => ++addonRevision };
+    view.req.retryAddon?.();
+  }
   const engine = await booted;
   if (!view.active()) return;
   const { req } = view;

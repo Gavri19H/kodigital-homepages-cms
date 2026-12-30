@@ -313,6 +313,12 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
   const ended = stripeBuy && saleEnded(selection);
   const listItem = ended ? undefined : listItemFor(offer, priceListId, product.id);
   const offerPlanType = planTypeOf(product);
+  if (oneTap && selection.body.returning !== true && offer.provider === "stripe" && product.addon_route) {
+    const plan = await resolvePlanFromAppAccount(
+      publicAppBase(offer.payment_settings?.app_api_base), product.app_plan_id, fetch, { deadline, appAddon: true },
+    );
+    return { amountCents: plan.price, currency: plan.currency.toLowerCase(), planType: offerPlanType };
+  }
   // A standalone CMS saved-card charge has no signed L8 price selection and uses the catalog's regular price.
   const standaloneSavedCard = oneTap && !selection.body.ticket && offer.provider === "stripe" && !product.addon_route;
   const productPrice = regularOnly(selection, ended) || standaloneSavedCard ? product.regular_cents : product.first_cents ?? product.regular_cents;

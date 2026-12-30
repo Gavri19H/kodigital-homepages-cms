@@ -123,6 +123,7 @@ async function renderForm({ view, returning, selection, prepared, fallback, prep
     amountCents: chargeUnits(100 * majorAmount(req.amountCents, req.currency, "paypro"), req.currency, "stripe"),
   } : undefined;
   const ctx: Checkout = {
+    addonPreparation: view.addonPreparation,
     get el() { return current().el; },
     req: { ...req, ...cardUnits, quote, texts }, text: services.paymentText(texts), engine, selection, prepared, payProReturn, stripeAddonReturn, fallback, services,
     section: () => checkoutSection(current().el, engine),
@@ -135,6 +136,11 @@ async function renderForm({ view, returning, selection, prepared, fallback, prep
       if (returning) state.pending = undefined;
       const next: PaymentRequest = { ...caller.req, use_fallback: switchToCard || useFallback };
       const card = switchToCard ? prepared?.fallback : fallback;
+      if (!returning && req.mode === "one_tap" && provider === "stripe" && prepared.addonRoute) {
+        next.retryAddon = caller.cb.retryAddon;
+        next.amountCents ??= prepared.amountCents;
+        next.currency ??= prepared.currency;
+      }
       host.mount(target.el, next, caller.cb, card);
     },
     fail(reason, redrawRetry) {

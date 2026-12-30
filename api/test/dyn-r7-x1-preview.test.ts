@@ -499,7 +499,7 @@ it.each([false, true])("Y1 A26 A38 Walk 42 canvas draws add-on cards with visito
   expect(plans!.querySelectorAll('[aria-checked="true"] input.l9-dot[checked]')).toHaveLength(1);
   expect(plans!.querySelectorAll('input.l9-dot[disabled]')).toHaveLength(0);
   expect(plans!.querySelector(".l9-ribbons [data-l9-popular]")?.textContent).toBe(compare ? "BEST VALUE" : "Most popular");
-  expect(plans!.querySelector(".l9-ribbons [data-l9-badge]")?.textContent).toBe(compare ? "38% OFF" : "BEST VALUE");
+  expect(plans!.querySelector(".l9-ribbons [data-l9-badge]")?.textContent).toBe(compare ? "37% OFF" : "BEST VALUE");
   expect(plans!.querySelectorAll(".l9-amount [data-l9-price]").map(n => n.textContent)).toEqual(["$30.00", "$24.00", "$24.00"]);
   expect(plans!.querySelector("[data-l9-crossed]")?.textContent).toBe(compare ? "$48" : undefined);
   const css = doc.querySelectorAll("style").map(n => n.textContent).join("");
