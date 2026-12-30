@@ -14,7 +14,7 @@ export function placeOnCorner(el: HTMLElement, at: string, type?: string): void 
   const above = slot.previousElementSibling as HTMLElement | null;
   const [edge, side] = at.split("_") as [string, string];
   if (!above || !side || slot.hasAttribute("data-lg-corner")) return;
-  if (type === "CardPanel" || type === "Columns") return fitOnCorner(el, slot, above, at);
+  if (type === "CardPanel" || type === "Columns" || cornerFrames.get(above)?.beside) return fitOnCorner(el, slot, above, at);
   const frame = document.createElement("div");
   frame.setAttribute("data-lg-corner-frame", "");
   frame.style.position = "relative";
@@ -38,8 +38,10 @@ const MEDIA = "img,svg,video,canvas,picture";
 
 // A Card or Columns is only as wide as its content, at most half of the part
 // above. That part keeps its outer box: a text wraps in the room that is left.
+// A picture stays where it is, because its styles need its own parent: there
+// the frame takes no space and stands beside it.
 // A second one joins the same frame. r6-p07/canvas.ts draws the same.
-const cornerFrames = new WeakMap<HTMLElement, { parts: [HTMLElement, HTMLElement][]; draw(): void; watcher?: ResizeObserver }>();
+const cornerFrames = new WeakMap<HTMLElement, { parts: [HTMLElement, HTMLElement][]; draw(): void; beside: boolean; watcher?: ResizeObserver }>();
 function fitOnCorner(el: HTMLElement, slot: HTMLElement, above: HTMLElement, at: string): void {
   slot.setAttribute("data-lg-corner", at);
   Object.assign(slot.style, { position: "absolute", zIndex: "1", margin: "0" });
@@ -53,66 +55,77 @@ function fitOnCorner(el: HTMLElement, slot: HTMLElement, above: HTMLElement, at:
   }
   const frame = document.createElement("div");
   frame.setAttribute("data-lg-corner-frame", "");
-  frame.style.position = "relative";
-  above.parentNode!.insertBefore(frame, above);
-  frame.append(above, slot);
+  slot.before(frame);
+  const outer = above;
   while (above.classList.contains("lg-el") && above.childElementCount === 1) above = above.firstElementChild as HTMLElement;
   const text = !above.matches(MEDIA) && !above.querySelector(MEDIA) && !!above.textContent?.trim();
+  if (text) {
+    frame.style.position = "relative";
+    frame.append(outer, slot);
+  } else {
+    Object.assign(frame.style, { position: "absolute", left: "0", right: "0", height: "0", margin: "0" });
+    frame.append(slot);
+  }
   const look = above.style;
   const plain = [look.paddingLeft, look.paddingRight, look.boxSizing, look.width, look.maxWidth, look.overflowWrap];
-  const caps = new Map<HTMLElement, string>();
+  const own = new Map<HTMLElement, { width: string; maxWidth: string }>();
   const parts: [HTMLElement, HTMLElement][] = [[slot, el]];
   const draw = () => {
     if (text) [look.paddingLeft, look.paddingRight, look.boxSizing, look.width, look.maxWidth, look.overflowWrap] = plain as [string, string, string, string, string, string];
-    const outer = frame.getBoundingClientRect(), box = above.getBoundingClientRect();
-    if (!outer.width || !box.width) return;
-    const share = (px: number) => `${px / outer.width * 100}%`;
+    const box = above.getBoundingClientRect();
+    if (!box.width) return;
     const on = (side: string) => parts.filter(([one]) => one.getAttribute("data-lg-corner")!.endsWith(side));
     const left = on("left"), right = on("right");
     // With one at each side a text still needs room between them.
-    const most = above.offsetWidth / (text && left.length && right.length ? 3 : 2);
+    const share = box.width / (text && left.length && right.length ? 3 : 2);
     for (const [one, inner] of parts) {
+      // A Group or Grid that joins may be as wide as the part above, as ever.
+      const most = inner.matches(".lg-card-panel,.lg-columns") ? share : box.width;
+      // The place of the last draw would narrow what is measured.
+      one.style.left = one.style.right = "";
       const wide = (width: string) => { one.style.width = width; return one.getBoundingClientRect().width; };
       for (const part of new Set([one, inner])) {
-        if (!caps.has(part)) caps.set(part, part.style.maxWidth);
-        part.style.maxWidth = caps.get(part)!;
-        const own = window.getComputedStyle(part).maxWidth;
+        if (!own.has(part)) own.set(part, { width: part.style.width, maxWidth: part.style.maxWidth });
+        const { width, maxWidth } = own.get(part)!;
+        part.style.maxWidth = maxWidth;
+        const cap = window.getComputedStyle(part).maxWidth;
         if (part === one) {
           part.style.maxWidth = "none";
-          // An exact width of its own stays; a full one becomes the content's.
-          const mine = wide("");
-          wide(Math.abs(mine - wide("100%")) < 1 ? "fit-content" : "");
+          // A width of its own stays; one that fills the row becomes the content's.
+          const mine = wide(width);
+          wide(Math.abs(mine - wide("100%")) < 1 ? "fit-content" : width);
         }
-        part.style.maxWidth = own && own !== "none" ? `min(${own}, ${most}px)` : `${most}px`;
+        part.style.maxWidth = cap && cap !== "none" ? `min(${cap}, ${most}px)` : `${most}px`;
       }
     }
     if (text) {
       const { paddingLeft, paddingRight } = window.getComputedStyle(above);
-      const room = (side: typeof parts) => share(Math.max(...side.map(([one]) => one.getBoundingClientRect().width)));
+      // 12px between the part and the words.
+      const room = (side: typeof parts) => `${Math.max(...side.map(([one]) => one.getBoundingClientRect().width)) + 12}px`;
       if (left.length) look.paddingLeft = `calc(${paddingLeft} + ${room(left)})`;
       if (right.length) look.paddingRight = `calc(${paddingRight} + ${room(right)})`;
       look.boxSizing = "border-box";
       look.overflowWrap = "anywhere";
       if (Math.abs(above.getBoundingClientRect().width - box.width) > .5) {
         look.maxWidth = "none";
-        look.width = share(box.width);
+        look.width = `${box.width}px`;
       }
     }
     const from = frame.getBoundingClientRect(), to = above.getBoundingClientRect();
     for (const [one] of parts) {
       const [edge, side] = one.getAttribute("data-lg-corner")!.split("_") as ["top" | "bottom", "left" | "right"];
-      one.style[edge] = `${Math.abs(to[edge] - from[edge]) / from.height * 100}%`;
-      one.style[side] = share(Math.abs(to[side] - from[side]));
+      // Below zero where the part above reaches out of the frame.
+      one.style[edge] = `${edge === "top" ? to.top - from.top : from.bottom - to.bottom}px`;
+      one.style[side] = `${side === "left" ? to.left - from.left : from.right - to.right}px`;
     }
   };
-  const watcher = typeof ResizeObserver === "function" ? new ResizeObserver(draw) : undefined;
-  cornerFrames.set(frame, { parts, draw, watcher });
+  // Drawing changes the frame's height: in the next frame, so that the observer never loops. A second draw changes nothing.
+  const watcher = typeof ResizeObserver === "function" ? new ResizeObserver(() => requestAnimationFrame(draw)) : undefined;
+  cornerFrames.set(frame, { parts, draw, beside: !text, watcher });
   draw();
   window.addEventListener("resize", draw);
   void document.fonts?.ready.then(draw);
-  watcher?.observe(slot);
-  // Never a text: drawing changes its height, and that would call this again.
-  if (!text) watcher?.observe(above);
+  for (const one of [frame, frame.parentElement!, above, slot]) watcher?.observe(one);
 }
 
 // These boxes place a part in its parent layout. A real container is a part
