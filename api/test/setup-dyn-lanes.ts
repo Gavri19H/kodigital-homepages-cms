@@ -63,12 +63,24 @@ if (onGitHub() && /\/dyn-[a-z0-9-]+\.test\.ts$/.test(expect.getState().testPath 
 
 const simulate = onGitHub() && process.env.LG_AS_GITHUB === "1";
 
+// The switch: a fixed wait of the test also lets every open request of the page end (a request held longer than 2.5 s is held on purpose).
+function idle(page: any) { if (page.lgIdle) return; page.lgIdle = true; const open = new Map(); let last = 0; const counts = (q: any) => ["fetch", "xhr"].includes(q.resourceType());
+  page.on("request", (q: any) => { if (counts(q)) open.set(q, Date.now()); }); for (const e of ["requestfinished", "requestfailed"]) page.on(e, (q: any) => { if (open.delete(q)) last = Date.now(); });
+  const wait = page.waitForTimeout.bind(page);
+  page.waitForTimeout = async (ms: number) => { await wait(ms); for (const end = Date.now() + 8000; Date.now() < end;) { const now = Date.now(); if (![...open.values()].some(t => now - t < 2500) && now - last >= 400) return; await wait(50); } }; }
+let lateSeed = Number(process.env.LG_SHAKE || 1) * 7919; const lateNext = () => (lateSeed = (lateSeed * 48271) % 2147483647) / 2147483647;
+// Late answers at the server: the answer of every fetch waits, so the request stays open for the page and for the test.
+function late(owner: any) { if (owner.lgLate) return; owner.lgLate = true; const made = new WeakMap(), route = owner.route.bind(owner), un = owner.unroute.bind(owner);
+  owner.route = (u: any, h: any, o: any) => { let w = made.get(h); if (!w) made.set(h, w = async (r: any, q: any) => { if (["fetch", "xhr"].includes(q.resourceType()) && !q.lgWaited) { q.lgWaited = true; const send = r.fulfill.bind(r); r.fulfill = async (a: any) => { await new Promise(k => setTimeout(k, lateNext() < .35 ? 300 + lateNext() * 1500 : lateNext() * 60)); return send(a); }; } return h(r, q); }); return route(u, w, o); };
+  owner.unroute = (u: any, h: any) => un(u, h && (made.get(h) ?? h)); }
 async function prepare(context: BrowserContext) {
   limits?.(context);
   const wider = simulate ? Number(process.env.LG_WIDER ?? 6) : 0;
   await context.addInitScript(installReady, wider);
+  if (process.env.LG_SHAKE) late(context);
   const throttling = new WeakMap<Page, Promise<unknown>>();
   function attach(page: Page) {
+    if (process.env.LG_SHAKE) { late(page); idle(page); }
     watchRequests(page);
     pageLimits?.(page);
     page.on("domcontentloaded", () => void page.evaluate(() => (globalThis as any).__lgRest?.sameDocument()).catch(() => {}));
