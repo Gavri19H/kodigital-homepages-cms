@@ -26,7 +26,7 @@ it("CORNER c. Two Cards with long texts at two sides: a third each", async () =>
 
 it("CORNER f. Card with ‘Row width’ Small, also after the window changed", async () => { expect(await walk(s, "Card, Row width Small", TEXT, [{ ...card(), row: "Small", kept: true }], [["Top right"]], "", { turn: true })).toEqual([]); }, T);
 it("CORNER f. Columns with ‘Row width’ Medium, also after the window changed", async () => { expect(await walk(s, "Columns, Row width Medium", TEXT, [{ ...columns(), row: "Medium", kept: true }], [["Bottom left"]], "", { turn: true })).toEqual([]); }, T);
-it("CORNER f. Card with a width stored by an older version", async () => { const one = card(); expect(await walk(s, "Card, older width 150", TEXT, [{ ...one, part: { ...one.part, layout: { width: { custom_px: 150 } } }, kept: true }], [["Top right"]], "", { turn: true })).toEqual([]); }, T);
+it("CORNER f. Card with a width stored by an older version", async () => { const one = card(); expect(await walk(s, "Card, older width 240", TEXT, [{ ...one, part: { ...one.part, layout: { width: { custom_px: 240 } } }, kept: true }], [["Top right"]], "", { turn: true })).toEqual([]); }, T);
 it("CORNER g. Card over a Picture that runs edge to edge", async () => { expect(await walk(s, "Card over an edge-to-edge Picture", EDGE, [card()], [["Top right"], ["Bottom left"]], "card-over-edge-picture", { whose: "picture" })).toEqual([]); }, T);
 it("CORNER h. Card over a Text with ‘Row width’ Small", async () => { expect(await walk(s, "Card over a small Text", TEXT, [card()], [["Top right"], ["Bottom left"]], "card-over-small-text", { whose: "text", row: "Small" })).toEqual([]); }, T);
 

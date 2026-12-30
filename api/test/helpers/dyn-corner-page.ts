@@ -19,7 +19,7 @@ export interface Box { x: number; y: number; w: number; h: number }
 export interface Word extends Box { word: string; rows: number }
 export interface Part { box: Box; words: Word[] }
 /** Places count from the window's left edge and from the top of the part above. */
-export interface Snap { missing: string; window: number; document: number; above: Box; /** the text's (or the picture's) own box, without what stands around it */ own: Box; aboveWords: Word[]; picture: Box | null; parts: Part[] }
+export interface Snap { missing: string; window: number; document: number; /** what stands out of the window at the right; the editor's own handles are not of the page */ wide: string[]; above: Box; /** the text's (or the picture's) own box, without what stands around it */ own: Box; aboveWords: Word[]; picture: Box | null; parts: Part[] }
 
 const WALK = String.raw`const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\s+/g, " ").trim();
   const walk = root => [...root.querySelectorAll("*")].flatMap(e => [e, ...(e.shadowRoot ? walk(e.shadowRoot) : []), ...(e.matches("iframe") && e.contentDocument ? walk(e.contentDocument) : [])]);
@@ -36,7 +36,9 @@ const READ = String.raw`((from, above, parts) => { ${WALK}
     const tops = new Set([...r.getClientRects()].filter(q => q.width > .5).map(q => Math.round(q.top))); return { word: m[0], rows: tops.size, ...box(r.getBoundingClientRect()) }; }));
   // The box a person sees as the part's own: the first one, from the outside in, with a ground, a border or a shadow; else the outermost.
   const seen = e => { const s = view.getComputedStyle(e); return !/^transparent$|, 0\)$|\/ 0\)$/.test(s.backgroundColor) || s.backgroundImage !== "none" || s.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some(k => s["border" + k + "Style"] !== "none" && parseFloat(s["border" + k + "Width"]) > 0); };
-  return { missing: "", window: view.innerWidth, document: root.scrollWidth, above: box(zero), own: box(top.getBoundingClientRect()), aboveWords: above === "(picture)" ? [] : words(top), picture: above === "(picture)" ? box(top.getBoundingClientRect()) : null,
+  const chrome = "[data-selection-wrap],[data-selection-chrome],[data-name-visible],[data-resize-handle],[data-field-resize-handle],[data-width-handle],[data-m04-height-handle],.studio-resize-handle";
+  const out = root.scrollWidth > view.innerWidth ? all.filter(e => e.ownerDocument === root.ownerDocument && e.getBoundingClientRect().right > view.innerWidth + .5 && e.checkVisibility()) : [], real = out.filter(e => !e.closest(chrome));
+  return { missing: "", window: view.innerWidth, document: out.length && !real.length ? view.innerWidth : root.scrollWidth, wide: real.slice(0, 4).map(e => e.tagName.toLowerCase() + " " + [...e.attributes].map(q => q.name + "=" + q.value.slice(0, 30)).join(" ").slice(0, 90)), above: box(zero), own: box(top.getBoundingClientRect()), aboveWords: above === "(picture)" ? [] : words(top), picture: above === "(picture)" ? box(top.getBoundingClientRect()) : null,
     parts: inside.map(ls => { const l = line(ls[0]), outer = roof(l, topLine), chain = l.slice(0, l.indexOf(outer) + 1).filter(e => ls.every(x => line(x).includes(e))).reverse();
       return { box: box((chain.find(seen) ?? outer).getBoundingClientRect()), words: ls.flatMap(words) }; }) };
 })`;
@@ -130,10 +132,10 @@ const cover = (a: Box, b: Box) => Math.min(right(a), right(b)) - Math.max(a.x, b
 
 /** AFTER 1 to 4 and 6 to 10 in numbers; `b` = the same place without a corner. */
 export function wrongs(a: Snap, b: Snap, on: On[], w: Width, whose: Whose = "part"): string[] {
-  const bad: string[] = [], up = whose === "picture" ? a.own : whose === "text" ? { ...a.above, x: b.own.x, w: b.own.w } : a.above;
+  const bad: string[] = [], up = whose === "picture" ? b.own : whose === "text" ? { ...a.above, x: b.own.x, w: b.own.w } : a.above;
   const sides = on.some(o => /left/i.test(o.corner)) && on.some(o => /right/i.test(o.corner)), share = sides ? "a third" : "half", half = up.w / (sides ? 3 : 2);
   if (Math.abs(a.above.x - b.above.x) > 1 || Math.abs(right(a.above) - right(b.above)) > 1) bad.push(`the part above goes from ${b.above.x}..${right(b.above)} to ${a.above.x}..${right(a.above)}`);
-  if (a.document > a.window) bad.push(`the document is ${a.document} wide in a window of ${a.window}`);
+  if (a.document > a.window) bad.push(`the document is ${a.document} wide in a window of ${a.window}: ${a.wide.join(" / ")}`);
   if (a.picture && b.picture && (["w", "h", "x", "y"] as const).some(k => Math.abs(a.picture![k] - b.picture![k]) > 1)) bad.push(`the picture turns from ${say(b.picture)} to ${say(a.picture)}`);
   a.parts.forEach((part, i) => { const o = on[i]!, own = o.kept ? Math.min(b.parts[i]!.box.w, half) : o.own, m = part.box, name = `‘${o.corner}’ (${say(m)}, above ${say(up)})`, text = Math.max(...part.words.map(x => right(x))) - Math.min(...part.words.map(x => x.x));
     if (m.w > half + 1) bad.push(`${name}: ${m.w} wide, ${share} of the part above is ${Math.round(half * 10) / 10}`);
