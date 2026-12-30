@@ -736,6 +736,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
     ? `<style>${SECTION_LIST_STYLES}</style>${renderSectionPlacementDialog(await placementFunnelChoices(c.env.DB))}` : "";
 
   return leadgenStandalonePageShell({
+    editor: inspector ? "studio" : undefined,
     content: content + library,
     styles: LG_SECTIONS_STYLES + (inspectorEnabled ? `[data-studio-save-problems]{top:${STUDIO_GEOMETRY.topBarHeight + 14}px}` : ""),
     scripts,

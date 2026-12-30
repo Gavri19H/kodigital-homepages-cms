@@ -48,7 +48,7 @@ const slotWindow = "[data-builder] #lg-quote-editor :is([data-shared-ab-dialog],
 const pickRoot = "[data-builder] :is(#lg-quote-editor,#settings-editor-form)";
 
 export const builderStyles = `
-[data-builder],body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu),body:has([data-builder])>.lg-board-guard,body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] {
+[data-builder],body[data-area]>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu),body[data-area]>.lg-board-guard,body[data-lg-editor=quote]:is(*,#lg-quote-editor)>dialog[data-lg-own-values] {
   --a-bg:#EDF0F4;--a-line:#E4E8EF;--a-ink:#1A1F36;--a-muted:#6B7486;--a-faint:#8A93A3;--a-navy:#1B3A5C;--a-tint:#EAF0F6;
   --a-font:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --c-primary:var(--a-navy);--c-muted:var(--a-muted);--c-text:var(--a-ink);--c-border:var(--a-line);--c-surface:#fff;
@@ -56,54 +56,54 @@ export const builderStyles = `
 }
 [data-builder] *,[data-builder] *::before,[data-builder] *::after{box-sizing:border-box}
 /* These dialogs and menus mount on the document body, outside the editor. */
-body:has([data-builder])>.lg-board-guard{background:${DIALOG_SHADE}}
-body:has([data-builder])>.lg-tpl2-tpl-menu{background:white;border-radius:8px;padding:4px}
-body:has([data-builder])>#lg-dyn-var-picker button,
-body:has([data-builder])>.lg-tpl2-tpl-menu button{
+body[data-area]>.lg-board-guard{background:${DIALOG_SHADE}}
+body[data-area]>.lg-tpl2-tpl-menu{background:white;border-radius:8px;padding:4px}
+body[data-area]>#lg-dyn-var-picker button,
+body[data-area]>.lg-tpl2-tpl-menu button{
   font:600 12px/1.45 var(--a-font);padding:5px 10px;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:8px;cursor:pointer}
-body:has([data-builder])>.lg-board-guard button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
-body:has([data-builder])>.lg-board-guard .lg-board-guard-panel{border-radius:9px}
-body:has([data-builder])>.lg-board-guard .lg-board-guard-body{font-size:12.5px}
-body:has([data-builder])>.lg-board-guard .btn-primary{background:var(--a-navy);color:white}
-body:has([data-builder])>.lg-board-guard .lg-board-guard-foot,body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] .lg-board-guard-foot{background:white}
-body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]{margin:auto;width:min(460px,92vw);padding:0;overflow:hidden;background:white;border:0;border-radius:9px;box-shadow:0 24px 64px rgba(20,28,46,.34);font-size:12.5px}
-body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]::backdrop{background:${DIALOG_SHADE}}
-body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] p{margin:0;padding:16px 18px;line-height:1.5}
-body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;margin:0;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
-body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] .btn-primary{background:var(--a-navy);color:white}
-body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0;font-size:11.5px;padding:4px 7px}
-body:has([data-builder])>:is(.lg-tpl2-tpl-menu,#lg-dyn-var-picker) button:hover{background:var(--a-tint)}
-body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-font);padding:7px 8px;border:1px solid var(--a-line);border-radius:8px}
+body[data-area]>.lg-board-guard button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
+body[data-area]>.lg-board-guard .lg-board-guard-panel{border-radius:9px}
+body[data-area]>.lg-board-guard .lg-board-guard-body{font-size:12.5px}
+body[data-area]>.lg-board-guard .btn-primary{background:var(--a-navy);color:white}
+body[data-area]>.lg-board-guard .lg-board-guard-foot,body[data-lg-editor=quote]:is(*,#lg-quote-editor)>dialog[data-lg-own-values] .lg-board-guard-foot{background:white}
+body[data-lg-editor=quote]:is(*,#lg-quote-editor)>dialog[data-lg-own-values]{margin:auto;width:min(460px,92vw);padding:0;overflow:hidden;background:white;border:0;border-radius:9px;box-shadow:0 24px 64px rgba(20,28,46,.34);font-size:12.5px}
+body[data-lg-editor=quote]:is(*,#lg-quote-editor)>dialog[data-lg-own-values]::backdrop{background:${DIALOG_SHADE}}
+body[data-lg-editor=quote]:is(*,#lg-quote-editor)>dialog[data-lg-own-values] p{margin:0;padding:16px 18px;line-height:1.5}
+body[data-lg-editor=quote]:is(*,#lg-quote-editor)>dialog[data-lg-own-values] button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;margin:0;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
+body[data-lg-editor=quote]:is(*,#lg-quote-editor)>dialog[data-lg-own-values] .btn-primary{background:var(--a-navy);color:white}
+body[data-area]>.lg-tpl2-tpl-menu button{border:0;font-size:11.5px;padding:4px 7px}
+body[data-area]>:is(.lg-tpl2-tpl-menu,#lg-dyn-var-picker) button:hover{background:var(--a-tint)}
+body[data-area]>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-font);padding:7px 8px;border:1px solid var(--a-line);border-radius:8px}
 /* The section and funnel editors' value window. Its own style sheet (var-picker.ts) comes later on the page, so each rule names the body too. */
-body:has([data-builder])>#lg-dyn-var-picker{background:white;border:1px solid #D6DDE8;border-radius:9px}
+body[data-area]>#lg-dyn-var-picker{background:white;border:1px solid #D6DDE8;border-radius:9px}
 /* Only the list scrolls. Every part has its own row, so a missing note, line or Preview moves nothing. */
-body:has([data-builder])>#lg-dyn-var-picker{grid-template-rows:repeat(4,auto) minmax(0,1fr) auto}
-body:has([data-builder])>#lg-dyn-var-picker>input{grid-row:2}
-body:has([data-builder])>#lg-dyn-var-picker>[data-dyn-var-note]{grid-row:3;font:400 10.5px/1.45 var(--a-font);color:#8A93A3}
-body:has([data-builder])>#lg-dyn-var-picker>p[role]{grid-row:4}
-body:has([data-builder])>#lg-dyn-var-picker>[data-dyn-var-list]{grid-row:5;overflow-y:auto}
-body:has([data-builder])>#lg-dyn-var-picker>[data-dyn-var-list]:not(:empty){margin-top:6px}
-body:has([data-builder])>#lg-dyn-var-picker>[data-dyn-var-dialog-preview]{grid-row:6}
-body:has([data-builder])>#lg-dyn-var-picker h2{font:700 13px/1.45 var(--a-font)}
-body:has([data-builder])>#lg-dyn-var-picker button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;border:1px solid var(--a-line);border-radius:7px}
-body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-list] button{display:block;white-space:normal;overflow-wrap:anywhere;height:auto;color:var(--a-navy)}
-body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-list] button:has(.var-screen){display:flex}
-body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-list] button:hover{background:var(--a-tint)}
-body:has([data-builder])>#lg-dyn-var-picker button>span{min-width:40px;overflow:hidden;text-overflow:ellipsis}
-body:has([data-builder])>#lg-dyn-var-picker .var-screen{flex-shrink:1000;font-size:11.5px;font-weight:400}
-body:has([data-builder])>#lg-dyn-var-picker :is(fieldset,details){margin-top:10px;min-width:0}
+body[data-area]>#lg-dyn-var-picker{grid-template-rows:repeat(4,auto) minmax(0,1fr) auto}
+body[data-area]>#lg-dyn-var-picker>input{grid-row:2}
+body[data-area]>#lg-dyn-var-picker>[data-dyn-var-note]{grid-row:3;font:400 10.5px/1.45 var(--a-font);color:#8A93A3}
+body[data-area]>#lg-dyn-var-picker>p[role]{grid-row:4}
+body[data-area]>#lg-dyn-var-picker>[data-dyn-var-list]{grid-row:5;overflow-y:auto}
+body[data-area]>#lg-dyn-var-picker>[data-dyn-var-list]:not(:empty){margin-top:6px}
+body[data-area]>#lg-dyn-var-picker>[data-dyn-var-dialog-preview]{grid-row:6}
+body[data-area]>#lg-dyn-var-picker h2{font:700 13px/1.45 var(--a-font)}
+body[data-area]>#lg-dyn-var-picker button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;border:1px solid var(--a-line);border-radius:7px}
+body[data-area]>#lg-dyn-var-picker [data-dyn-var-list] button{display:block;white-space:normal;overflow-wrap:anywhere;height:auto;color:var(--a-navy)}
+body[data-area]>#lg-dyn-var-picker [data-dyn-var-list] button:has(.var-screen){display:flex}
+body[data-area]>#lg-dyn-var-picker [data-dyn-var-list] button:hover{background:var(--a-tint)}
+body[data-area]>#lg-dyn-var-picker button>span{min-width:40px;overflow:hidden;text-overflow:ellipsis}
+body[data-area]>#lg-dyn-var-picker .var-screen{flex-shrink:1000;font-size:11.5px;font-weight:400}
+body[data-area]>#lg-dyn-var-picker :is(fieldset,details){margin-top:10px;min-width:0}
 #lg-dyn-var-picker details>summary{cursor:pointer;margin-bottom:4px}
-body:has([data-builder])>#lg-dyn-var-picker fieldset:first-child{margin-top:4px}
-body:has([data-builder])>#lg-dyn-var-picker :is(legend,summary){font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-transform:uppercase;color:var(--a-faint)}
-body:has([data-builder])>#lg-dyn-var-picker :is(input,select){font:400 11.5px/1.45 var(--a-font);padding:6px 8px;color:var(--a-ink);background-color:white;border:1px solid #E1E6EE;border-radius:7px;box-shadow:none}
-body:has([data-builder])>#lg-dyn-var-picker select{margin-top:3px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--a-faint) 50%),linear-gradient(135deg,var(--a-faint) 50%,transparent 50%);
+body[data-area]>#lg-dyn-var-picker fieldset:first-child{margin-top:4px}
+body[data-area]>#lg-dyn-var-picker :is(legend,summary){font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-transform:uppercase;color:var(--a-faint)}
+body[data-area]>#lg-dyn-var-picker :is(input,select){font:400 11.5px/1.45 var(--a-font);padding:6px 8px;color:var(--a-ink);background-color:white;border:1px solid #E1E6EE;border-radius:7px;box-shadow:none}
+body[data-area]>#lg-dyn-var-picker select{margin-top:3px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--a-faint) 50%),linear-gradient(135deg,var(--a-faint) 50%,transparent 50%);
   background-position:calc(100% - 12px) 50%,calc(100% - 8px) 50%;background-repeat:no-repeat;background-size:4px 4px;padding-right:24px;text-overflow:ellipsis}
-body:has([data-builder])>#lg-dyn-var-picker :focus-visible{outline:2px solid var(--a-navy);outline-offset:-2px}
-body:has([data-builder])>#lg-dyn-var-picker p{font-size:11.5px}
-body:has([data-builder])>#lg-dyn-var-picker :is(p[role=alert],[data-sample-error]:not([hidden])){display:block;margin:4px 0 0;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
-body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-preview]{margin-top:10px;font:400 11.5px/1.45 var(--a-font)}
-body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-preview] :is(strong,label,div:has(>output)){margin:4px 0 0;font:600 10.5px/1.45 var(--a-font);color:var(--a-muted)}
-body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-preview] output{font:400 11.5px/1.45 var(--a-font);color:var(--a-ink)}
+body[data-area]>#lg-dyn-var-picker :focus-visible{outline:2px solid var(--a-navy);outline-offset:-2px}
+body[data-area]>#lg-dyn-var-picker p{font-size:11.5px}
+body[data-area]>#lg-dyn-var-picker :is(p[role=alert],[data-sample-error]:not([hidden])){display:block;margin:4px 0 0;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
+body[data-area]>#lg-dyn-var-picker [data-dyn-var-preview]{margin-top:10px;font:400 11.5px/1.45 var(--a-font)}
+body[data-area]>#lg-dyn-var-picker [data-dyn-var-preview] :is(strong,label,div:has(>output)){margin:4px 0 0;font:600 10.5px/1.45 var(--a-font);color:var(--a-muted)}
+body[data-area]>#lg-dyn-var-picker [data-dyn-var-preview] output{font:400 11.5px/1.45 var(--a-font);color:var(--a-ink)}
 [data-builder] [hidden],[data-builder] .lg-hidden{display:none!important}
 /* The ring of the keyboard: the colour of the control's own words, 1px in from its edge. :focus-visible is repeated only for strength. */
 [data-builder] :is(:focus-visible:not(input,select,textarea,[role=switch]),label:has(>input[type=radio]:focus-visible:focus-visible),.lg-override-switch>label:focus-within,.lg-pick-row:focus-within){outline:2px solid currentColor;outline-offset:-3px!important}
@@ -327,19 +327,19 @@ body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-preview] output{font:4
 /* A refused box keeps its red edge while it has the cursor. */
 [data-builder-studio] :is([data-refused-box],#lg-section-name)[aria-invalid=true][data-refused-box]{outline:2px solid #C0392B!important;outline-offset:-2px!important}
 /* Section prompts and notices can mount on body as well as in the workspace. */
-body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason,.studio-undo-toast,
+body[data-lg-editor=studio] :is([data-part-card-confirm],.studio-reason,.studio-undo-toast,
   [data-card-usage-error]){
   font:400 11.5px/1.45 "Inter",sans-serif;color:#1A1F36;background:#fff;border:1px solid #E4E8EF;border-radius:9px
 }
-body:has([data-builder-studio]) :is([data-part-card-confirm]>p,.studio-preview-controls>[data-preview-status],
+body[data-lg-editor=studio] :is([data-part-card-confirm]>p,.studio-preview-controls>[data-preview-status],
   .studio-topbar .studio-usage-list:has(>p+button)>p){font:400 11.5px/1.45 "Inter",sans-serif;color:#1A1F36}
-body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason,.studio-undo-toast,
+body[data-lg-editor=studio] :is([data-part-card-confirm],.studio-reason,.studio-undo-toast,
   .studio-preview-controls) >button,
 [data-builder-studio] [data-insp-live-notice] button:not([data-insp-live-text]){
   font:600 11.5px/1.45 "Inter",sans-serif;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;
   color:#1B3A5C;background:#fff;min-height:0;cursor:pointer
 }
-body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >button:is(.btn-primary,.is-main){background:#1B3A5C;color:#fff}
+body[data-lg-editor=studio] :is([data-part-card-confirm],.studio-reason) >button:is(.btn-primary,.is-main){background:#1B3A5C;color:#fff}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device{border-color:var(--a-line);flex:none;width:150px;margin:0;background:#fff;border-radius:7px}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device button{flex:1;padding:5px 2px;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
 [data-builder-studio] [data-studio-dirty-indicator][data-dirty=false]{display:none}
@@ -897,7 +897,7 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
  [data-builder] .tm-topbar-v2.builder-head{gap:4px;padding-inline:6px}
  [data-builder] .tm-topbar-v2 [data-builder-devices] button{padding-inline:5px}
  [data-builder] .tm-topbar-v2 .builder-spacer{display:none}
- [data-builder] #lg-quote-editor:has(.lg-themes:not([hidden])) .lg-editor-head{position:sticky;top:0;z-index:51;background:white}
+ [data-lg-editor=quote][data-lg-editor] [data-builder] #lg-quote-editor .lg-editor-head{position:sticky;top:0;z-index:51;background:white}
 }
 [data-builder] #lg-quote-editor :is([data-l6-no-steps],[data-numbered-label],#lg-tpl-progress-numbered-note,[data-font-note]):not([hidden]),
 [data-builder] .builder-theme [data-font-note]{display:block;font:400 11.5px/1.45 var(--a-font);margin:6px 0 0;padding:0;border:0;background:none;color:var(--a-muted)}
@@ -921,7 +921,7 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
 [data-builder] .builder-theme aside:last-child{padding:0}
 [data-builder] .builder-theme aside:first-child details>div{padding:8px 0!important;border:0!important;overflow:auto}
 [data-builder] .builder-theme .builder-head{padding:8px 10px}
-[data-builder-studio]:has([data-insp-live-notice]:not([hidden])) .studio-funnel [data-insp-screen=existing-funnels]{display:none}
+.studio-root[data-builder-studio][data-live-notice] .studio-funnel [data-insp-screen=existing-funnels]{display:none}
 [data-builder-studio] .studio-funnel>details>summary{
   display:flex;align-items:center;gap:6px;list-style:none;white-space:nowrap;border-radius:8px;padding:4px 6px;
   font:400 13px/1.45 var(--a-font);color:var(--a-ink)
@@ -936,9 +936,9 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
 [data-builder-studio] .studio-funnel :is([data-funnel-row],summary):hover{background:var(--a-tint);color:var(--a-navy);box-shadow:none}
 [data-builder-studio] .studio-funnel [data-funnel-row][aria-pressed=true]{color:white;background:var(--a-navy)}
 [data-builder-studio] .studio-funnel [data-funnel-row][aria-pressed=true]>span:first-child{color:#cfe0f2}
-[data-builder-studio]:has([data-funnel-panel]:not([hidden])) .studio-funnel [data-insp-screen][aria-pressed=true]{background:transparent;color:var(--a-ink)}
-[data-builder-studio]:has([data-funnel-panel]:not([hidden])) .studio-funnel [data-insp-screen][aria-pressed=true]>span:first-child{color:var(--a-muted)}
-[data-builder-studio] .studio-cell-inspector:has([data-funnel-panel]:not([hidden]))>:not([data-funnel-panel]){display:none!important}
+[data-builder-studio] .builder-grid[data-funnel-open] .studio-funnel [data-insp-screen][aria-pressed=true]{background:transparent;color:var(--a-ink)}
+[data-builder-studio] .builder-grid[data-funnel-open] .studio-funnel [data-insp-screen][aria-pressed=true]>span:first-child{color:var(--a-muted)}
+[data-builder-studio] .studio-cell-inspector>[data-funnel-panel]:not([hidden])~:not([data-funnel-panel]){display:none!important}
 [data-builder-studio] [data-funnel-panel]{display:flex;flex-direction:column;min-width:0;height:100%;min-height:460px}
 [data-builder-studio] [data-funnel-panel] header{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--a-line);padding-bottom:8px}
 [data-builder-studio] [data-funnel-panel] header b{flex:1}
@@ -947,7 +947,7 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
 [data-builder-studio] [data-panel-status]:empty{display:none}
 [data-builder-studio] [data-funnel-panel] iframe{border:0;flex:auto;width:100%;min-height:420px;background:white}
 @media(min-width:961px){
-  [data-builder-studio] .builder-grid:has([data-funnel-panel]:not([hidden])){grid-template-columns:230px minmax(0,1fr) clamp(360px,36vw,560px)}
+  [data-builder-studio] .builder-grid[data-funnel-open][data-funnel-open]{grid-template-columns:230px minmax(0,1fr) clamp(360px,36vw,560px)}
 }
 [data-studio-embed] :is(.admin-sidebar,.admin-header,.leadgen-tabs,.mobile-menu-btn,.tm-back,.tm-topbar-v2 [data-builder-devices],.builder-theme [data-tm-canvas]){display:none}
 [data-studio-embed] :is(.admin-main,.admin-content){margin:0;padding:0;width:100%;min-width:0}
@@ -1300,7 +1300,7 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
   }
 }
 /* T129: Connections. One white table, a line per connection, opened in its place. */
-[data-builder] #lg-quote-editor:has(.lg-qpanel.active[data-fo-hosting=scr-event-plan]) .lg-editor-head #lg-variant-save{display:none}
+[data-builder] #lg-quote-editor[data-connectors-active][data-event-plan][data-event-plan] .lg-editor-head #lg-variant-save{display:none}
 .lg-qpanel[data-fo-hosting=scr-connections] :is([data-insp-root],[data-l11-plan]),
 .lg-qpanel[data-fo-hosting=scr-event-plan] .l11-rows>:is([data-l11-list],[data-l11-picker],[data-l11-site]),
 .lg-qpanel[data-fo-hosting=scr-event-plan] .l11-rows [data-l11-add]{display:none!important}
@@ -1677,7 +1677,7 @@ ${slotWindow} [for=lg-ruled-default-select]{display:block;margin-bottom:3px}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-sentence{margin:10px 0 0;padding:0;background:none;color:var(--a-muted);font:400 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}
 @media(max-width:640px){[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-overlay{padding:10px}[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-foot .lg-qr-error{flex-basis:100%}}
 /* T229: the one question window (studio/messages.ts confirmStep) on every newer page. Red where it deletes or removes. */
-body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
+body[data-area]>dialog.studio-confirm:not([data-part-card-confirm]){
   box-sizing:border-box;margin:auto;width:min(360px,calc(100vw - 32px));max-width:none;padding:16px;border:1px solid #E4E8EF;border-radius:9px;
   background:#fff;color:#1A1F36;color-scheme:light;font:400 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;overflow-wrap:anywhere;
   &::backdrop{background:${DIALOG_SHADE}}

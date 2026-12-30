@@ -102,9 +102,9 @@ ${offerBarsScript}
 }());`;
 
 export const offerStyles = `<style>
-body:has([data-builder] #l8-offer),body:has(#l8-offer [data-insp-entry]) :is(.admin-main,.admin-content){background:#EDF0F4}
-body:has(#l8-offer [data-insp-entry]) :is(.admin-sidebar,.admin-nav){font-family:Inter,sans-serif}
-body:has(#l8-offer [data-insp-entry]) :is(.admin-sidebar,.admin-nav) :is(.active,[aria-current=page]){background:#EAF0F6}
+body[data-area]:is(*,#l8-offer),body[data-area]:is(*,#l8-offer) :is(.admin-main,.admin-content){background:#EDF0F4}
+body[data-area]:is(*,#l8-offer) :is(.admin-sidebar,.admin-nav){font-family:Inter,sans-serif}
+body[data-area]:is(*,#l8-offer) :is(.admin-sidebar,.admin-nav) :is(.active,[aria-current=page]){background:#EAF0F6}
 [data-builder] #l8-offer {
   & [data-p17-file-text], & input[type=datetime-local] {font:400 11.5px Inter,sans-serif!important;padding:6px 8px!important;border:1px solid #E1E6EE!important;border-radius:7px!important}
   & [data-l8-product] :is([name=count],[data-choice-bar]), & [data-l8-pricelist] input {height:30px!important;box-sizing:border-box}

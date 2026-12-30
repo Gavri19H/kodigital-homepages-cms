@@ -18,8 +18,8 @@ export const lookPanelStyles = `
 [data-insp-root] [data-look-footer] { position: sticky; bottom: 0; z-index: 1; background: #fff; display: flow-root; }
 [data-insp-root] [data-look-save][data-look-save] { display: block; width: 100%; box-sizing: border-box; margin: 14px 0 10px; padding: 8px 16px; border: 1px solid var(--insp-navy); border-radius: 7px; background: var(--insp-navy); color: #fff; font: 600 12px var(--insp-font); text-align: center; box-shadow: 0 0 0 8px #fff; }
 @media (max-width: 760px) {
-  .studio-root:has([data-studio-module="different-here"]:not([hidden])) { overflow-x: clip; }
-  [data-builder-studio] .studio-cell-inspector:has([data-studio-module="different-here"]:not([hidden])) { overflow: clip visible; }
+  .studio-root[data-builder-studio][data-here-open] { overflow-x: clip; }
+  .studio-root[data-builder-studio][data-here-open] .studio-cell-inspector { overflow: clip visible; }
 }
 .lg-qpanel.active[data-insp-templates-host]:has([data-insp-entry="part-defaults"]:not([hidden]) [data-look-kind]) { overflow: visible; }
 [data-insp-root] [data-look-save][data-look-save]:disabled { border-color: var(--insp-line); background: #EEF1F6; color: #6B7486; opacity: 1; }

@@ -115,10 +115,10 @@ export const module = {
     [data-builder-studio] [data-studio-canvas-preview-error]{color:#C0392B;font-size:11.5px;font-weight:600;flex:none}
     @media(max-width:640px){
       [data-builder-studio] [data-studio-canvas-preview-error]{position:fixed;bottom:0;left:0;right:0;z-index:30;background:white;padding:6px;justify-content:center}
-      [data-builder-studio]:has([data-studio-canvas-preview-error]) .studio-cell-inspector{padding-bottom:56px}
+      [data-builder-studio][data-preview-error] .studio-cell-inspector{padding-bottom:56px}
     }
     @media(min-width:901px){
-      [data-builder-studio] .builder-desk:has(>[data-studio-canvas-preview-error]){row-gap:4px}
+      [data-builder-studio] .builder-desk[data-preview-error]{row-gap:4px}
       [data-builder-studio] .studio-canvas-controls:has(+[data-studio-canvas-preview-error]){display:contents}
       [data-builder-studio] .studio-canvas-controls:has(+[data-studio-canvas-preview-error]) [data-studio-selection-toolbar]{order:1;flex:none}
       [data-builder-studio] [data-studio-canvas-preview-error]~*{order:2}

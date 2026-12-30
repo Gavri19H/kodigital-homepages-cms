@@ -82,9 +82,9 @@ export function renderNativeHost(page: NativePage, title?: string, total: number
 [data-insp-native] [data-insp-root] .studio-tabs,.lg-insp-native .studio-tabs[role=tablist]{display:flex;flex-wrap:nowrap!important;overflow-x:auto;gap:3px}
 .lg-insp-native .studio-tabs [data-insp-tab-btn]{flex:none;white-space:nowrap}
 [data-insp-native="traffic-split"] :is([data-chips-for],.btn-group,.lg-date-presets,[role=group]){display:flex;flex-wrap:wrap;gap:3px}
-body:has([data-insp-native="traffic-split"]) .lg-bk-err{background:transparent;border:none;padding:0;color:#C0392B;font-size:14px}
-body:has([data-insp-native="lead-offer"]) [data-region-rule]{display:flex;flex-wrap:wrap;gap:8px}
-body:has([data-insp-native="lead-offer"]) [data-region-rule] select{flex:1 0 115px;min-width:0}
+${page === "traffic-split" ? `body[data-area] .lg-bk-err{background:transparent;border:none;padding:0;color:#C0392B;font-size:14px}
+` : page === "lead-offer" ? `body[data-area] [data-region-rule]{display:flex;flex-wrap:wrap;gap:8px}
+body[data-area] [data-region-rule] select{flex:1 0 115px;min-width:0}` : ""}
 [data-insp-native="lead-offer"] .offer-head{gap:6px;min-width:0}
 [data-insp-native="lead-offer"] :is(pre,code,textarea){font-family:inherit;overflow-wrap:anywhere;white-space:pre-wrap}
 </style>`

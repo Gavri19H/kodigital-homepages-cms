@@ -1071,7 +1071,7 @@ function renderEditor(values: SettingsValueMap, selectedSiteId: string | null | 
 }
 
 const SETTINGS_STYLES = `
-.admin-content:has(>#site-settings){padding:0;display:grid;grid-template-columns:minmax(0,1fr)}
+.admin-content:is(*,#site-settings){padding:0;display:grid;grid-template-columns:minmax(0,1fr)}
 #site-settings{
   & .builder-head{position:sticky;top:0;z-index:1;min-height:45px}
   & .builder-head h1{flex:none}

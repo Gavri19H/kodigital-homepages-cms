@@ -535,7 +535,7 @@ function renderQuotesToolbar(
 
 const QUOTE_LIST_STYLES = `
 [data-builder] .leadgen-quotes-list [data-row-actions]:has([data-quote-action-error]:not(:empty)){flex-direction:column;align-items:flex-end;gap:0}
-body:has(.leadgen-quotes-list[data-builder-rows])>[data-kebab-menu]:has([data-quote-duplicate]){
+body[data-area][data-area]>[data-kebab-menu]:has([data-quote-duplicate]){
   margin-top:4px;border-color:#D6DDE8;
   & .lg-kebab-item{padding:4px 7px;border-radius:6px;font:600 11.5px/17px "Inter",sans-serif;color:#1A1F36}
   & .lg-kebab-item:is(:hover,:focus-visible){background:#EAF0F6}
@@ -1543,7 +1543,7 @@ function quoteEditorHtml(
       + (inspectorV2 ? "\n;\n" + progressPanelMarkupScript(headerCounterRows()) + "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
         + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + PICK_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + PROGRESS_PANEL_SCRIPT + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) + "\n;\n" + flowEditorScript : ""),
   };
-  return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
+  return inspectorV2 ? leadgenStandalonePageShell({ ...page, editor: "quote" }) : leadgenPageShell(page);
 }
 
 

@@ -427,6 +427,7 @@ export function adminLayout(options: AdminLayoutOptions): string {
 // a branch of it) — proven byte-identical by a dedicated pin (see
 // test/leadgen-r5-layout-standalone.test.ts).
 export interface AdminStandalonePageOptions {
+  leadgenEditor?: "quote" | "studio";
   title: string;
   content: string;
   scripts?: string;
@@ -445,7 +446,7 @@ export function adminStandalonePage(options: AdminStandalonePageOptions): string
   ${ADMIN_FAVICON_LINK}
   <style>${ADMIN_STYLES}${styles}</style>
 </head>
-<body data-area="admin-standalone">
+<body data-area="admin-standalone"${options.leadgenEditor ? ` data-lg-editor="${escapeHtml(options.leadgenEditor)}"` : ""}>
   <p data-marker="kodigital-admin-standalone" hidden>standalone</p>
   ${content}
   <script>${ADMIN_SCRIPTS}${scripts}</script>

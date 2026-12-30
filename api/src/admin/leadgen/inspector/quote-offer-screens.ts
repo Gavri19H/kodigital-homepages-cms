@@ -512,10 +512,17 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     if (count === 1) nav.setAttribute('data-single-screen', '');
     else nav.removeAttribute('data-single-screen');
   }
+  function setHosting(tab, id) {
+    var panel = panelOf(tab);
+    if (!panel) return;
+    if (id) panel.setAttribute('data-fo-hosting', id);
+    else panel.removeAttribute('data-fo-hosting');
+    if (tab === HOMES['scr-event-plan']) editorRoot.toggleAttribute('data-event-plan', id === 'scr-event-plan');
+  }
   function place(tab) {
     var target = tab === 'templates' ? home : panelOf(tab);
     if (!target) return false;
-    MINE.forEach(function (id) { var p = panelOf(HOMES[id]); if (p) p.removeAttribute('data-fo-hosting'); });
+    MINE.forEach(function (id) { setHosting(HOMES[id], null); });
     if (BESIDE.indexOf(tab) !== -1) {
       // FIX-Z3: beside the panels, right after the Templates host panel (every other panel there is hidden, and the
       // Templates tab's own blocks stay first in document order for its scripts' lookups); the screen then moves the
@@ -552,7 +559,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       var id = HOMES[current()] === tab ? current() : MINE.filter(function (screen) { return HOMES[screen] === tab; })[0];
       // Studio can mount Test links without the full Flow tab’s default Visits screen.
       if (id === 'fn-visits' && !entry(id) && entry('scr-test-links')) id = 'scr-test-links';
-      panelOf(tab).setAttribute('data-fo-hosting', id);
+      setHosting(tab, id);
       open(id);
       if (id === 'scr-test-links') prepareTestLinks();
       if (id === 'fn-popups') { loadPopupRules(); if (popupRules && popupRules.length) openPopupRule(); }
@@ -580,7 +587,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     if (tab === 'templates') templateView('settings');
     if (activeTab() === tab) {
       // Two screens on one tab: the panel shows the one just picked.
-      if (HOMES[id]) panelOf(tab).setAttribute('data-fo-hosting', id);
+      if (HOMES[id]) setHosting(tab, id);
       return;
     }
     var tabButton = document.querySelector('.lg-qtab[data-tab="' + tab + '"]');

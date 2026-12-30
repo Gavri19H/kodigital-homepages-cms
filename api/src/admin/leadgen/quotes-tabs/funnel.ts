@@ -1797,7 +1797,8 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     }
     for (i = 0; i < panels.length; i++) {
       if (panels[i].getAttribute('data-panel') === name) { panels[i].className = 'lg-qpanel active'; } else { panels[i].className = 'lg-qpanel'; }
-    }
+    }${inspectorHost ? `
+    root.toggleAttribute('data-connectors-active', name === 'dyn-connectors');` : ""}
     if (name === 'analytics') { loadAnalytics(); }
     // Round-4 P5b: repaint on every switch into 'templates'/'themes' so the
     // box-picker controls (A/B share data-frame-key with the canvas-click
