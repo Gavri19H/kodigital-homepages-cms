@@ -780,9 +780,8 @@ export function offerFieldsScript(): string {
       };
     }
     var goId = ${jsonForScriptTag(checkoutAction + "after-payment-go-to")};
-    var field = root.querySelector('[data-insp-control="' + goId + '"]');
-    var select = field && field.querySelector('select');
-    if (!select || !data.bindings[goId] || data.bindings[goId].kind !== 'scalar') return;
+    var field, select;
+    if (!data.bindings[goId] || data.bindings[goId].kind !== 'scalar') return;
     function showScreens(record, choices, prompt) {
       select.setAttribute('data-entry-list', '');
       var stored = readPath(record, data.bindings[goId].path);
@@ -799,7 +798,12 @@ export function offerFieldsScript(): string {
       select.disabled = !choices.length;
     }
     api.on('populate', function () {
-      if (panel !== field.closest('[data-insp-entry]') || !primary) return;
+      // The page keeps a part's fields packed until its panel first opens, so they are looked up here.
+      if (!select) {
+        field = root.querySelector('[data-insp-control="' + goId + '"]');
+        select = field && field.querySelector('select');
+      }
+      if (!select || panel !== field.closest('[data-insp-entry]') || !primary) return;
       var session = primary;
       var current = draftRecord(session);
       showScreens(current, [], 'Loading screens…');
