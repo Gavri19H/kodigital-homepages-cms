@@ -22,8 +22,19 @@ describe("piece 1", () => {
   });
   it(row(13)+" test link", () => {
     const say = runInNewContext(FLOW_MESSAGE+";flowMessage");
-    const answer = say("valid",200,"No checkout in this funnel can show the selected offer");
-    check("Force an unavailable offer",answer,"explain no compatible checkout and give a next step",/checkout/i.test(answer) && /choose|pick|add|change|open|switch|select another/i.test(answer));
+    // The server's own words (forceOfferWarning). Each piece must still stand in its code, so a new wording there turns this red.
+    const none = "No checkout in this funnel can show the selected offer", noCheckout = ", so the link opens without forcing it.", fix = "choose the selected offer as the checkout source";
+    const server = source("../src/admin/leadgen/dynamic/l8/test-link-handler");
+    const gone = [`"${none}"`,`"${noCheckout}"`,`", so on" : "On"`,"${lead} “${screen.name}”, ${fixes.join(\" and \")}.",`"${fix}"`].filter(piece=>!server.includes(piece));
+    check("Read the server's warning",gone,"the pieces of both forms",!gone.length);
+    // A checkout that can't show the offer: its name and the repair reach the page unchanged.
+    for (const lead of [none+", so on","On"]) {
+      const sent = `${lead} “Sample checkout”, ${fix}.`, seen = say("valid",200,sent);
+      check("Force an offer the checkout can't show",seen,sent,seen===sent);
+    }
+    // A funnel without any checkout.
+    const seen = say("valid",200,none+noCheckout), wanted = "No checkout supports this offer. Add a checkout for it or choose another offer.";
+    check("Force an offer without a checkout",seen,wanted,seen===wanted);
   });
   for (const n of [2,6]) it(row(n)+" Content table", () => {
     const parts = n===2 ? ["addon-offer"] : "button picture-answers headline subheadline text picture card slides foldout sticky line-chart bars-chart rating plan-cards".split(" ");

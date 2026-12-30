@@ -989,7 +989,10 @@ describe.skipIf(!hasSqlite)("plan route", () => {
       changes: { "box.corners.all": 4 } }), "plan");
     expect(ok).toMatchObject({ scope: "funnel", targetId: f.funnel, engine: "dyn", role: "answer_card",
       requests: [{ method: "PUT", url: `${API}/funnels/${f.funnel}/theme`, body: { looks: { answer_card: { "box.corners.all": 4 } } } }] });
-    expect(Object.keys(ok).sort()).toEqual(["engine", "model", "requests", "role", "scope", "sources", "targetId", "values"]);
+    expect(Object.keys(ok).sort()).toEqual(["colours", "engine", "model", "requests", "role", "scope", "sources", "targetId", "values"]);
+    // The theme's own colours by name, for the swatch: Theme A as setup() saved it.
+    expect(ok["colours"]).toMatchObject({ brand_primary: "#0F1F3D", accent: "#369FFF", page_background: "#EDF4FB",
+      card_background: "#FFFFFF", text_primary: "#0F1F3D", success: "#4ADE80", error: "#E8604A" });
     expect(await savedTheme(f)).toEqual(themeBefore);
     expect(storedFunnelTheme(f)).toEqual(funnelBefore);
   });
@@ -1019,7 +1022,7 @@ describe.skipIf(!hasSqlite)("plan route: custom styling (CR-S9-16)", () => {
       const text = await (await plan(f, body)).text();
       expect(text, JSON.stringify(body)).not.toContain("customStyling");
       expect(Object.keys(JSON.parse(text) as object).sort(), JSON.stringify(body)).toEqual(
-        ["engine", "model", ..."changes" in body ? ["requests"] : [], "role", "scope", "sources", "targetId", "values"]);
+        ["colours", "engine", "model", ..."changes" in body ? ["requests"] : [], "role", "scope", "sources", "targetId", "values"]);
     }
   });
 
@@ -1247,8 +1250,11 @@ describe("look tabs by keyboard and the control-kind helpers (WI-39)", () => {
       expect(written).toEqual([["box.corners.all", 12], ["box.corners.all@desktop", 14], ["text.case", "upper"]]);
       // The exact field of a value that also has chips stands beside them, first in its tab (S0, REQUESTS file lines 1991 and 2043).
       const besideChips = ["box.corners.all", "box.border.colour", "place.variant", "place.content_align"];
+      // The four sides stand together in the padding picture, at the first side's place; a button's own paddings stand below it.
+      const isSide = (key: string) => /^box\.pad\.[^.]+$/.test(key);
       const wanted = lookPanelRole("answer_card").tabs.flatMap(tab => {
-        const keys = tab.keys.map(k => k.key);
+        const all = tab.keys.map(k => k.key), first = all.findIndex(isSide);
+        const keys = first < 0 ? all : [...all.slice(0, first), ...all.filter(isSide), ...all.slice(first).filter(key => !isSide(key))];
         return [...besideChips.filter(key => keys.includes(key)), ...keys.filter(key => !besideChips.includes(key))];
       });
       const drawn = having(host, "data-look-key").filter(n => walk(n).some(c => c.tagName === "INPUT" || c.tagName === "SELECT"));
@@ -1604,11 +1610,11 @@ describe.skipIf(!hasSqlite)("plan route: part scope (CR-S6-11)", () => {
     const fx = await partSetup();
     const funnel = await planIn(fx, { scope: "funnel", targetId: fx.funnel, role: "headline" });
     expect(funnel.status).toBe(200);
-    expect(Object.keys(funnel.body).sort()).toEqual(["engine", "model", "role", "scope", "sources", "targetId", "values"]);
+    expect(Object.keys(funnel.body).sort()).toEqual(["colours", "engine", "model", "role", "scope", "sources", "targetId", "values"]);
     expect((funnel.body["values"] as Record<string, unknown>)["text.size"]).toBe(30);
     const theme = await planIn(fx, { scope: "theme", targetId: fx.h.themeId, role: "headline" });
     expect(theme.status).toBe(200);
-    expect(Object.keys(theme.body).sort()).toEqual(["engine", "model", "role", "scope", "sources", "targetId", "values"]);
+    expect(Object.keys(theme.body).sort()).toEqual(["colours", "engine", "model", "role", "scope", "sources", "targetId", "values"]);
   }, 120_000);
 
   it("values = the part's own keys and old fields; grey = what the funnel draws; sources name the part level for its own keys", async () => {
