@@ -9,11 +9,12 @@ type PlaceComponent = LgComponentConfig & {
 // R3 N-11: the container sits on the picked corner of the part above it. Both
 // go into one positioned frame where the part above was; the container is
 // laid over that part's corner, as the live "Goal reached" badge on the ring.
-export function placeOnCorner(el: HTMLElement, at: string): void {
+export function placeOnCorner(el: HTMLElement, at: string, type?: string): void {
   const slot = el.parentElement?.classList.contains("lg-el") ? el.parentElement : el;
   const above = slot.previousElementSibling as HTMLElement | null;
   const [edge, side] = at.split("_") as [string, string];
   if (!above || !side || slot.hasAttribute("data-lg-corner")) return;
+  if (type === "CardPanel" || type === "Columns") return fitOnCorner(el, slot, above, at);
   const frame = document.createElement("div");
   frame.setAttribute("data-lg-corner-frame", "");
   frame.style.position = "relative";
@@ -34,6 +35,85 @@ export function placeOnCorner(el: HTMLElement, at: string): void {
 }
 
 const MEDIA = "img,svg,video,canvas,picture";
+
+// A Card or Columns is only as wide as its content, at most half of the part
+// above. That part keeps its outer box: a text wraps in the room that is left.
+// A second one joins the same frame. r6-p07/canvas.ts draws the same.
+const cornerFrames = new WeakMap<HTMLElement, { parts: [HTMLElement, HTMLElement][]; draw(): void; watcher?: ResizeObserver }>();
+function fitOnCorner(el: HTMLElement, slot: HTMLElement, above: HTMLElement, at: string): void {
+  slot.setAttribute("data-lg-corner", at);
+  Object.assign(slot.style, { position: "absolute", zIndex: "1", margin: "0" });
+  const known = cornerFrames.get(above);
+  if (known) {
+    above.appendChild(slot);
+    known.parts.push([slot, el]);
+    known.draw();
+    known.watcher?.observe(slot);
+    return;
+  }
+  const frame = document.createElement("div");
+  frame.setAttribute("data-lg-corner-frame", "");
+  frame.style.position = "relative";
+  above.parentNode!.insertBefore(frame, above);
+  frame.append(above, slot);
+  while (above.classList.contains("lg-el") && above.childElementCount === 1) above = above.firstElementChild as HTMLElement;
+  const text = !above.matches(MEDIA) && !above.querySelector(MEDIA) && !!above.textContent?.trim();
+  const look = above.style;
+  const plain = [look.paddingLeft, look.paddingRight, look.boxSizing, look.width, look.maxWidth, look.overflowWrap];
+  const caps = new Map<HTMLElement, string>();
+  const parts: [HTMLElement, HTMLElement][] = [[slot, el]];
+  const draw = () => {
+    if (text) [look.paddingLeft, look.paddingRight, look.boxSizing, look.width, look.maxWidth, look.overflowWrap] = plain as [string, string, string, string, string, string];
+    const outer = frame.getBoundingClientRect(), box = above.getBoundingClientRect();
+    if (!outer.width || !box.width) return;
+    const share = (px: number) => `${px / outer.width * 100}%`;
+    const on = (side: string) => parts.filter(([one]) => one.getAttribute("data-lg-corner")!.endsWith(side));
+    const left = on("left"), right = on("right");
+    // With one at each side a text still needs room between them.
+    const most = above.offsetWidth / (text && left.length && right.length ? 3 : 2);
+    for (const [one, inner] of parts) {
+      const wide = (width: string) => { one.style.width = width; return one.getBoundingClientRect().width; };
+      for (const part of new Set([one, inner])) {
+        if (!caps.has(part)) caps.set(part, part.style.maxWidth);
+        part.style.maxWidth = caps.get(part)!;
+        const own = window.getComputedStyle(part).maxWidth;
+        if (part === one) {
+          part.style.maxWidth = "none";
+          // An exact width of its own stays; a full one becomes the content's.
+          const mine = wide("");
+          wide(Math.abs(mine - wide("100%")) < 1 ? "fit-content" : "");
+        }
+        part.style.maxWidth = own && own !== "none" ? `min(${own}, ${most}px)` : `${most}px`;
+      }
+    }
+    if (text) {
+      const { paddingLeft, paddingRight } = window.getComputedStyle(above);
+      const room = (side: typeof parts) => share(Math.max(...side.map(([one]) => one.getBoundingClientRect().width)));
+      if (left.length) look.paddingLeft = `calc(${paddingLeft} + ${room(left)})`;
+      if (right.length) look.paddingRight = `calc(${paddingRight} + ${room(right)})`;
+      look.boxSizing = "border-box";
+      look.overflowWrap = "anywhere";
+      if (Math.abs(above.getBoundingClientRect().width - box.width) > .5) {
+        look.maxWidth = "none";
+        look.width = share(box.width);
+      }
+    }
+    const from = frame.getBoundingClientRect(), to = above.getBoundingClientRect();
+    for (const [one] of parts) {
+      const [edge, side] = one.getAttribute("data-lg-corner")!.split("_") as ["top" | "bottom", "left" | "right"];
+      one.style[edge] = `${Math.abs(to[edge] - from[edge]) / from.height * 100}%`;
+      one.style[side] = share(Math.abs(to[side] - from[side]));
+    }
+  };
+  const watcher = typeof ResizeObserver === "function" ? new ResizeObserver(draw) : undefined;
+  cornerFrames.set(frame, { parts, draw, watcher });
+  draw();
+  window.addEventListener("resize", draw);
+  void document.fonts?.ready.then(draw);
+  watcher?.observe(slot);
+  // Never a text: drawing changes its height, and that would call this again.
+  if (!text) watcher?.observe(above);
+}
 
 // These boxes place a part in its parent layout. A real container is a part
 // in its own right: a child's override stops inside that container.
@@ -266,7 +346,7 @@ export const placeHooks: Partial<LgDynHooks> = {
   partSpacing: applyPartSpacing,
   decorateComponent(comp: PlaceComponent, el) {
     const dyn = comp.dyn;
-    if (dyn?.corner?.at) placeOnCorner(el, dyn.corner.at);
+    if (dyn?.corner?.at) placeOnCorner(el, dyn.corner.at, comp.type);
     const steps = dyn?.steps;
     if (!steps || el.hasAttribute("data-lg-steps")) return;
     el.setAttribute("data-lg-steps", "");
