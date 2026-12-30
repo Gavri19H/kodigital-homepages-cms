@@ -63,12 +63,19 @@ if (onGitHub() && /\/dyn-[a-z0-9-]+\.test\.ts$/.test(expect.getState().testPath 
 
 const simulate = onGitHub() && process.env.LG_AS_GITHUB === "1";
 
+let lateSeed = Number(process.env.LG_SHAKE || 1) * 7919; const lateNext = () => (lateSeed = (lateSeed * 48271) % 2147483647) / 2147483647;
+// Late answers at the server: the answer of every fetch waits, so the request stays open for the page and for the test.
+function late(owner: any) { if (owner.lgLate) return; owner.lgLate = true; const made = new WeakMap(), route = owner.route.bind(owner), un = owner.unroute.bind(owner);
+  owner.route = (u: any, h: any, o: any) => { let w = made.get(h); if (!w) made.set(h, w = async (r: any, q: any) => { if (["fetch", "xhr"].includes(q.resourceType()) && !q.lgWaited) { q.lgWaited = true; const send = r.fulfill.bind(r); r.fulfill = async (a: any) => { await new Promise(k => setTimeout(k, lateNext() < .35 ? 300 + lateNext() * 1500 : lateNext() * 60)); return send(a); }; } return h(r, q); }); return route(u, w, o); };
+  owner.unroute = (u: any, h: any) => un(u, h && (made.get(h) ?? h)); }
 async function prepare(context: BrowserContext) {
   limits?.(context);
   const wider = simulate ? Number(process.env.LG_WIDER ?? 6) : 0;
   await context.addInitScript(installReady, wider);
+  if (process.env.LG_SHAKE) late(context);
   const throttling = new WeakMap<Page, Promise<unknown>>();
   function attach(page: Page) {
+    if (process.env.LG_SHAKE) late(page);
     watchRequests(page);
     pageLimits?.(page);
     page.on("domcontentloaded", () => void page.evaluate(() => (globalThis as any).__lgRest?.sameDocument()).catch(() => {}));
