@@ -175,6 +175,11 @@ for (const width of WIDTHS) {
           expect(await page.evaluate("window.readCanvas()")).toBeUndefined();
           expect(await retry.isHidden()).toBe(true);
           await page.clock.fastForward(1);
+          // Slow is no failure: the canvas stands without its frame, the line says quietly that it still loads.
+          expect(await page.evaluate("window.readCanvas()")).toMatchObject({ framed: false });
+          expect(await page.locator('[data-preview-status][role="status"]').innerText()).toMatch(/still loading the page frame/i);
+          expect(await retry.isHidden()).toBe(true);
+          await page.clock.fastForward(17_000);
         }
         await retry.waitFor();
         const reason = fault.startsWith("held") ? /page frame in time/i : fault === "refused site" ? /site branding/i
@@ -318,7 +323,7 @@ for (const width of WIDTHS) {
       const first = page.waitForRequest(r => /\/sections\/preview$/.test(r.url()) && r.postDataJSON()?.picture_editor && !r.postDataJSON()?.frame_context);
       await page.locator("[data-preview-frame]").evaluate((el: any) => el.click());
       await first;
-      await page.clock.fastForward(3000);
+      await page.clock.fastForward(20_000);
       expect(await status.innerText()).toMatch(/page frame in time/i);
       await page.locator("[data-preview-retry]").click();
       await canvas.locator(".lg-preview .lg-card-panel").waitFor();
@@ -360,6 +365,9 @@ for (const width of WIDTHS) {
       const status = page.locator("[data-preview-status]");
       expect(await status.innerText()).toMatch(/updating page frame/i);
       await page.clock.fastForward(3000);
+      expect(await status.innerText()).toMatch(/updating page frame/i);
+      expect(await page.locator("[data-preview-retry]").isHidden()).toBe(true);
+      await page.clock.fastForward(17_000);
       expect(await previous!.isVisible()).toBe(true);
       expect(await status.innerText()).toMatch(/page frame in time/i);
       expect(await page.locator("[data-preview-retry]").isVisible()).toBe(true);

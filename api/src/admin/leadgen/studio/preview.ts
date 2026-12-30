@@ -103,6 +103,8 @@ export const module = {
   </div>`,
   css: `.studio-preview-controls,.studio-preview-device{display:flex;align-items:center;flex-wrap:wrap;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;min-width:0;max-width:100%;box-sizing:border-box}
     .studio-preview-controls:has([data-preview-status]:empty){position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+    .studio-preview-controls:has([data-preview-retry][hidden]):not(:has([data-preview-status]:empty)){height:0;margin-bottom:-12px;align-items:flex-end;flex-wrap:nowrap}
+    .studio-preview-controls:has([data-preview-retry][hidden])>[data-preview-status]{min-height:0;line-height:12px;white-space:nowrap}
     [data-studio-canvas-preview-error]+.studio-preview-controls{display:none}
     .studio-root #lg-studio-canvas{overflow-x:clip;overflow-y:visible}
     .studio-root #lg-studio-canvas:not([hidden]){display:flow-root}
@@ -146,7 +148,7 @@ export const module = {
     var structure = null;
     var savedSiteUnavailable = false;
     var catalogueWarning = '', detailWarning = '', screenWarning = '';
-    var choicesLoaded, choiceTimer = editorFrame && editorFrame.openingTimer;
+    var choicesLoaded, choiceTimer, opened = false, drawAgain = false;
     var frameless = false, painting = false, canvasWarning = '';
     var ready = false, contextVersion = 0, renderVersion = 0, drawnVersion = -1, timer;
     var playControls = document.querySelector('[data-play-controls]');
@@ -997,18 +999,23 @@ export const module = {
         if (version === renderVersion && studio.drawingFailed) studio.drawingFailed('preview', function () { refresh(0); });
       });
     }
-    // Keep one deadline from discovery through the accepted edit paint. A
+    // Slow is not failed: while the reads run and none has failed, the line says so quietly. Measured on 30 Dec 2026, live:
+    // the last read came after 4.2 s and the drawing took up to 2.4 s more. Three times that sum is a read that hangs.
+    // One deadline runs from discovery through the accepted edit paint. A
     // visitor preview, or a fallback paint while reads are pending, cannot end it.
+    var HANGS = 20000;
     function showStatus() {
       var warning = [catalogueWarning, detailWarning, screenWarning].filter(Boolean).join(' ');
-      var updating = painting && editorFrame && editorFrame.style.visibility !== 'hidden';
-      var progress = canvasWarning || (updating ? 'Updating page frame…' : '');
+      var waiting = (painting || !ready && frameToggle.checked && !!studio.state().public_id) &&
+        editorFrame && editorFrame.style.visibility !== 'hidden';
+      var progress = canvasWarning || (waiting ? opened ? 'Updating page frame…' : 'Still loading the page frame…' : '');
       message([progress, warning].filter(Boolean).join(' '), !!(warning || canvasWarning));
     }
     function settled() {
       painting = false;
       if (editorFrame) editorFrame.style.visibility = '';
       if (!ready) return;
+      opened = true;
       if (choiceTimer) clearTimeout(choiceTimer);
       choiceTimer = null;
       canvasWarning = '';
@@ -1026,13 +1033,17 @@ export const module = {
     }
     function timedOut() {
       choiceTimer = null;
-      var reason = 'Could not load the page frame in time.';
-      if (!ready) { failedChoices(reason); return; }
       if (editorFrame) editorFrame.style.visibility = '';
-      canvasWarning = reason;
+      if (!ready) { screen.value = ''; showScreen(); }
+      canvasWarning = 'Could not load the page frame in time.';
       showStatus();
     }
-    if (editorFrame) editorFrame.onFrameTimeout = timedOut;
+    // Three seconds after the page began (renderStudioCanvas) the canvas stands without its frame, and takes edits.
+    function openingSlow() {
+      if (!ready && !opened) { frameless = true; refresh(0); }
+      else showStatus();
+    }
+    if (editorFrame) editorFrame.onOpeningSlow = openingSlow;
     function loadingChoices(restart) {
       if (restart || ready) {
         if (choiceTimer && editorFrame && editorFrame.style.visibility !== 'hidden') {
@@ -1043,14 +1054,15 @@ export const module = {
         frameless = !studio.state().public_id;
       }
       ready = false;
-      // Zero means the opening deadline passed before this module mounted.
-      if (choiceTimer === 0) timedOut();
-      else refresh(0);
+      refresh(0);
     }
     function choicesReady() {
       ready = true;
       var selected = funnels[picker.value];
       frameless = !!(detailWarning || screenWarning || selected && selected.partial);
+      // The canvas is drawn again also when the choice came back the same.
+      if (drawAgain && studio.previewContextChanged) studio.previewContextChanged(false);
+      drawAgain = false;
       refresh(0);
     }
     function refresh(delay) {
@@ -1060,10 +1072,12 @@ export const module = {
       if (!delay) canvas.style.visibility = 'hidden';
       var bare = frameless || !frameToggle.checked || (ready && !picker.value);
       if (bare && editorFrame) editorFrame.style.visibility = '';
-      if (studio.previewContextChanged && studio.previewContextChanged(ready || bare, frameless)) painting = true;
+      // Until the new choice is known, a canvas that stands keeps its frame and draws edits in it.
+      if (!ready && !bare) drawAgain = true;
+      else if (studio.previewContextChanged && studio.previewContextChanged(true, frameless)) painting = true;
       if (ready && !painting) settled();
       else {
-        if (!choiceTimer && !canvasWarning && typeof setTimeout === 'function') choiceTimer = setTimeout(timedOut, 3000);
+        if (!choiceTimer && !canvasWarning && typeof setTimeout === 'function') choiceTimer = setTimeout(timedOut, HANGS);
         showStatus();
       }
       if (!ready) return;
@@ -1376,7 +1390,7 @@ export const module = {
     });
     retry.addEventListener('click', function () {
       // The same choice must be drawn again too: its last drawing may never have been answered.
-      if (studio.previewContextChanged) studio.previewContextChanged(false);
+      drawAgain = true;
       loadChoices();
     });
     function refreshDraft() {
@@ -1396,6 +1410,8 @@ export const module = {
     if (window.__LG_INSPECTOR__.on) window.__LG_INSPECTOR__.on('changes', refreshDraft);
     studio.on('saved', loadChoices);
     loadChoices();
+    // Zero: the three seconds had passed before this module mounted.
+    if (editorFrame && editorFrame.openingTimer === 0) openingSlow();
     // The canvas starts as Phone. Once the page's own listeners stand, bring it to the remembered size.
     if (viewport === 'desktop') Promise.resolve().then(function () { root.querySelector('[data-preview-device="desktop"]').click(); });
     ${previewOverlayScript}

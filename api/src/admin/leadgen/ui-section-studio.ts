@@ -1897,7 +1897,7 @@ export function renderStudioCanvas(
       // Start with the HTML. The widget script can block Preview from mounting.
       frame.openingTimer = setTimeout(function () {
         frame.style.visibility = '';
-        if (frame.onFrameTimeout) frame.onFrameTimeout();
+        if (frame.onOpeningSlow) frame.onOpeningSlow();
         else {
           frame.openingTimer = 0;
           document.querySelector('[data-preview-status]').textContent = 'Still loading the page frame…';
