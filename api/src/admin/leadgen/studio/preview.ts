@@ -1044,7 +1044,7 @@ export const module = {
       canvasWarning = 'Could not load the page frame in time.';
       showStatus();
     }
-    // Three seconds after the page began (renderStudioCanvas) the canvas stands without its frame, and takes edits.
+    // After 701 ms, renderStudioCanvas reveals the section so edits can start while the frame loads.
     function openingSlow() {
       if (!ready && !(studio.canvasStands && studio.canvasStands())) { frameless = true; refresh(0); }
       else showStatus();
@@ -1416,7 +1416,7 @@ export const module = {
     if (window.__LG_INSPECTOR__.on) window.__LG_INSPECTOR__.on('changes', refreshDraft);
     studio.on('saved', loadChoices);
     loadChoices();
-    // Zero: the three seconds had passed before this module mounted.
+    // Zero means the 701 ms timer fired before this module mounted.
     if (editorFrame && editorFrame.openingTimer === 0) openingSlow();
     // The canvas starts as Phone. Once the page's own listeners stand, bring it to the remembered size.
     if (viewport === 'desktop') Promise.resolve().then(function () { root.querySelector('[data-preview-device="desktop"]').click(); });

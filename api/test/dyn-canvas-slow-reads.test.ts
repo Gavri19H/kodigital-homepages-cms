@@ -187,6 +187,40 @@ function gate() {
   return { shut, open };
 }
 for (const width of WIDTHS) {
+  it(`the section stands at once when the reads are slow ${width}`, async () => {
+    const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
+    const reads = gate();
+    try {
+      const quote = await framed(stage, "Slow opening");
+      const page = await editor(stage, width);
+      await page.clock.install({ time: new Date("2026-12-30T12:00:00Z") });
+      await page.clock.pauseAt(new Date("2026-12-30T13:00:00Z"));
+      await page.route(url => url.pathname.startsWith(API) && READS.test(url.pathname + url.search), async route => {
+        if (route.request().method() === "GET") await reads.shut;
+        await route.fallback().catch(() => {});
+      });
+      const catalogue = page.waitForRequest(/\/quotes\?page_size=100&page=1$/);
+      await page.goto(quote.url);
+      await catalogue;
+      const frame = page.locator("#lg-studio-canvas-frame");
+      const canvas = page.frameLocator("#lg-studio-canvas-frame");
+      const card = canvas.locator(".lg-card-panel").filter({ hasText: "Details" });
+      await card.waitFor({ state: "attached" });
+      await page.clock.fastForward(700);
+      expect(await frame.isHidden()).toBe(true);
+      await page.clock.fastForward(1);
+      expect(await frame.isVisible()).toBe(true);
+      expect(await card.isVisible()).toBe(true);
+      expect(await canvas.locator(".lg-frame-slot .lg-card-panel").count()).toBe(0);
+      expect(await page.locator('[data-preview-status][role="status"]').innerText()).toBe("Still loading the page frame…");
+      expect(await page.locator("[data-preview-retry]").isHidden()).toBe(true);
+      reads.open();
+      await page.clock.resume();
+      await canvas.locator(".lg-frame-slot .lg-card-panel").filter({ hasText: "Details" }).waitFor();
+      expect(await frame.isVisible()).toBe(true);
+    } finally { reads.open(); await stage.close(); }
+  }, 60_000);
+
   for (const fault of ["site branding", "screens", "funnels", "version"]) it(`a refused ${fault} leaves the frame that stands ${width}`, async () => {
     const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
     try {
