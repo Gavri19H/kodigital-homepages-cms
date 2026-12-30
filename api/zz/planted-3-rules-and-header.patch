@@ -1,0 +1,25 @@
+diff --git a/api/src/admin/leadgen/sections-handlers.ts b/api/src/admin/leadgen/sections-handlers.ts
+index 7f5b84172..1aab8251f 100644
+--- a/api/src/admin/leadgen/sections-handlers.ts
++++ b/api/src/admin/leadgen/sections-handlers.ts
+@@ -3443,7 +3443,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response>
+     // version when pinned, otherwise the same preview placeholder as the events doc.
+     const composition = frame.composition;
+     // A pop-up has no screen of its own; one the draft turned back into a screen has it again.
+-    const headerScreen = drawsPopup || !frame.liveConfig ? undefined : headerScreenFor({ ...frame.liveConfig,
++    const headerScreen = (body.display_mode === "popup") || !frame.liveConfig ? undefined : headerScreenFor({ ...frame.liveConfig,
+       sections: frame.liveConfig.sections.map(section => section.section_public_id === sectionPublicId
+         ? { ...section, display_mode: undefined } : section) }, sectionPublicId);
+     const composed = withPlainMediaUrls(() =>
+@@ -3535,9 +3535,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response>
+         (dynPage ? partLookSheet(LOOK_SCOPE, drawnParts(draftInHeader ? headerNodes : headerNodes.concat(renderNodes)),
+           renderDesign.breakpoints, { design: renderDesign, levels, ...at }) : "") +
+         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
+-        (inspector && !drawsPopup && (composition === null || renderFrame)
++        (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
+           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
+-        (canvasScreen && !drawsPopup ? screenHiddenCss(headerScreen) : "") +
++        (canvasScreen && body.display_mode !== "popup" ? screenHiddenCss(headerScreen) : "") +
+         (inspector && frame.composition !== null ? logoHintCss : "") + (at.place === "canvas" ? "" : tabletColumnsCss(drawn)),
+       desktop: drawn,
+       mobile: drawn,
