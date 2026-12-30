@@ -64,6 +64,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   const deletes = () => sent.filter(line => line.startsWith("DELETE"));
   const funnels = () => (db.prepare("SELECT funnel_name FROM leadgen_funnels ORDER BY id").all() as { funnel_name: string }[]).map(row => row.funnel_name);
   const guard = () => page.locator("[data-board-guard]");
+  // The new pages ask in the CMS dialog: its title, its text, and an answer by its button.
+  const box = () => page.locator("dialog.studio-confirm[open]");
+  const question = async () => { await box().waitFor(); return [await box().locator("b").textContent(), await box().locator("p").textContent()]; };
+  const answer = async (name: string) => { await box().getByRole("button", { name, exact: true }).click(); await box().waitFor({ state: "hidden" }); };
   const press = async (name: string) => {
     await page.locator(`[data-funnel-col]`, { hasText: name }).first().locator("[data-funnel-kebab]").click();
     await page.locator('[data-board-menu="funnel"] [data-menu-action="delete"]').click();
@@ -182,24 +186,28 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const rule = page.locator("[data-l8-rule]").first(), remove = rule.locator("[data-l8-remove-rule]");
     const text = (await rule.locator("span").first().textContent())!;
     await remove.click();
+    expect(await question()).toEqual(["Delete this rule for good?", text]);
+    await answer("Cancel");
     await page.waitForTimeout(300);
-    expect([asked, deletes()]).toEqual([[`Remove this rule for good?\n\n${text}`], []]);
-    yes = true;
+    expect([asked, deletes(), await page.locator("[data-l8-rule]").count()]).toEqual([[], [], 1]);
     await remove.click();
+    await answer("Delete");
     await expect.poll(() => page.locator("[data-l8-rule]").count()).toBe(0);
     await page.close();
 
-    asked.length = sent.length = 0; yes = false;
+    sent.length = 0;
     await open("/admin/leadgen/dyn/l8/offers/lgpo_x");
     const key = page.locator("[data-l8-key]").first();
     // T342 identifies which set will lose the key.
     await expect.poll(() => key.getAttribute("data-l8-key")).toMatch(/^test_/);
     const name = (await key.locator("label .form-label").textContent())!.trim();
     await key.locator('[data-l8-action="remove-key"]').evaluate((el: any) => el.click());
+    expect(await question()).toEqual([`Remove the key “${name} (test)” for good?`, "What uses it stops working until you enter it again."]);
+    await answer("Cancel");
     await page.waitForTimeout(300);
-    expect([asked, deletes()]).toEqual([[`Remove the key “${name} (test)” for good? What uses it stops working until you enter it again.`], []]);
-    yes = true;
+    expect([asked, deletes()]).toEqual([[], []]);
     await key.locator('[data-l8-action="remove-key"]').evaluate((el: any) => el.click());
+    await answer("Remove");
     await expect.poll(deletes).toHaveLength(1);
     // "Not set" stands there once the server answered the removal and the page read the keys again.
     await expect.poll(() => key.locator("[data-l8-key-status]").textContent()).toBe("Not set");
