@@ -206,7 +206,6 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         message ||= merged ? failed : (error as Error).message;
       }
       await pressed;
-      if (studio.selected()?.question_id === h.qid) await idlePanel();
       // Typed further, taken back, or the part edited elsewhere meanwhile: this answer is not about what stands there now.
       const now = all().find(same(h));
       if (!now || id(now) !== id(h) || JSON.stringify(node()) !== seen) continue;
