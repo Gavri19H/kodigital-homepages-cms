@@ -1,6 +1,7 @@
 import { escapeHtml } from "../../../../editor/sanitize";
 import { registerInspectorWidget } from "../../../../admin/leadgen/inspector/adapter";
 import { CATALOGUE } from "../../../../admin/leadgen/inspector/catalogue.generated";
+import { rememberChoiceScript } from "../../../../admin/leadgen/inspector/widgets/remember-choice";
 import { FUNNEL_TOKEN_ROLE_LABELS, FUNNEL_TOKEN_ROLES } from "../../designs/theme";
 import { pickerScript } from "./pickers";
 
@@ -45,6 +46,7 @@ export function registerRatingWidget(): void {
     id: "r6-p10-3", lane: "4", owns: [],
     source: { kind: "script", html: () => "", script: `
   ${pickerScript}
+  ${rememberChoiceScript}
   var forms = ${JSON.stringify(markup)};
   var widget = window.__LG_INSPECTOR__;
 
@@ -96,7 +98,10 @@ export function registerRatingWidget(): void {
     status.textContent = '';
     pressed(slot, mode);
     if (view.kind === 'avatar') {
-      if (mode === 'var') load(slot, 'variables', 'variable', stored && stored.var);
+      if (mode === 'var') {
+        load(slot, 'variables', 'variable', stored && stored.var);
+        if (!field(slot, 'variable').value && view.pending) status.textContent = 'Choose a value for the avatar.';
+      }
       if (mode === 'letter' && !field(slot, 'letters').value) status.textContent = 'Enter one or two letters for the avatar.';
       if (mode === 'picture' && !field(slot, 'picture').value) status.textContent = 'Choose the avatar picture from the media library.';
     } else if (view.kind === 'action') {
@@ -114,47 +119,40 @@ export function registerRatingWidget(): void {
     var view = slot.ratingView;
     return view.kind === 'avatar' && view.mode === 'picture' && !field(slot, 'picture').value.trim();
   }
-  // Z1 (review A2 dead-control scan): like FIX-X8's picture, a newly picked choice whose second step is still empty
-  // ("Pick a theme colour" before a colour, "Open a pop-up" before a pop-up, "Open a link" before its link, letters or
-  // a value before they are given) waits: nothing changes and nothing is refused, so every other control of the part
-  // keeps working. Emptying the saved choice's own field is still refused (the operator removed a destination).
-  function awaitingChoice(slot) {
-    var view = slot.ratingView, mode = view.mode;
-    if (pictureNotChosen(slot)) return true;
-    if (mode === view.initialMode) return false;
-    if (view.kind === 'avatar') return !field(slot, mode === 'letter' ? 'letters' : 'variable').value.trim();
-    if (view.kind === 'colour') return mode === 'custom' && !field(slot, 'colour').value;
-    if (mode === 'popup_open') return !field(slot, 'popup').value;
-    return mode === 'link' && !field(slot, 'url').value;
+  function missing(view, reason) {
+    // A preset clears the colour picker itself. Otherwise emptying the saved
+    // choice's own required field is still an error.
+    if (view.mode === 'custom' && view.completeChoice && view.completeChoice.kind !== 'custom') return;
+    if (view.mode === view.initialMode && view.stored !== undefined) view.problem = reason;
   }
-  function incomplete(view, reason) {
-    view.problem = reason;
-    return false;
-  }
-  function completeValue(slot) {
+  function readChoice(slot) {
     var view = slot.ratingView, mode = view.mode, stored = view.stored;
     view.problem = '';
+    if (pictureNotChosen(slot)) return;
+    var value;
     if (view.kind === 'avatar') {
       var name = mode === 'letter' ? 'letters' : mode === 'var' ? 'variable' : 'picture';
       var chosen = field(slot, name).value.trim();
-      if (!chosen) return incomplete(view, mode === 'letter' ? 'Enter one or two letters for the avatar.' :
-        mode === 'var' ? 'Choose a value for the avatar.' : 'Choose the avatar picture from the media library.');
-      if (mode === 'letter' && Array.from(chosen).length > 2) return incomplete(view, 'Enter one or two letters for the avatar.');
-      view.value = {};
-      view.value[mode] = chosen;
+      if (!chosen) return missing(view, mode === 'letter' ? 'Enter one or two letters for the avatar.' : 'Choose a value for the avatar.');
+      if (mode === 'letter' && Array.from(chosen).length > 2) {
+        view.problem = 'Enter one or two letters for the avatar.';
+        return;
+      }
+      value = {};
+      value[mode] = chosen;
     } else if (view.kind === 'colour') {
       var role = mode === 'custom' ? field(slot, 'colour').value : mode;
-      if (!role) return incomplete(view, 'Choose the theme colour for the stars.');
-      view.value = role === 'success' && stored === undefined ? undefined : role;
+      if (!role) return missing(view, 'Choose the theme colour for the stars.');
+      value = role === 'success' && stored === undefined ? undefined : role;
     } else if (mode === 'nothing') {
-      view.value = undefined;
+      value = undefined;
     } else if (mode === 'popup_open') {
       var popup = field(slot, 'popup').value;
-      if (!popup) return incomplete(view, 'Choose the pop-up to open.');
-      view.value = { do: mode, popup: popup };
+      if (!popup) return missing(view, 'Choose the pop-up to open.');
+      value = { do: mode, popup: popup };
     } else {
       var url = field(slot, 'url').value;
-      if (!url) return incomplete(view, 'Enter the link to open on other devices.');
+      if (!url) return missing(view, 'Enter the link to open on other devices.');
       var link = stored && stored.do === 'link' ? cloneRecord(stored) : { do: 'link', links: {} };
       link.links.other = url;
       ['ios', 'android'].forEach(function (device) {
@@ -168,9 +166,9 @@ export function registerRatingWidget(): void {
       var next = newTab && field(slot, 'screen').value;
       if (next) link.then_screen = next;
       else delete link.then_screen;
-      view.value = link;
+      value = link;
     }
-    return true;
+    return { kind: mode, value: value };
   }
 
   function avatarHint(slot) {
@@ -185,7 +183,8 @@ export function registerRatingWidget(): void {
     function refresh() {
       var pick = look.querySelector('[data-insp-option][aria-pressed="true"]');
       var mode = pick && pick.getAttribute('data-insp-option');
-      hint.hidden = !!(slot.ratingView && slot.ratingView.value) || (mode !== 'Avatar only' && mode !== 'Avatar and stars');
+      var view = slot.ratingView;
+      hint.hidden = !!(view && (view.completeChoice || view.stored)) || (mode !== 'Avatar only' && mode !== 'Avatar and stars');
     }
     widget.on('changes', refresh);
     widget.on('populate', refresh);
@@ -205,7 +204,7 @@ export function registerRatingWidget(): void {
           openMediaPicker({ input: input, onpick: function () {
             if (slot.ratingView !== view || view.mode !== 'picture') return;
             field(slot, 'picture').value = input.value;
-            if (completeValue(slot)) {
+            if (rememberChoice(view, readChoice(slot))) {
               paint(slot);
               widget.onInput(ctx.controlId);
             }
@@ -222,22 +221,14 @@ export function registerRatingWidget(): void {
           widget.setColour(select, '');
           if (select.inspectorColours) select.inspectorColours.sync();
         }
+        rememberChoice(view, readChoice(slot));
         paint(slot);
-        // Returning to an originally empty source restores the absent setting.
-        if (!completeValue(slot) && view.mode === view.initialMode && view.stored === undefined) {
-          view.problem = '';
-          view.value = undefined;
-        } else if (awaitingChoice(slot)) {
-          // FIX-X8: "A picture" waits for its picture. Nothing changes (and nothing is refused) until one is picked.
-          view.problem = '';
-          view.value = view.stored;
-        }
         widget.onInput(ctx.controlId);
       });
       function edited(event) {
         if (event.target.tagName !== 'SELECT' && event.target.tagName !== 'INPUT') return;
         if (event.target.hasAttribute('data-p10-rating-colour')) slot.ratingView.mode = 'custom';
-        completeValue(slot);
+        rememberChoice(slot.ratingView, readChoice(slot));
         paint(slot);
       }
       slot.addEventListener('input', edited);
@@ -246,7 +237,7 @@ export function registerRatingWidget(): void {
     populate: function (record, slot, ctx) {
       var kind = ctx.config.mode;
       var stored = readPath(record, ctx.config.path);
-      var view = slot.ratingView = { kind: kind, ctx: ctx, mode: '', loading: {}, stored: stored, value: stored };
+      var view = slot.ratingView = { kind: kind, ctx: ctx, mode: '', loading: {}, stored: stored };
       if (kind === 'avatar') {
         view.mode = stored && stored.picture ? 'picture' : stored && stored.letter ? 'letter' : 'var';
         field(slot, 'letters').value = stored && stored.letter || '';
@@ -268,10 +259,10 @@ export function registerRatingWidget(): void {
       paint(slot);
     },
     collect: function (scratch, slot, ctx) {
-      if (pictureNotChosen(slot)) return;
-      if (awaitingChoice(slot)) return;
-      if (slot.ratingView.problem) throw new Error(slot.ratingView.problem);
-      writePath(scratch, ctx.config.path, slot.ratingView.value);
+      var view = slot.ratingView;
+      if (view.problem) throw new Error(view.problem);
+      if (view.pending) ctx.pending = true;
+      if (view.completeChoice) writePath(scratch, ctx.config.path, view.completeChoice.value);
     }
   });` },
   });

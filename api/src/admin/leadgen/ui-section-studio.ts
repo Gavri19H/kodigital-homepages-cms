@@ -5049,7 +5049,7 @@ ${ENGINE_WAY_SCRIPT}
     });
     return fields;
   }
-  function changedFormFields(bound) {
+  function changedFormFields(bound, partPreview) {
     var fields = Object.assign(inspectorFormValues(), sectionSettings());
     var labels = { section_name: 'Section name', activity: 'Activity', vertical: 'Vertical', headline_text: 'Headline text',
       subheadline_text: 'Subheadline', continue_mode: 'When answered', address_validation_enabled: 'Address validation',
@@ -5062,7 +5062,14 @@ ${ENGINE_WAY_SCRIPT}
     // Canvas insertion, removal and Undo edit the tree directly. A selected
     // part can also be reverting a previously flushed edit in that same tree.
     if (!bound.some(function (change) { return change.part; }) && JSON.stringify(state.content) !== savedSectionBody.content_json) {
-      fields.content_json = JSON.stringify(inspectorApi.studio.draftSection().content);
+      if (partPreview) {
+        // The normal draft would refuse again. Compare the readable part in its place, even inside a container.
+        var node = selectedNode();
+        var content = JSON.parse(JSON.stringify(state.content, function (key, value) {
+          return value === node ? partPreview : value;
+        }));
+        fields.content_json = JSON.stringify(visibleRows(content));
+      } else fields.content_json = JSON.stringify(inspectorApi.studio.draftSection().content);
     }
     return Object.keys(fields).filter(function (key) {
       return JSON.stringify(fields[key]) !== JSON.stringify(savedSectionBody[key]) &&
@@ -5244,11 +5251,12 @@ ${ENGINE_WAY_SCRIPT}
     } catch (storageError) { /* the word is only a courtesy */ }
     if (justSaved) { feedback(justSaved); }
     function paint(changes) {
+      var unfinished = !!inspectorApi.unfinishedOnly;
       var off = changes.length === 0 && !typingHere && !uncertainSection && !uncertainCreation;
       if (!off && justSaved) { justSaved = ''; feedback(''); }
       studioSaveButton.setAttribute('aria-disabled', String(off));
-      if (!saveBusy() && (!off || !error || error.hidden)) {
-        dirty = !off;
+      if (!saveBusy() && (!off || unfinished || !error || error.hidden)) {
+        dirty = !off || unfinished;
         renderDirtyIndicator();
       }
       if (off) { cancel.hidden = picker.hidden; }
@@ -23770,8 +23778,10 @@ ${inspector ? `    archiveBtn.addEventListener('click', function () {
   }
   function refreshSaveEnabled() {
     if (!saveBtn || !state.public_id || saveInFlight || saveRunning) { return; }
-    saveBtn.disabled = !(uncertainSection || uncertainCreation || dirty || typingHere || (inspectorApi.canSave && inspectorApi.canSave()) ||
-      ownersChanged() || sectionLooksChanged());
+    // The guard counts unfinished input for leaving only. Keep dirty first inside the
+    // ordinary check since collecting a legacy widget can itself call markDirty.
+    saveBtn.disabled = !(uncertainSection || uncertainCreation || typingHere || (!(guardedSave && inspectorApi.unfinishedOnly) &&
+      (dirty || (inspectorApi.canSave && inspectorApi.canSave()) || ownersChanged() || sectionLooksChanged())));
     saveOffUnchanged = saveBtn.disabled;
     saveBtn.setAttribute('title', saveOffUnchanged ? 'No changes' : 'Save');
   }

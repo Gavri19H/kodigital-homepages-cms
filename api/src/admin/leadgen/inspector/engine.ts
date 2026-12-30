@@ -26,6 +26,7 @@ import { isLazyWidget, LAZY_WIDGETS_GLOBAL, inspectorWidgets as registeredWidget
 import { bindingsForDesign, collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip, shownTabs } from "./render";
 import { VALUE_ANCHOR_SUFFIX, valueAnchorBindings, valueOwner, valueTextRow } from "./value-fields";
+import { screenLookKeys } from "./screen-settings";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
 import { offerFieldsScript } from "./spec/parts-offers";
@@ -529,6 +530,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // list compares its written paths with the first load of each logical record.
   var opened = new Map();
   var historyWrites = new Map();
+  var screenLookKeys = ${jsonForScriptTag(screenLookKeys)};
   var studioContent;
   var listeners = [];
   var populateListeners = [];
@@ -1013,7 +1015,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function unfinished(input) {
     return !!input && !!input.validity && input.validity.badInput;
   }
-  function readControl(id) {
+  function readControl(id, halfFilled) {
     var field = fields[id];
     if (!field) return undefined;
     var type = field.getAttribute('data-insp-type');
@@ -1024,7 +1026,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var input = field.querySelector('[data-insp-input]');
     if (id === '${screenControlIds.name}' && input) return input.value.trim();
     // "-" or "1e" is no number yet: it changes nothing. Its value reads like an emptied box.
-    if (type === 'num' && unfinished(input)) return undefined;
+    if (type === 'num' && unfinished(input)) {
+      if (halfFilled) halfFilled.add(id);
+      return undefined;
+    }
     return input && inputValue(type, type === 'toggle' ? input.checked : input.value, data.bindings[id]);
   }
   // Reassurance and Secure badge draw their role's badge by default. Only those roles need
@@ -1602,13 +1607,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   // Undo and Redo: what the fields of a provider's record hold goes into that record. A half-filled one stays touched,
   // so it goes on waiting.
-  var halfFilled = null;
   function flushReadable(session) {
     if (!session || !session.state.touched.size) return;
-    var half = halfFilled = new Set();
     drawing = true;
-    try { flushSession(session); } finally { drawing = false; halfFilled = null; }
-    rebaseProvider(session.owner, half);
+    try { flushSession(session); } finally { drawing = false; }
+    rebaseProvider(session.owner, session.draft.halfFilled);
   }
   function populate(entryId, record, target, selecting, navigation) {
     var next = entries[entryId];
@@ -1856,7 +1859,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
     if (slot && slot.inspectorRememberEdit && session === primary) slot.inspectorRememberEdit();
     session.draft = null;
-    session.previewError = null;
+    session.previewError = session.previewDraft = null;
     refreshLocks.forEach(function (control) {
       if (inputSessions[control] === session) showField(control, session, draftRecord(session));
     });
@@ -1867,12 +1870,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (slot && !listeners.length && (!slot.inspectorRememberEdit || session === primary)) {
       Promise.resolve().then(function () {
         if (sessions[session.owner.name] !== session) return;
-        afterTouch(session);
+        afterTouch(session, id);
         repaintSharedRows(id, session);
         markStoredRows(session);
       });
     } else {
-      afterTouch(session);
+      afterTouch(session, id);
       repaintSharedRows(id, session);
       refreshHiddenPart(id, session);
       var binding = session.bindings[id];
@@ -2005,9 +2008,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     delete record.props.dyn.trust_look;
     if (!Object.keys(record.props.dyn).length) delete record.props.dyn;
   }
-  function edits(session) {
+  function edits(session, preview) {
+    var refusal;
     var owner = session.owner;
     var writes = new Map(session.selectionWrites);
+    // Undo can reuse a draft already read by the preview. Keep its unfinished fields with it.
+    var halfFilled = new Set();
     var bindings = session.clears ? Object.assign(Object.create(null), session.bindings, session.clears) : session.bindings;
     if (session.swatches) {
       bindings = Object.assign(Object.create(null), bindings);
@@ -2016,7 +2022,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var result = binderCollect(session.state, bindings, function (id) {
       // A previously edited child must not recreate a switched-off group.
       if (id === daysId && !readControl(rememberId)) return undefined;
-      return own(session.paired, id) ? session.paired[id] : readControl(id);
+      return own(session.paired, id) ? session.paired[id] : readControl(id, halfFilled);
     }, function (id, scratch) {
       if (id === swatchPath) { writePath(scratch, swatchPath, session.swatches); return; }
       if (session.clears && session.clears[id]) {
@@ -2026,13 +2032,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var impl = widgets[data.bindings[id].widget];
       var slot = fields[id].querySelector('[data-insp-widget-slot]');
       if (slot && impl && impl.collect) {
-        try {
-          if (id === '${screenControlIds.whenToMove}') collectScreenTiming(slot, scratch, function () { impl.collect(scratch, slot, widgetContext(id)); });
-          else impl.collect(scratch, slot, widgetContext(id));
-        } catch (error) {
-          if (!drawing || !error || error.name !== 'InspectorSaveError') throw error;
-          if (halfFilled) halfFilled.add(id);
-        }
+        var ctx = widgetContext(id);
+        if (id === '${screenControlIds.whenToMove}') collectScreenTiming(slot, scratch, function () { impl.collect(scratch, slot, ctx); });
+        else impl.collect(scratch, slot, ctx);
+        if (ctx.pending) halfFilled.add(id);
       }
     }, function (control, path, before, after) {
       if (control === swatchPath) control = 'Theme colours';
@@ -2051,7 +2054,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       });
       if (JSON.stringify(readPath(owner.snapshot, initial)) === JSON.stringify(after)) writes.delete(initial);
       else writes.set(initial, { control: control, path: path, bound: bound });
-    }, owner.snapshot);
+    }, owner.snapshot, function (id, error) {
+      if ((!drawing && !preview) || !error || error.name !== 'InspectorSaveError') throw error;
+      halfFilled.add(id);
+      refusal = refusal || error;
+    });
     removeEmptyAnswerLook(result.record, result.paths);
     session.state.touched.forEach(function (id) {
       var binding = bindings[id];
@@ -2061,6 +2068,16 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       result.changed = true;
       writes.set('look', { control: id, path: 'look' });
     });
+    result.halfFilled = halfFilled;
+    // A partial summary must never become the draft used by Save or by navigation.
+    if (preview && refusal) {
+      result.writes = writes;
+      if (session === primary && primaryOwner === 'part') {
+        session.previewError = refusal;
+        session.previewDraft = result;
+      }
+      return result;
+    }
     owner.paths = writes;
     session.draft = result;
     return result;
@@ -2132,49 +2149,49 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var session = sessions[owner.name];
     return session && session.owner === owner ? draftRecord(session) : owner.record;
   }
-  function changes() {
-    var list = [];
-    function add(owner, record, effective) {
+  function changeSummary() {
+    var list = [], unfinished = false, partPreview;
+    function add(owner, record, session) {
+      var effective = record, writes;
+      if (session && session.owner === owner && session.state.touched.size) {
+        // Keep a failed part read for the Save capture listener. Painting again is not a retry.
+        var draft = session.previewError ? session.previewDraft : session.draft || edits(session, true);
+        if (draft.halfFilled.size) unfinished = true;
+        effective = projectEdits(session, record, draft).record;
+        writes = draft.writes;
+        if (session === primary && session.previewError) partPreview = effective;
+      }
       var part = owner.name === 'part' ? partName(owner, effective) : null;
-      changedPaths(owner, record, effective, owner.paths).forEach(function (write, path) {
+      changedPaths(owner, record, effective, writes || owner.paths).forEach(function (write, path) {
         list.push({ control: write.control, path: path, label: own(labels, write.control) ? labels[write.control] : write.control,
           part: part });
       });
     }
-    // A change listener can be the first reader of the selected part. Keep a
-    // failed draft for Save instead of retrying it while painting the summary.
-    if (primary && primary.previewError) return [];
-    var current;
-    try {
-      current = primary && draftRecord(primary);
-      opened.forEach(function (visited) {
-        if (!visited.paths.size) return;
-        var record = visited.record;
-        // History restores every part, including parts whose panels are closed.
-        if (visited.name === 'part' && record.question_id && typeof findRef === 'function') {
-          var ref = findRef(record.question_id);
-          if (!ref) return;
-          record = ref.node;
-        }
-        add(visited, record, record === activeRecord ? current : record);
-      });
-      Object.keys(providers).forEach(function (name) {
-        var owner = providers[name];
-        if (owner.record && (name !== primaryOwner || (primary && primary.owner === owner))) add(owner, owner.record, providerDraft(owner));
-      });
-    } catch (error) {
-      if (error && error.name === 'InspectorSaveError') {
-        if (primary && primaryOwner === 'part' && current === undefined) primary.previewError = error;
-        return [];
+    opened.forEach(function (visited) {
+      if (!visited.paths.size && !(primary && primary.owner === visited)) return;
+      var record = visited.record;
+      // History restores every part, including parts whose panels are closed.
+      if (visited.name === 'part' && record.question_id && typeof findRef === 'function') {
+        var ref = findRef(record.question_id);
+        if (!ref) return;
+        record = ref.node;
       }
-      throw error;
-    }
+      add(visited, record, record === activeRecord && primary);
+    });
+    Object.keys(providers).forEach(function (name) {
+      var owner = providers[name];
+      if (inUse(owner)) add(owner, owner.record, sessions[name]);
+    });
     // Keep Save available while the number is still in the box, before it belongs to the tree.
     var pending = panel && panel.querySelector('[data-account-pending]');
     if (pending) list.push({ control: pending.closest('[data-insp-control]').getAttribute('data-insp-control'),
       path: 'content_json', label: pending.getAttribute('aria-label'), part: null });
     var studio = window.__LG_INSPECTOR__.studio;
-    return studio && studio.formChanges ? list.concat(studio.formChanges(list)) : list;
+    if (studio && studio.formChanges) list = list.concat(studio.formChanges(list, partPreview));
+    return { list: list, unfinished: unfinished };
+  }
+  function changes() {
+    return changeSummary().list;
   }
   function collectOwner(owner) {
     var record = providerDraft(owner);
@@ -2499,7 +2516,13 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     changeList.appendChild(row);
   }
   function publishChanges(force) {
-    var list = changes();
+    var summary = changeSummary(), list = summary.list;
+    // The list and its listeners describe writes only. Studio also needs to
+    // know when the last unfinished field is cleared without a list change.
+    var inspector = window.__LG_INSPECTOR__;
+    var unfinishedOnly = summary.unfinished && !list.length;
+    var pendingChanged = !!inspector.unfinishedOnly !== unfinishedOnly;
+    inspector.unfinishedOnly = unfinishedOnly;
     var json = JSON.stringify(list);
     if (published !== json) {
       published = json;
@@ -2512,15 +2535,15 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         saveLabel.textContent = 'Save ' + list.length + (list.length === 1 ? ' change' : ' changes');
         noChanges.hidden = list.length > 0;
       }
-    } else if (!force) return;
+    } else if (!force && !pendingChanged) return;
     listeners.forEach(function (fn) { fn(list); });
   }
-  function afterTouch(session) {
+  function afterTouch(session, id) {
     publishChanges(true);
     if (typeof historyPush !== 'function') return;
     var step = typeof lastSnapshot === 'string' && lastSnapshot;
-    if (own(stepPaths, session.owner.name)) {
-      if (typeof lastSnapshot === 'string' && JSON.stringify(screenSettings()) !== JSON.stringify(JSON.parse(lastSnapshot).o)) {
+    if (session.owner.name === 'section' || session.owner.name === 'quote-area:flow') {
+      if (step && recordScreenSetting(session, id)) {
         draftInPlace(historyPush, true);
         keepWrites();
       }
@@ -2528,91 +2551,122 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     // A new step: the Undo of the notice "deleted" would take this one back, not the deleted part.
     if (step && lastSnapshot !== step && typeof hideUndoToast === 'function') hideUndoToast();
   }
-  // What Screen settings edits lives in the section's and the quote's own records, not in the Studio's tree. A step of
-  // the Studio's one history holds these values too: per record the path and its value, where it is not the opened one.
-  var stepPaths = Object.create(null);
-  Object.keys(data.bindings).forEach(function (id) {
-    var binding = data.bindings[id], name = recordOwner(binding);
-    if (id.indexOf('screen-settings/') !== 0 || (name !== 'section' && name !== 'quote-area:flow')) return;
-    if (!stepPaths[name]) stepPaths[name] = Object.create(null);
-    (binding.kind === 'scalar' ? [binding.path] : binding.owns || []).forEach(function (path) {
-      if (!stepPaths[name][path]) stepPaths[name][path] = id;
-    });
-  });
-  // Per record: the opened value of every path a step holds (a Save that failed halfway moves the record's own), and
-  // the last values that could be read (a refused value is no step).
-  var stepFrom = Object.create(null), stepRead = Object.create(null);
-  function screenSettings() {
-    var all;
-    Object.keys(stepPaths).forEach(function (name) {
-      var owner = providers[name], values;
-      if (owner && inUse(owner)) {
-        var session = sessions[name], paths = owner.paths, draft = session && session.draft;
-        var saved = (owner.saving || owner).snapshot || owner.record;
-        drawing = true; // a half-filled field is left out
-        try {
-          var record = providerDraft(owner), from = stepFrom[name] || (stepFrom[name] = Object.create(null));
-          Object.keys(stepPaths[name]).forEach(function (path) {
-            if (!(path in from)) {
-              if (sameAt(record, path, saved, path)) return;
-              from[path] = cloneRecord({ value: readPath(saved, path) });
-            }
-            var value = readPath(record, path);
-            if (JSON.stringify(value) === JSON.stringify(from[path].value)) return;
-            if (!values) values = {};
-            values[path] = value === undefined ? {} : { value: value };
-          });
-          stepRead[name] = values && cloneRecord(values);
-        } catch (error) {
-          if (!error || error.name !== 'InspectorSaveError') throw error;
-        } finally {
-          drawing = false;
-          owner.paths = paths;
-          if (session) session.draft = draft;
-        }
-      }
-      if (stepRead[name]) (all || (all = {}))[name] = stepRead[name];
-    });
-    return all;
+
+  // Studio snapshots share the last screen edit until another setting changes. Crossing
+  // that edit backwards uses its before value, forwards its after value. An ordinary
+  // tree step stays at the same depth and never writes a screen setting.
+  var screenStep, screenReads = new WeakMap();
+  function screenSettings() { return screenStep; }
+  function forgetScreenSettings() {
+    screenStep = undefined;
+    screenReads = new WeakMap();
   }
-  // Undo and Redo: the settings of that step go back into their records; the Studio then draws the open panel again.
-  function restoreScreenSettings(step) {
-    // First every open record takes what its fields hold: only this step's settings go back, the rest goes on waiting.
+  function screenRow(record, section) {
+    return (record.screens || []).find(function (row) { return row.section === section; });
+  }
+  function settingValue(record, binding, section) {
+    if (binding.kind === 'scalar') return readPath(record, binding.path);
+    var row = screenRow(record, section), value = {};
+    screenLookKeys[binding.config.field].forEach(function (key) {
+      if (own(row, key)) value[key] = row[key];
+    });
+    return value;
+  }
+  function recordScreenSetting(session, id) {
+    var binding = data.bindings[id], section;
+    if (!binding || id.indexOf('screen-settings/') !== 0) return false;
+    if (binding.owner === 'quote-area:flow') {
+      if (binding.widget !== 'flow-screen' || !own(screenLookKeys, binding.config.field)) return false;
+      // The widget knows the row being edited, including the source id while making a copy.
+      var slot = fields[id].querySelector('[data-insp-widget-slot]');
+      section = slot && slot.screenView && slot.screenView.id;
+      if (!section) return false;
+    } else if (binding.owner !== 'section' || binding.kind !== 'scalar') return false;
+
+    // A rebase starts a new binder state. Until then the last readable value can
+    // still be in the panel, even when a sibling temporarily refuses collection.
+    var owner = session.owner, paths = owner.paths, draft = session.draft, after;
+    drawing = true;
+    try { after = settingValue(providerDraft(owner), binding, section); }
+    catch (error) {
+      if (!error || error.name !== 'InspectorSaveError') throw error;
+      return false;
+    } finally {
+      drawing = false;
+      owner.paths = paths;
+      session.draft = draft;
+    }
+    var reads = screenReads.get(session.state);
+    if (!reads) screenReads.set(session.state, reads = new Map());
+    var key = section ? section + '/' + id : id;
+    var before = reads.has(key) ? reads.get(key) : settingValue(owner.record, binding, section);
+    if (JSON.stringify(before) === JSON.stringify(after)) return false;
+    reads.set(key, after);
+    // historyPush folds consecutive keystrokes in one focused input into one step.
+    var typing = typingFocus(), depth = screenStep ? screenStep.depth : 0;
+    if (typing && typing === lastPushFocus && screenStep && screenStep.id === id && screenStep.section === section) {
+      before = screenStep.before;
+    } else {
+      depth++;
+      // A button can leave focus in a different setting's text box.
+      lastPushFocus = null;
+    }
+    screenStep = { depth: depth, id: id, section: section, before: before, after: after };
+    return true;
+  }
+  function restoreLook(owner, section, keys, value) {
+    var record = owner.record, rows = record.screens || [], row = screenRow(record, section);
+    var original = screenRow(owner.snapshot, section);
+    if (!row) {
+      row = { section: section };
+      // Restoring the last choice of a saved row also restores its place.
+      var at = original ? owner.snapshot.screens.indexOf(original) : rows.length;
+      rows.splice(at, 0, row);
+    }
+    keys.forEach(function (key) { writePath(row, key, value[key], original); });
+    if (Object.keys(row).length === 1) rows.splice(rows.indexOf(row), 1);
+    if (rows.length) record.screens = rows;
+    else delete record.screens;
+  }
+  function restoreScreenSettings(next) {
+    // Flush while the panel still belongs to the present tree. Unfinished fields stay touched.
     Object.keys(sessions).forEach(function (name) {
       if (sessions[name] && sessions[name].owner === providers[name]) flushReadable(sessions[name]);
     });
-    var now = screenSettings() || {};
-    Object.keys(stepPaths).forEach(function (name) {
-      var owner = providers[name], was = step && step[name] || {}, is = now[name] || {};
-      var paths = Object.keys(stepPaths[name]).filter(function (path) { return JSON.stringify(was[path]) !== JSON.stringify(is[path]); });
-      if (!paths.length || !owner || !inUse(owner)) return;
-      var session = sessions[name] && sessions[name].owner === owner ? sessions[name] : startSession(owner);
-      var next = {};
-      paths.forEach(function (path) { writePath(next, path, (was[path] || stepFrom[name][path]).value); });
-      applyEdits(session, owner.record, { record: next, paths: paths });
-      // As the press does: a value that goes takes the objects it leaves empty with it.
-      paths.forEach(function (path) {
-        if (readPath(owner.record, path) !== undefined) return;
-        while ((path = path.slice(0, Math.max(path.lastIndexOf('.'), 0)))) {
-          var left = JSON.stringify(readPath(owner.record, path));
-          if (left !== undefined && (left !== '{}' || JSON.stringify(readPath(owner.snapshot, path)) === '{}')) return;
-          writePath(owner.record, path, undefined);
+    var current = screenStep;
+    screenStep = next;
+    if ((current && current.depth) === (next && next.depth)) return;
+    var undo = !next || (current && current.depth > next.depth);
+    var step = undo ? current : next, value = undo ? step.before : step.after;
+    var binding = data.bindings[step.id], owner = providers[binding.owner];
+    if (!owner || !inUse(owner)) return;
+    var path = binding.path;
+    if (binding.kind === 'widget') {
+      path = 'screens';
+      restoreLook(owner, step.section, screenLookKeys[binding.config.field], value);
+    } else {
+      writePath(owner.record, path, value, owner.snapshot);
+      // As the press does: a cleared value takes the objects it leaves empty with it.
+      if (value === undefined) {
+        var parent = path;
+        while (parent.lastIndexOf('.') !== -1) {
+          parent = parent.slice(0, parent.lastIndexOf('.'));
+          if (JSON.stringify(readPath(owner.record, parent)) !== '{}' || JSON.stringify(readPath(owner.snapshot, parent)) === '{}') break;
+          writePath(owner.record, parent, undefined);
         }
-      });
-      var writes = new Map(owner.paths);
-      paths.forEach(function (path) {
-        if (sameAt(owner.record, path, owner.snapshot, path)) writes.delete(path);
-        else writes.set(path, { control: stepPaths[name][path], path: path });
-      });
-      owner.paths = writes;
-      rebaseProvider(owner, session.state.touched);
-      stepRead[name] = step && step[name];
-    });
-  }
-  // A Save has stored them: the history starts again.
-  function forgetScreenSettings() {
-    stepFrom = Object.create(null);
-    stepRead = Object.create(null);
+      }
+    }
+    var writes = new Map(owner.paths);
+    if (sameAt(owner.record, path, owner.snapshot, path)) writes.delete(path);
+    else writes.set(path, { control: step.id, path: path });
+    owner.paths = writes;
+    var session = sessions[owner.name];
+    // Repaint the restored choice from history. Only other unfinished fields keep their views.
+    if (session && step.section && session.state.touched.has(step.id)) {
+      var slot = fields[step.id].querySelector('[data-insp-widget-slot]');
+      if (slot && slot.screenView && slot.screenView.id === step.section) session.state.touched.delete(step.id);
+    }
+    rebaseProvider(owner, session && session.state.touched);
   }
   /** Takes a snapshot of the Studio's tree with the open part as it stands in the panel, also what is not collected yet. */
   function draftInPlace(snapshot, always, readOnly) {

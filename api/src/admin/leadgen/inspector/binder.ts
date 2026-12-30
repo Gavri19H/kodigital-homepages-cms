@@ -66,6 +66,7 @@ function collectEdits(
   runWidget: RunWidget,
   report: ReportWrite | undefined = undefined,
   loaded: unknown = state.snapshot,
+  onWidgetError?: (id: WidgetId, error: unknown) => void,
 ): Collected {
   var snapshotText = JSON.stringify(state.snapshot);
   var working: unknown = JSON.parse(snapshotText);
@@ -154,7 +155,13 @@ function collectEdits(
         .filter(function (path): path is string { return path !== undefined; });
       if (binding.owns.length && !owns.length) return;
       var scratch: unknown = JSON.parse(JSON.stringify(working));
-      runWidget(binding.widget, scratch);
+      try {
+        runWidget(binding.widget, scratch);
+      } catch (error) {
+        if (!onWidgetError) throw error;
+        onWidgetError(binding.widget, error);
+        return; // Discard even writes made before the widget refused its scratch record.
+      }
       var keeps = binding.keeps;
       owns.forEach(function (path) {
         var next = stored.read(scratch, path);

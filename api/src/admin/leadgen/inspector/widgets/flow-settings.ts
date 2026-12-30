@@ -3,7 +3,9 @@ import { escapeHtml } from "../../../templates/layout";
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { registerInspectorWidget } from "../adapter";
 import { CATALOGUE } from "../catalogue.generated";
+import { screenLookKeys } from "../screen-settings";
 import { renderControl } from "../render";
+import { rememberChoiceScript } from "./remember-choice";
 
 export const WIDGET_IDS = ["flow-screen", "progress-steps"] as const;
 
@@ -372,7 +374,7 @@ const mergeFlowScript = `
       if (!fields.size) return;
       // A single catalogue choice can use mutually exclusive stored keys. Drop its
       // inactive companions even when one was introduced since this screen was opened.
-      [['back', 'stay'], ['background', 'background_role', 'background_media']].forEach(function (group) {
+      [['back', 'stay'], ${jsonForScriptTag(screenLookKeys.background)}].forEach(function (group) {
         if (group.some(function (key) { return fields.has(key); })) {
           group.forEach(function (key) { fields.add(key); });
         }
@@ -396,6 +398,7 @@ const mergeFlowScript = `
 `;
 
 const flowScript = `
+  ${rememberChoiceScript}
   var lookups = new Map();
   function addOption(select, value, label) {
     var option = document.createElement('option');
@@ -466,16 +469,25 @@ const flowScript = `
     picked.textContent = image.value;
     view.role = role;
     view.media = image;
+    view.rememberBackground = function () {
+      var kind = view.value;
+      var value = kind === 'role' ? view.role.value : kind === 'image' ? view.media.value : '';
+      return rememberChoice(view, kind && !value ? undefined : { kind: kind, value: value });
+    };
+    role.addEventListener('input', view.rememberBackground);
+    role.addEventListener('change', view.rememberBackground);
     button.disabled = !(inspector.studio && inspector.studio.openMediaPicker);
     button.addEventListener('click', function () {
       inspector.studio.openMediaPicker({ input: image, onpick: function () {
         // Upload/AI/library completions may arrive after navigating to another screen.
         if (slot.screenView !== view || view.value !== 'image') return;
         picked.textContent = image.value;
+        view.rememberBackground();
         inspector.onInput(view.controlId);
       } });
     });
     chips(view, row.background, ['', 'role', 'image'], function () {
+      view.rememberBackground();
       details.querySelector('[data-flow-role]').hidden = view.value !== 'role';
       details.querySelector('[data-flow-image]').hidden = view.value !== 'image';
     });
@@ -563,7 +575,7 @@ const flowScript = `
     }
     view.ready = true;
   }
-  function collectFlow(record, slot) {
+  function collectFlow(record, slot, ctx) {
     var view = slot.screenView;
     if (!view || !view.ready) return;
     var rows = record.screens || [];
@@ -579,15 +591,17 @@ const flowScript = `
         optional(row, 'stay', view.value === 'stay');
         break;
       case 'background':
-        if (view.value === 'role' && !view.role.value) invalid(view, 'Pick a theme colour for the background.');
-        // FIX-X8: "An image" waits for its picture. Nothing changes (and nothing is refused) until one is picked.
-        if (view.value === 'image' && !view.media.value) {
-          view.note.textContent = 'Pick a background image from the media library. Nothing changes until you pick one.';
-          return;
+        if (!view.rememberBackground()) {
+          view.note.textContent = view.value === 'image'
+            ? 'Pick a background image from the media library. Nothing changes until you pick one.'
+            : 'Pick a theme colour for the background. Nothing changes until you pick one.';
+          ctx.pending = true;
         }
-        optional(row, 'background', view.value);
-        optional(row, 'background_role', view.value === 'role' && view.role.value);
-        optional(row, 'background_media', view.value === 'image' && view.media.value);
+        var choice = view.completeChoice;
+        if (!choice) return;
+        optional(row, 'background', choice.kind);
+        optional(row, 'background_role', choice.kind === 'role' && choice.value);
+        optional(row, 'background_media', choice.kind === 'image' && choice.value);
         break;
       case 'report_name':
       case 'address':
