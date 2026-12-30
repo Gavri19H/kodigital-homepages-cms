@@ -1,7 +1,8 @@
 import type { Page, Locator, Request } from "playwright";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
-import { labels, subjects, urls, type Part, type Walk } from "./server";
+import type { Span } from "./timing";
+import { cleanPath, labels, subjects, urls, type Part, type Walk } from "./server";
 
 export const canvas = "#lg-studio-canvas-frame";
 export const playing = ".studio-play-surface iframe";
@@ -52,7 +53,7 @@ export async function observe(page: Page, walk: Walk, rows?: Locator) {
   const fields = await rows?.filter({ visible: true }).evaluateAll(nodes => nodes.map(row => {
     const shown = (css: string) => [...row.querySelectorAll<HTMLElement>(css)]
       .filter(el => el.getClientRects().length && el.checkVisibility({ checkVisibilityCSS: true }));
-    const label = (el: HTMLElement) => el.innerText.trim() || el.getAttribute("aria-label") || "";
+    const label = (el: HTMLElement) => el.getAttribute("data-insp-option") || el.innerText.trim() || el.getAttribute("aria-label") || "";
     const selects = shown("select") as HTMLSelectElement[];
     const inputs = shown("input[type=number],input[type=text]") as HTMLInputElement[];
     const units = shown('[data-look-control="number"] > span,[data-look-note],output').map(label).filter(Boolean);
@@ -94,14 +95,19 @@ export async function photograph(page: Page, folder: string, id: string, images:
 
 export function diagnostics(page: Page, folder: string, walk: Walk, width: number) {
   let step = 0;
-  const requests = new WeakMap<Request, { started: number; step: number; status?: number }>();
+  const spans: Span[] = [];
+  const requests = new WeakMap<Request, Span & { step: number; status?: number }>();
   const log = (file: string, data: object) => appendFileSync(join(folder, file + ".jsonl"),
     JSON.stringify({ walk, width, step, ...data }) + "\n");
   page.on("console", msg => {
     if (msg.type() === "error") log("console-errors", { message: msg.text().slice(0, 500) });
   });
   page.on("pageerror", error => log("page-errors", { message: error.message.slice(0, 500) }));
-  page.on("request", req => requests.set(req, { started: performance.now(), step }));
+  page.on("request", req => {
+    const item = { start: performance.now(), step };
+    spans.push(item);
+    requests.set(req, item);
+  });
   page.on("response", res => {
     const item = requests.get(res.request());
     if (item) item.status = res.status();
@@ -109,12 +115,13 @@ export function diagnostics(page: Page, folder: string, walk: Walk, width: numbe
   function finish(req: Request, error?: string) {
     const item = requests.get(req);
     if (!item) return;
-    const record = { step: item.step, method: req.method(), path: new URL(req.url()).pathname,
-      status: item.status ?? null, ms: Math.round(performance.now() - item.started), error };
+    item.end = performance.now();
+    const record = { step: item.step, method: req.method(), path: cleanPath(req.url()),
+      status: item.status ?? null, ms: Math.round(item.end - item.start), error };
     if (error || (item.status ?? 0) >= 400) log("failed-requests", record);
     if (record.ms > 3000) log("slow-requests", record);
   }
   page.on("requestfinished", req => finish(req));
   page.on("requestfailed", req => finish(req, req.failure()?.errorText ?? "failed"));
-  return (n: number) => { step = n; };
+  return { spans, mark(n: number) { step = n; } };
 }

@@ -6,11 +6,14 @@ export const groups: Record<string, Walk[]> = { editing: ["a", "b"], answers: ["
 export type Step = {
   action: string;
   run: () => Promise<void>;
+  after?: () => Promise<void>;
   rows?: Locator;
   part?: Part;
   quick?: boolean;
   pressed?: number;
-  ms?: number;
+  painted?: number;
+  pauses: { start: number; end: number }[];
+  reloaded?: boolean;
 };
 
 // One fixed plan per walk. The two editors put some of the same fields in
@@ -23,13 +26,17 @@ export function plan(page: Page, walk: Walk) {
     if (ms <= 0) throw Error("15 s timeout");
     return Math.min(cap, ms);
   }
-  const pause = (ms: number) => page.waitForTimeout(left(ms));
+  async function pause(ms: number) {
+    const start = performance.now(), delay = left(ms);
+    current.pauses.push({ start, end: start + delay });
+    await page.waitForTimeout(delay);
+  }
   function step(action: string, run: Step["run"], part?: Part, rows?: Locator, quick = false) {
-    const item: Step = { action, part, rows, quick, run: async () => {
+    const item: Step = { action, part, rows, quick, pauses: [], run: async () => {
       current = item;
       deadline = performance.now() + 15000;
       await run();
-      if (!quick && item.ms === undefined) {
+      if (!quick && item.painted === undefined) {
         // The preview waits 200 ms before asking for a new drawing. Leave the
         // height field focused and switch elements without that delay.
         await pause(rows && part ? 550 : 220);
@@ -45,13 +52,14 @@ export function plan(page: Page, walk: Walk) {
       }
     } };
     steps.push(item);
+    return item;
   }
   const show = (loc: Locator, cap = 15000) => loc.first().waitFor({ timeout: left(cap) });
   const visible = (loc: Locator) => loc.filter({ visible: true }).first();
-  const click = async (loc: Locator, measure = false) => {
+  const click = async (loc: Locator, measure = true) => {
     await show(loc, 4500);
     if (await loc.first().isDisabled({ timeout: left() })) throw Error("Disabled control");
-    if (measure) current.pressed = performance.now();
+    if (measure) current.pressed ??= performance.now();
     await loc.first().click({ timeout: left() });
   };
   const inspector = page.locator(".studio-cell-inspector");
@@ -70,17 +78,19 @@ export function plan(page: Page, walk: Walk) {
     for (let i = 0; i < 7 && !await row.isVisible(); i++) {
       const closed = visible(row.locator("xpath=ancestor::details[not(@open)]/summary"));
       const tab = visible(row.locator("xpath=ancestor::*[@data-look-tab]/*[@data-look-tab-toggle and @aria-expanded='false']"));
-      if (await closed.isVisible()) await click(closed);
-      else if (await tab.isVisible()) await click(tab);
+      if (await closed.isVisible()) await click(closed, false);
+      else if (await tab.isVisible()) await click(tab, false);
       else await pause(110);
     }
     await show(row, 3500);
   }
 
-  async function choice(row: Locator, word: string, measure = false) {
+  async function choice(row: Locator, word: string, measure = true) {
     await reveal(row);
     const name = exact(word);
-    const chip = visible(row.locator("button,[role=radio],label:has(input[type=radio])").filter({ hasText: name }));
+    // Live picture buttons include preview text (e.g. "Helper hint") before the label.
+    const chip = visible(row.locator("button,[role=radio],label:has(input[type=radio])").filter({ hasText: name })
+      .or(row.getByRole("button", { name })));
     const list = visible(row.locator("select").filter({ has: page.locator("option").filter({ hasText: name }) }));
     await show(chip.or(list).first(), 3500);
     if (await chip.isVisible()) {
@@ -89,7 +99,7 @@ export function plan(page: Page, walk: Walk) {
     } else {
       const label = await list.locator("option").filter({ hasText: name }).first().evaluate((o: HTMLOptionElement) => o.label, undefined, { timeout: left() });
       await list.scrollIntoViewIfNeeded({ timeout: left() });
-      if (measure) current.pressed = performance.now();
+      if (measure) current.pressed ??= performance.now();
       await list.selectOption({ label }, { timeout: left() });
     }
   }
@@ -97,7 +107,7 @@ export function plan(page: Page, walk: Walk) {
   async function type(row: Locator, value: string, leave = true) {
     await reveal(row);
     const box = number(row);
-    if (!await box.isVisible()) await choice(row, "px");
+    if (!await box.isVisible()) await choice(row, "px", false);
     await click(box);
     await box.press("ControlOrMeta+a", { timeout: left() });
     await box.pressSequentially(value, { delay: 35, timeout: left() });
@@ -139,25 +149,24 @@ export function plan(page: Page, walk: Walk) {
   }
   function style(part: Part) {
     step("Style · " + kind(part), async () => {
+      // Reopen the changed text layer so Style does not retain the old Headline picker.
+      if (part === "text") await click(layer(part), false);
       const tab = visible(entry.getByRole("tab", { name: "Style", exact: true }));
       if (!await tab.isVisible()) {
         // On a card press the inspector can open the answer subview.
         const back = visible(inspector.getByRole("button", { name: /Back/i }));
-        if (await back.isVisible()) await click(back);
-        if (!await tab.isVisible()) await click(layer(part));
+        if (await back.isVisible()) await click(back, false);
+        if (!await tab.isVisible()) await click(layer(part), false);
       }
       await click(tab);
       await inspector.locator("select[data-here-role]:enabled").waitFor({ state: "attached", timeout: left() });
-      if (part !== "text" && await role.locator("option:checked").textContent({ timeout: left() }) !== "Answer card") {
-        await choice(roleRow, "Answer card");
-      }
+      const wanted = part === "text" ? "Helper text" : "Answer card";
+      if (await role.locator("option:checked").textContent({ timeout: left() }) !== wanted) await choice(roleRow, wanted);
     }, part, roleRow);
   }
   function answerText(part: Part) {
-    step("Different here · Answer text", async () => {
-      await choice(roleRow, "Answer text");
-      await reveal(size);
-    }, part, roleRow.or(size).or(scale));
+    const item = step("Different here · Answer text", () => choice(roleRow, "Answer text"), part, roleRow.or(size).or(scale));
+    item.after = () => reveal(size); // Photograph the fold, but do not time opening it.
   }
   function save(part: Part) {
     step("Save", async () => {
@@ -165,7 +174,9 @@ export function plan(page: Page, walk: Walk) {
       await show(page.locator('#lg-section-save:enabled:not([aria-disabled=true])'), 4000);
       const sent = page.waitForResponse(res => res.request().method() === "PATCH" &&
         new URL(res.url()).pathname === "/api" + new URL(urls.section).pathname.replace(/\/edit$/, ""), { timeout: left() }).catch(() => null);
-      const loaded = page.waitForEvent("domcontentloaded", { timeout: left() }).then(() => true, () => false);
+      const saving = current;
+      saving.reloaded = false;
+      const loaded = page.waitForEvent("domcontentloaded", { timeout: left() }).then(() => saving.reloaded = true, () => false);
       const all = button(page, "Save for all");
       await click(saveButton);
       if (await Promise.race([sent.then(() => false), all.waitFor({ timeout: left() }).then(() => true, () => false)])) {
@@ -189,17 +200,17 @@ export function plan(page: Page, walk: Walk) {
       await reveal(row);
       const before = await drawn(page, part);
       if (!before) throw Error("Canvas part missing");
-      await choice(row, word, true);
+      await choice(row, word);
       let last = "", since = 0;
       while (performance.now() < deadline) {
         const now = await drawn(page, part);
         const value = now && now[field] !== before[field] ? JSON.stringify(now) : "";
         if (last !== value) { last = value; since = performance.now(); }
         if (value && performance.now() - since >= 500) {
-          current.ms = Math.round(since - current.pressed!);
+          current.painted = since;
           return;
         }
-        await pause(65);
+        await page.waitForTimeout(left(65)); // Paint sampling, not a settling delay.
       }
       throw Error(title + " did not change and settle in 15 s");
     }, part, row);
@@ -225,7 +236,7 @@ export function plan(page: Page, walk: Walk) {
       const roleField = entry.locator('[data-insp-control="part-text/content/role"]').first();
       select("text");
       step("Kind · Heading → Helper", async () => {
-        if (!await roleField.isVisible()) await click(entry.getByRole("tab", { name: "Content", exact: true }));
+        if (!await roleField.isVisible()) await click(entry.getByRole("tab", { name: "Content", exact: true }), false);
         await choice(roleField, "Helper");
       }, "text", roleField);
       style("text");

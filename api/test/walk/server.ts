@@ -1,9 +1,13 @@
+import type { Call } from "./timing";
 import admin from "../../src/admin/router";
 import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { FUNNEL, SEC, seed } from "../helpers/dyn-look-s6-apply";
 import { markNewerEngine } from "../helpers/dyn-look-engine-marker";
 import { ctxCapture, makeKvStub } from "../helpers/leadgen-analytics-harness";
 import { addSite, call, env } from "../helpers/x06-a2-sqlite";
+
+export const cleanPath = (address: string) => new URL(address).pathname
+  .replace(/\/(?:[a-z]+_[a-z0-9]{26}|\d+)(?=\/|$)/gi, "/:id");
 
 const editor = "https://editor.invalid";
 const visitor = "https://visitor.example";
@@ -72,7 +76,14 @@ export async function server(walk: Walk) {
     db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 61").run(JSON.stringify(content_json));
   }
   const bindings = env(db);
+  const calls: Call[] = [];
   async function request(address: string, init: RequestInit = {}) {
+    const call: Call = { path: cleanPath(address), method: init.method ?? "GET", start: performance.now() };
+    calls.push(call);
+    try { return await handle(address, init); }
+    finally { call.end = performance.now(); }
+  }
+  async function handle(address: string, init: RequestInit) {
     const url = new URL(address), path = url.pathname + url.search;
     if (/\/media\/|walk-[01]\.png/.test(url.pathname)) return picture(url.pathname);
     const { ctx, promises } = ctxCapture();
@@ -88,5 +99,9 @@ export async function server(walk: Walk) {
     await Promise.all(promises);
     return reply;
   }
-  return { request, setup, content_json, close: () => db.close() };
+  function stored() {
+    const row = db.prepare("SELECT content_json FROM leadgen_sections WHERE id = 61").get() as { content_json: string };
+    return JSON.parse(row.content_json);
+  }
+  return { request, calls, stored, setup, content_json, close: () => db.close() };
 }

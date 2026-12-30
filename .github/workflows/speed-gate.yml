@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  NEW_COMMIT: c55da83a109474f1ec38c17962b116c9833b30be
+  NEW_COMMIT: f913e88af6142f69f5163d5902c9f256e8d49ea3
   LIVE_COMMIT: a79bca325d6f2d2254aac3cb908dfa28f57a4f15
   TZ: UTC
   WRANGLER_SEND_METRICS: 'false'
@@ -50,7 +50,7 @@ jobs:
         env:
           WALK_GROUP: ${{ matrix.group }}
           WALK_OUTPUT: ${{ runner.temp }}/pictures
-        run: node_modules/.bin/vitest run --config test/walk/vitest.config.ts
+        run: node_modules/.bin/vitest run --config test/walk/vitest.config.ts --disableConsoleIntercept
       - uses: actions/upload-artifact@v4
         if: always()
         with:

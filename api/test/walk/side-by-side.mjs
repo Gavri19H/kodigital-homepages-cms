@@ -14,20 +14,37 @@ function link(file) {
   if (path.startsWith("..")) throw Error("Image outside artifact directory");
   return path.split(sep).map(encodeURIComponent).join("/");
 }
+const issues = new Map();
+const idOf = row => [row.walk, row.width, row.step].join("-");
+const records = file => readFileSync(file, "utf8").split(/\r?\n/).filter(line => line.trim());
+function diagnostic(source, name, row) {
+  const pair = pairs.get(idOf(row)), step = pair?.[source]?.row;
+  const sandbox = /serviceWorker.*sandboxed/i.test(row.message);
+  // Trial saves reloaded but did not yet record the navigation flag.
+  const aborted = /ERR_ABORTED/.test(row.error) && /^Save\b/.test(step?.action) && step.reloaded !== false;
+  const message = sandbox ? "Sandboxed serviceWorker" : aborted ? "Aborted requests during Save reload" :
+    name + " " + (row.message ?? [row.method, row.path, row.status, row.error].filter(Boolean).join(" "));
+  const issue = issues.get(message) ?? { live: 0, new: 0, steps: new Set(), common: sandbox || aborted };
+  issue[source]++;
+  if (pair) issue.steps.add(pair);
+  issues.set(message, issue);
+}
 function read(folder, source) {
   const file = join(folder, "steps.jsonl");
   if (source && existsSync(file)) {
-    for (const raw of readFileSync(file, "utf8").split(/\r?\n/).filter(line => line.trim())) {
+    for (const raw of records(file)) {
       const row = JSON.parse(raw);
-      const id = [row.walk, row.width, row.step].join("-");
-      const pair = pairs.get(id) ?? { id };
+      const id = idOf(row);
+      const pair = pairs.get(id) ?? { id, reasons: [] };
       if (pair[source]) throw Error("Duplicate " + source + " step " + id);
       pair[source] = { row, raw, folder };
       pairs.set(id, pair);
     }
     for (const name of ["console-errors", "page-errors", "failed-requests", "slow-requests"]) {
       const log = join(folder, name + ".jsonl");
-      if (existsSync(log)) logs.push('<a href="' + link(log) + '">' + escape(basename(folder) + " " + name) + '</a>');
+      if (!existsSync(log)) continue;
+      if (name !== "slow-requests") for (const raw of records(log)) diagnostic(source, name, JSON.parse(raw));
+      logs.push('<a href="' + link(log) + '">' + escape(basename(folder) + " " + name) + '</a>');
     }
   }
   for (const dir of readdirSync(folder, { withFileTypes: true })) {
@@ -37,33 +54,96 @@ function read(folder, source) {
 read(root);
 if (!pairs.size) throw Error("No steps.jsonl in unpacked live-* or new-* folders");
 
-function differences(a, b) {
-  if (!a || !b) return [a ? "missing new" : "missing live"];
-  const reasons = [];
-  if (!!a.failed !== !!b.failed) reasons.push((a.failed ? "live" : "new") + " failed");
-  if (a.action !== b.action) reasons.push("different action words");
-  const before = a.seen ?? {}, after = b.seen ?? {};
-  for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    if (isDeepStrictEqual(before[name], after[name])) continue;
-    if (name !== "rows") { reasons.push(name); continue; }
-    const fields = ["value", "word", "hint", "reset", "label"].filter(k =>
-      !isDeepStrictEqual(before.rows?.map(r => r[k]), after.rows?.map(r => r[k])));
-    reasons.push(...(fields.length ? fields : ["row"]));
+const important = new Map(), other = new Map(), times = new Map();
+function note(group, message, pair) {
+  if (!group.has(message)) group.set(message, new Set());
+  group.get(message).add(pair.id);
+  if (group === important) pair.reasons.push(message);
+}
+const show = value => typeof value === "string" ? "'" + value.replace(/\s+/g, " ") + "'" : JSON.stringify(value) ?? "absent";
+function compare(pair, group, name, a, b) {
+  if (isDeepStrictEqual(a, b)) return;
+  if (a && b && typeof a === "object" && typeof b === "object" && group === important) {
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) compare(pair, group, name + "." + key, a[key], b[key]);
+    return;
   }
-  const slower = Math.max(a.ms, b.ms), faster = Math.min(a.ms, b.ms);
-  if (slower > 1.5 * faster && slower - faster >= 300) {
-    reasons.push((a.ms > b.ms ? "live" : "new") + " slower by " + (slower - faster) + " ms");
-  }
-  return reasons;
+  note(group, name + ": live " + show(a) + ", new " + show(b), pair);
 }
 
-const ordered = [...pairs.values()].map(pair => ({
-  ...pair, reasons: differences(pair.live?.row, pair.new?.row),
-})).sort((a, b) => Number(!!b.reasons.length) - Number(!!a.reasons.length) || a.id.localeCompare(b.id, "en", { numeric: true }));
+function kind(action) {
+  if (/^(Layers|Canvas) ·/.test(action)) return "Pick element";
+  if (/ · Width ·/.test(action)) return "Width to paint";
+  if (/ · Border colour ·/.test(action)) return "Border to paint";
+  return action.split(" · ")[0];
+}
+const elapsed = row => row.ms - (row.walkPause ?? 0);
+function differences(pair) {
+  const a = pair.live?.row, b = pair.new?.row;
+  if (!a || !b) return note(important, a ? "missing new" : "missing live", pair);
+  if (!!a.failed !== !!b.failed) {
+    const failed = a.failed ? a : b;
+    note(important, (a.failed ? "live" : "new") + " failed " + failed.action + " " + (failed.problems ?? []).join(" "), pair);
+  }
+  const before = a.seen ?? {}, after = b.seen ?? {};
+  for (const key of ["canvas", "save", "status"]) compare(pair, important, key, before[key], after[key]);
+  if (a.stored !== undefined && b.stored !== undefined) compare(pair, important, "stored", a.stored, b.stored);
+  const reload = /^Reload/.test(a.action);
+  compare(pair, other, "action", a.action, b.action);
+  compare(pair, other, "tab", before.tab, after.tab);
+  compare(pair, other, "element", before.element, after.element);
+  const [buttonA, ...drawerA] = (before.checks ?? "").split(" · ");
+  const [buttonB, ...drawerB] = (after.checks ?? "").split(" · ");
+  compare(pair, other, "Checks button", buttonA, buttonB);
+  compare(pair, other, "Checks panel", drawerA.join(" · "), drawerB.join(" · "));
+  for (let i = 0; i < Math.max(before.rows?.length ?? 0, after.rows?.length ?? 0); i++) {
+    const x = before.rows?.[i], y = after.rows?.[i];
+    for (const key of ["value", "word", "hint", "reset", "label"]) {
+      const stored = reload && (key === "value" || key === "word");
+      compare(pair, stored ? important : other, (stored ? "after reload " : "") + key, x?.[key], y?.[key]);
+    }
+  }
+  if (a.failed || b.failed) return;
+  const name = kind(a.action);
+  if (!times.has(name)) times.set(name, []);
+  times.get(name).push(pair);
+}
+for (const pair of pairs.values()) differences(pair);
+
+const counts = [];
+for (const [message, issue] of issues) {
+  const line = message + " (live " + issue.live + ", new " + issue.new + ")";
+  if (!issue.live && !issue.common && issue.steps.size) {
+    for (const pair of issue.steps) note(important, line, pair);
+  } else counts.push(line);
+}
+const ordered = [...pairs.values()].sort((a, b) =>
+  Number(!!b.reasons.length) - Number(!!a.reasons.length) || a.id.localeCompare(b.id, "en", { numeric: true }));
 const changed = ordered.filter(item => item.reasons.length);
 const title = item => item.id + " · " + (item.new ?? item.live).row.action;
-const summary = changed.slice(0, 60).map(item =>
-  (title(item) + " — " + item.reasons.join(", ")).replace(/[\r\n]+/g, " ") + "\n").join("");
+function lines(group, ids) {
+  const entries = [...group];
+  if (!ids) entries.sort((a, b) => b[1].size - a[1].size);
+  return entries.map(([message, steps]) =>
+    message + ", " + steps.size + (steps.size === 1 ? " step" : " steps") +
+    (ids ? " — " + [...steps].slice(0, 3).join(", ") + (steps.size > 3 ? ", …" : "") : ""));
+}
+function mean(rows, get) {
+  const values = rows.map(get).filter(Number.isFinite);
+  return values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : "—";
+}
+const table = [["kind of press", "live", "new", "server", "page", "rest"]];
+for (const [name, group] of times) {
+  const live = group.map(p => p.live.row), newer = group.map(p => p.new.row);
+  const both = get => mean(live, get) + " / " + mean(newer, get);
+  table.push([name, mean(live, elapsed), mean(newer, elapsed), both(r => r.serverMs), both(r => r.page?.sum),
+    both(r => r.restWithoutPause ?? r.rest)]);
+}
+const widths = table[0].map((_, i) => Math.max(...table.map(row => String(row[i]).length)));
+const summary = ["WORTH LOOKING AT", ...(important.size ? lines(important, true) : ["None"]),
+  "", "OTHER DIFFERENCES AND DIAGNOSTICS", ...lines(other, false), ...counts,
+  "", "TIMES (mean ms, successful pairs, walkPause excluded where recorded)",
+  "Server / page / rest columns show live / new. Server runs in the walk process and may overlap page work. — = unavailable.",
+  ...table.map(row => row.map((v, i) => i ? String(v).padStart(widths[i]) : v.padEnd(widths[i])).join(" | ")), ""].join("\n");
 writeFileSync(join(root, "different.txt"), summary);
 
 function column(name, record) {
@@ -73,12 +153,12 @@ function column(name, record) {
     const href = link(resolve(folder, image));
     return '<a href="' + href + '"><img loading="lazy" alt="' + escape(row.action) + '" src="' + href + '"></a>';
   }).join("");
-  return `<div><h3>${name} · ${escape(row.ms)} ms ${row.failed ? "<strong>Failed</strong>" : ""}</h3>
+  return `<div><h3>${name} · ${escape(elapsed(row))} ms ${row.failed ? "<strong>Failed</strong>" : ""}</h3>
     ${pictures || "<p>Picture unavailable</p>"}<pre>${escape(raw)}</pre></div>`;
 }
 const sections = ordered.map(item => `<section id="${escape(item.id)}" class="${item.reasons.length ? "changed" : ""}">
   <h2><a href="#${escape(item.id)}">${escape(title(item))}</a>
-  ${item.reasons.length ? "<strong>Different · " + escape(item.reasons.join(", ")) + "</strong>" : ""}</h2>
+  ${item.reasons.length ? "<strong>Worth looking at · " + escape(item.reasons.join(", ")) + "</strong>" : ""}</h2>
   <article>${column("Live", item.live)}${column("New", item.new)}</article></section>`);
 writeFileSync(join(root, "index.html"), `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -91,7 +171,7 @@ article{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
 img{max-width:100%;height:auto;display:block;margin:0 auto .6rem;border:1px solid #d4deeb}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7fa;padding:.75rem;font-size:12px}
 details a{display:block}</style><body>
-<h1>Editor walk</h1><p>${changed.length} different of ${ordered.length} steps · Live left, new right · Click a picture for full size · <a href="different.txt">First 60 differences</a></p>
+<h1>Editor walk</h1><p>${changed.length} worth looking at out of ${ordered.length} steps · Live left, new right · Click a picture for full size · <a href="different.txt">Differences and times</a></p>
 <details><summary>Diagnostics</summary>${logs.join("")}</details>
 ${sections.join("\n")}</body></html>\n`);
-console.log(changed.length, "different of", ordered.length, "steps in", root);
+console.log(changed.length, "worth looking at out of", ordered.length, "steps in", root);
