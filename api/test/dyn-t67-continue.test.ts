@@ -172,14 +172,16 @@ describe.skipIf(!hasBrowser)("T67.1 optional slider", () => {
 });
 
 const secret = "Orchard77";
+// T455.2-7: a refusal is told at once with its reason. The sentence of a long wait is only for an answer that does not come (row 5).
 const retry = "This is taking longer than usual. Please try again.";
+const reason = "Something went wrong on our side and your password wasn't saved. Please try again.";
 
 async function watchAccount(page: Page) {
   await page.evaluate(`(() => {
     window.t67History = [];
     const record = () => {
       const text = document.body.innerText;
-      for (const screen of ["Account page", "Next page", "Done page", ${JSON.stringify(retry)}]) {
+      for (const screen of ["Account page", "Next page", "Done page", ${JSON.stringify(retry)}, ${JSON.stringify(reason)}]) {
         if (text.includes(screen) && !window.t67History.some(entry => entry.screen === screen)) {
           window.t67History.push({screen, at: Date.now()});
         }
@@ -204,8 +206,8 @@ function checkPassword(shop: Shop, count: number) {
 }
 
 describe.skipIf(!hasBrowser)("T67.2 explicit account destination", () => {
-  for (const row of [1, 2, 3, 4]) {
-    it(`${row} · ${["", "500", "retry after timeout", "two taps, slow acceptance", "500 with Repeat"][row]}`, async () => {
+  for (const row of [1, 2, 3, 4, 5]) {
+    it(`${row} · ${["", "500", "retry after the refusal", "two taps, slow acceptance", "500 with Repeat", "no answer, retry after timeout"][row]}`, async () => {
       const repeat = row === 4;
       let scripts: string[] = [];
       const shop = await openShop({ width: 390, registers: true, account: true, destination: { repeat },
@@ -228,13 +230,15 @@ describe.skipIf(!hasBrowser)("T67.2 explicit account destination", () => {
           }
         });
         // Timestamp the actual reply, independent of the order the stand-ins receive requests.
-        let accepted = Infinity;
+        let accepted = Infinity, refusedAt = Infinity;
         const answer = side.answer.bind(side);
         side.answer = async request => {
           if (new URL(request.url).origin !== side.home || request.method !== "PUT") return answer(request);
           const response = await answer(request);
           if (row === 3) await new Promise(resolve => setTimeout(resolve, 5000));
+          if (row === 5 && !response.ok) await new Promise(() => {}); // the first answer never comes
           if (response.ok) accepted = Math.min(accepted, Date.now());
+          else refusedAt = Math.min(refusedAt, Date.now());
           return response;
         };
         side.refusals = row === 3 ? 0 : 1;
@@ -266,26 +270,35 @@ describe.skipIf(!hasBrowser)("T67.2 explicit account destination", () => {
         } else {
           await expect.poll(async () => (await seen()).length, { timeout: 19_000 }).toBeGreaterThan(1);
           const history = await seen();
-          expect(history.map(entry => entry.screen)).toEqual(["Account page", retry]);
-          const elapsed = history.find(entry => entry.screen === retry)!.at - start;
-          expect(elapsed).toBeGreaterThanOrEqual(13_000);
-          expect(elapsed).toBeLessThan(19_000);
+          const told = row === 5 ? retry : reason;
+          expect(history.map(entry => entry.screen)).toEqual(["Account page", told]);
+          const at = history.find(entry => entry.screen === told)!.at;
+          if (row === 5) {
+            expect(at - start).toBeGreaterThanOrEqual(13_000);
+            expect(at - start).toBeLessThan(19_000);
+          } else {
+            expect(at).toBeGreaterThanOrEqual(refusedAt);
+            expect(at - refusedAt, "ms from the refusal to its reason").toBeLessThan(2000);
+          }
           expect(await page.locator("body").innerText()).toContain("Account page");
           checkPassword(shop, 1);
           expect(side.partner).toEqual([]);
           expect(accepted).toBe(Infinity);
-          expect(replies).toEqual([500]);
-          if (row === 2) await shop.press(GO);
+          await expect.poll(() => replies).toEqual(row === 5 ? [] : [500]);
+          if (row === 2 || row === 5) await shop.press(GO);
+          // The sentence of a long wait does not follow a refusal later either.
+          else await page.waitForTimeout(Math.max(0, start + 19_000 - Date.now()));
         }
-        const success = row === 2 || row === 3;
+        const success = row === 2 || row === 3 || row === 5;
         if (success) await shop.sees("Done page");
         await shop.quiet(1500);
-        checkPassword(shop, row === 2 ? 2 : 1);
-        expect(replies).toEqual(row === 3 ? [200] : row === 2 ? [500, 200] : [500]);
+        checkPassword(shop, row === 2 || row === 5 ? 2 : 1);
+        expect(replies).toEqual(row === 3 || row === 5 ? [200] : row === 2 ? [500, 200] : [500]);
         expect(leaks).toEqual([]);
         for (const raw of shop.raw()) for (const form of forms) expect(raw).not.toContain(form);
         const history = await seen();
         expect(history.map(entry => entry.screen)).not.toContain("Next page");
+        if (row !== 5) expect(history.map(entry => entry.screen)).not.toContain(retry);
         if (success) {
           expect(await page.locator("body").innerText()).toContain("Done page");
           expect(history.find(entry => entry.screen === "Done page")!.at).toBeGreaterThanOrEqual(accepted);
