@@ -80,9 +80,18 @@ describe("piece 6",()=>{
       check("Set "+bad,bad,"invalid size",validateLook({body_text:{"text.size":bad}},"theme").length);
   });
   it(title(9)+" links",()=>{
-    const rows=MAP_ROWS.filter(r=>/^part-(headline|subheadline|text)\/(style\/(look|size|weight|exact-size)|animation\/(words-appear|count-up-when-shown|count-up-time|how-it-appears|keeps-drawing-attention))$/.test(r.control));
+    const rows=MAP_ROWS.filter(r=>/^part-(headline|subheadline|text)\/(style\/(look|size|weight|exact-size)|animation\/(words-appear|count-up-time|how-it-appears|keeps-drawing-attention))$/.test(r.control));
     const missing=rows.filter(r=>!r.role || !r.look.length || r.kind!=="look").map(r=>r.control);
     check("Open text looks",missing,"linked style and motion controls",rows.length && !missing.length);
+    // T430-cases.csv line 10: "each headline/subheadline/text look listed is a linked look that draws; typed-out words
+    // have a player". The counting switch is not in it: it turns counting on and off, and filed as a look, saving the
+    // start number lost it. So it is off the list above and held here as behaviour (S0-1036).
+    const switches=["headline","subheadline","text"].map(p=>`part-${p}/animation/count-up-when-shown`);
+    const misfiled=switches.filter(c=>{
+      const found=MAP_ROWS.filter(r=>r.control===c);
+      return found.length!==1 || found.some(r=>r.kind!=="behaviour" || r.role || r.look.length || !r.why.trim());
+    });
+    check("Open the counting switch",misfiled,"filed as behaviour with a written reason, not as a look",!misfiled.length);
   });
   for(const ref of ["Brand.TTF","fonts/brand.woff2","/media/fonts/brand.woff2","https://example.org/font.woff","../font.woff","X</style><script>bad()</script>"])
     it(title(11)+" reject "+ref,()=>{
