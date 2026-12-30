@@ -940,6 +940,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     else if (showing !== last.role) select();
     else {
       show(last.qid, last.role, reasons[id(last)]!);
+      // Undo can still be rebuilding the rows. Let that load reveal the refusal when it finishes.
+      if (root.querySelector?.("[data-here-role]")?.disabled) lastLoad = undefined;
       panel.reveal(editedKey(last));
     }
   });
