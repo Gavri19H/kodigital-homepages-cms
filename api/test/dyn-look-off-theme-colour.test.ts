@@ -71,7 +71,7 @@ async function page(p: Part, node: Record<string, unknown> = { ...p.node, questi
   const spy = vi.spyOn(engine, "renderInspectorV2").mockImplementationOnce(ctx => render(ctx, { entries: extra ? [p.entry, extra] : [p.entry] }));
   let html: string;
   try {
-    html = renderSectionStudio(view, { status: "ok", publishable: true, required_fields_total: 0, required_mapped_total: 0,
+    html = renderSectionStudio(view as never, { status: "ok", publishable: true, required_fields_total: 0, required_mapped_total: 0,
       required_missing_total: 0 }, "", false, 0, false, [], { live: false, sectionPublicId: view.public_id, quoteId: null });
   } finally { spy.mockRestore(); }
   const document = miniDocument(`<html><body>${html}<script id="lg-section-data" type="application/json">${JSON.stringify(view)}</script></body></html>`);
@@ -609,7 +609,7 @@ describe("held plan", () => {
     field.fire("input");
     release();
     await new Promise(resolve => setImmediate(resolve));
-    expect(a.document.activeElement === field && a.entry.contains(field)).toBe(true);
+    expect((a.document as { activeElement?: unknown }).activeElement === field && a.entry.contains(field)).toBe(true);
     expect(field.value).toBe("1");
     expect(a.studio.waiting()).toHaveLength(1);
     field.value = "12";
