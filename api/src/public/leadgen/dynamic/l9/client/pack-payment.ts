@@ -278,5 +278,24 @@ window.__LG_DYN__.register("l9-payment", {
       "#lg-funnel-root[data-l9-blocked] [data-lg-continue]{display:none!important}" +
       // Back from the paid end: the Checkout says it on its own screen.
       "#lg-funnel-root:has([data-lg-section]:not([hidden])) [data-l9-paid-end]{display:none!important}";
+
+    if (typeof CSS !== "undefined" && CSS.supports?.("selector(:has(*))")) return;
+    const root = document.querySelector?.("#lg-funnel-root");
+    if (!root) return;
+    const marker = "data-l9-hide-continue";
+    appendElement(document.head, "style").textContent =
+      `#lg-funnel-root[${marker}] [data-lg-continue]{display:none!important}`;
+    const sync = () => {
+      const gated = Array.from(root.querySelectorAll("[" + GATE + "]"))
+        .some(host => !host.closest("[hidden]"));
+      if (gated) root.setAttribute(marker, "");
+      else root.removeAttribute(marker);
+    };
+    sync();
+    if (typeof MutationObserver !== "undefined") {
+      new MutationObserver(sync).observe(root, {
+        subtree: true, childList: true, attributes: true, attributeFilter: [GATE, "hidden"],
+      });
+    }
   },
 });
