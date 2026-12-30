@@ -239,6 +239,9 @@ export function plan(page: Page, walk: Walk, wayRequests?: Span[]) {
         step("Height · 94 px", () => type(height, "94", false), "choice", height, true);
         answerText("choice");
         step("Answer text size · 21 px", () => type(size, "21"), "choice", size.or(scale));
+      } else {
+        // Reset takes the change away again; without a new one there is nothing to save.
+        step("Border colour · Accent, second time", () => choice(colour, "Accent"), "choice", colour);
       }
       save("choice");
       reload("choice");
