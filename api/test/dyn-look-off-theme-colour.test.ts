@@ -608,10 +608,10 @@ describe("held plan", () => {
     field.value = "1";
     field.fire("input");
     release();
-    await new Promise(resolve => setImmediate(resolve));
+    await vi.waitFor(() => expect(a.studio.waiting()).toHaveLength(0));
+    stored(email, a.draft(), pink);
     expect((a.document as { activeElement?: unknown }).activeElement === field && a.entry.contains(field)).toBe(true);
     expect(field.value).toBe("1");
-    expect(a.studio.waiting()).toHaveLength(1);
     field.value = "12";
     field.fire("input");
     field.blur();
