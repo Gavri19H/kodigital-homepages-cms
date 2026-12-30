@@ -378,11 +378,17 @@ it("turns the mapping overlay on and off on the developer page without writing a
 });
 
 // Design: checklist D-10. "Show setting sources" left the operator's panels (fbc-1-17-setting-source.test.ts); this is its new home.
+it("has no switch for the setting sources in the section editor",async () => {
+  const section = db.routes.section!, before = await db.request("GET",section);
+  await ui.visit(section + "/edit");
+  expect(await page.getByLabel("Show setting sources").count()).toBe(0);
+  expect(ui.requests.filter(r => /^(PUT|PATCH|DELETE)$/.test(r.method))).toEqual([]);
+  expect(await db.request("GET",section)).toEqual(before);
+});
+
 it("switches the setting sources on the developer page, keeps the choice after a reload and writes nothing",async () => {
   const section = db.routes.section!;
   const label = "Show setting sources";
-  await ui.visit(section + "/edit");
-  expect(await page.getByLabel(label).count()).toBe(0);
   await ui.visit("/developer?section=" + section.split("/").at(-1));
   const before = await db.request("GET",section), sources = page.getByLabel(label);
   await sources.waitFor({ state: "visible" });
@@ -399,17 +405,23 @@ it("switches the setting sources on the developer page, keeps the choice after a
 });
 
 // Design: checklist D-10, S0 ruling on rows 1524 and 1537. Both editor-only switches left the answers panel (r6-P02-answers.test.ts, fbc-3-15-preview-values.test.ts).
-it.each([
+const canvasSwitches = [
   { label: /^Show saved values on the preview/, first: true, chip: "[data-studio-saved-value]", words: ["saved: option_1", "saved: option_2"], key: "lg-inspector-show-saved-values" },
   { label: /^Show which offer each answer reaches/, first: false, chip: "[data-p02-answer-offers]", words: null, key: "lg-inspector-answer-offer-overlay" },
-])("draws $key on the developer page's canvas, keeps the choice after a reload and writes nothing", async ({ label, first, chip, words, key }) => {
-  const section = db.routes.section!, developer = "/developer?section=" + section.split("/").at(-1);
-  const inFrames = async (selector: string) => (await Promise.all(page.frames().slice(1).map(f => f.locator(selector).allInnerTexts()))).flat().filter(Boolean);
+];
+const inFrames = async (selector: string) => (await Promise.all(page.frames().slice(1).map(f => f.locator(selector).allInnerTexts()))).flat().filter(Boolean);
+it.each(canvasSwitches)("has no switch for $key in the section editor and draws nothing of it there", async ({ label, chip }) => {
+  const section = db.routes.section!, before = await db.request("GET", section);
   await ui.visit(section + "/edit");
   await vi.waitFor(async () => expect((await inFrames("[data-lg-choice]")).length).toBeGreaterThan(0), { timeout: 4500 });
   expect(await page.getByLabel(label).count()).toBe(0);
   expect(await inFrames(chip)).toEqual([]);
+  expect(ui.requests.filter(r => /^(PUT|PATCH|DELETE)$/.test(r.method))).toEqual([]);
+  expect(await db.request("GET", section)).toEqual(before);
+});
 
+it.each(canvasSwitches)("draws $key on the developer page's canvas, keeps the choice after a reload and writes nothing", async ({ label, first, chip, words, key }) => {
+  const section = db.routes.section!, developer = "/developer?section=" + section.split("/").at(-1);
   await ui.visit(developer);
   const before = await db.request("GET", section), toggle = page.getByLabel(label);
   await toggle.waitFor({ state: "visible" });
