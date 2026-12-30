@@ -554,7 +554,7 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
     });
     return button ? button.closest('[data-insp-control]') : null;
   }
-  if (!document.querySelector('[data-insp-action="plan-side-by-side"]')) return;
+  // No look for the row here: the page keeps a part's fields packed until its panel first opens.
   var yes = 'Yes (up to 3 in a row)';
   var rowText = ${JSON.stringify(SIDE_BY_SIDE_TEXT)};
 
