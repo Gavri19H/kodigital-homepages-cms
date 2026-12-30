@@ -5,6 +5,8 @@ import { injectLeadgenAssignment } from "../../src/edge/leadgen-gateway";
 import { buildLeadgenSnapshot, selectLeadgenEntry } from "../../src/edge/leadgen-select";
 import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { ctxCapture } from "./leadgen-analytics-harness";
+import { withoutFirstMoment } from "./recorded-page";
+import { SCRIPT_NAMES } from "./script-names";
 import { EDITOR, VISITOR, openKit } from "./t02-nothing-lost";
 import { addSite, type SqliteDb } from "./x06-a2-sqlite";
 import { pinIds, records } from "./t42-records";
@@ -37,6 +39,9 @@ async function publicGet(kit: Kit, url: URL, headers: Headers) {
   } finally { vi.useRealTimers(); }
 }
 
+// The names of three page scripts carry the scripts' content, which T455 changed. Exactly these three names are put back to the recorded ones, no other.
+const underOldNames = (html: string) => html.replaceAll(SCRIPT_NAMES.engine, "engine.ed399dee.js")
+  .replaceAll(SCRIPT_NAMES.l12, "l12.ce950319.js").replaceAll(SCRIPT_NAMES["f-history"], "f-history.8c8ad29d.js");
 const fixedClock = new Date("2026-12-26T12:00:00Z");
 const geo = { country: "US", region: "Texas", regionCode: "TX", timezone: "America/Chicago" };
 
@@ -69,7 +74,8 @@ async function visit(kit: Kit, width: number, slug: string, lane: "direct" | "fa
     });
     const response = await page.goto(url.href);
     if (response?.status() !== 200) throw Error(`${lane} picked ${pick}, document returned ${response?.status()}`);
-    const html = createHash("sha256").update(await response.body()).digest("hex");
+    // T455.2-11 changed the early script, T455.2-10 added a line behind Back (these pages show no Back): exactly these are taken out first.
+    const html = createHash("sha256").update(underOldNames(withoutFirstMoment((await response.body()).toString("utf8")))).digest("hex");
     await page.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });
     await expect.poll(() => attempts.length, { timeout: 8000 }).toBeGreaterThan(0);
     const visible = page.locator("[data-lg-section]:visible");
