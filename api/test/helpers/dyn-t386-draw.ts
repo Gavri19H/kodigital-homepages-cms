@@ -164,7 +164,7 @@ export async function draw(page: Frame | Page, q: string, measure: string, targe
         const boxes = all("input[data-lg-input]").filter(visible);
         const positions = boxes.map(layout);
         if (boxes.length < 3 || new Set(positions).size !== 1) return bad("contact labels differ", positions);
-        return result(positions[0] === "label_inside" ? "labels_inside" : positions[0], positions);
+        return result(positions[0] === "label_inside" ? "labels_inside" : positions[0]!, positions);
       }
       case "direction": case "boxes": {
         const children = all("[data-component-type]").filter(e => e.parentElement?.closest("[data-component-type]") === root);
