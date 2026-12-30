@@ -86,7 +86,7 @@ export async function pageWork(page: Page, width: number) {
   page.on("framenavigated", frame => {
     if (before && frame === page.mainFrame()) arrived = read();
   });
-  if (width === 1280) cdp.on("Debugger.scriptParsed", ({ scriptId, url, startLine, startColumn }) => {
+  if (process.env.WALK_PROFILE && width === 1280) cdp.on("Debugger.scriptParsed", ({ scriptId, url, startLine, startColumn }) => {
     if (!startLine && !startColumn && url && url !== "about:srcdoc") return;
     // Script ids from the departing document may be gone by Profiler.stop.
     const lines = cdp.send("Debugger.getScriptSource", { scriptId })
@@ -94,7 +94,7 @@ export async function pageWork(page: Page, width: number) {
     sources.set(scriptId, { url, startLine, startColumn, lines });
   });
   async function begin(action: string) {
-    profiling = width === 1280 && /^(Save|Reload section|Open section)( · |$)/.test(action);
+    profiling = !!process.env.WALK_PROFILE && width === 1280 && /^(Save|Reload section|Open section)( · |$)/.test(action);
     if (profiling) {
       await cdp.send("Debugger.enable").catch(missed);
       await cdp.send("Debugger.setSkipAllPauses", { skip: true }).catch(missed);
