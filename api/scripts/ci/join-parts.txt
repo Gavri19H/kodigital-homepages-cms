@@ -1,0 +1,4 @@
+made files by their makers | bash scripts/ci/join-made.sh
+types | npm run typecheck; s=$?; echo "TYPES STATUS $s"; exit $s
+no line lost | M=$(git rev-parse HEAD~1); git log -1 --format="%h %p %s" $M; python3 scripts/ci/join-lines.py $M; s=$?; echo "LINES STATUS $s"; exit $s
+the lane's small tests | timeout 1200 $V test/dyn-look-off-theme-colour.test.ts test/dyn-kind-elements.test.ts test/dyn-look-dead-size-boxes.test.ts test/dyn-builder-regressions.test.ts test/dyn-look-v2-states.test.ts test/dyn-t421-1-look.test.ts test/p07-look-number-width.test.ts test/p07-look-one-row.test.ts; s=$?; echo "TESTS STATUS $s"; exit $s
