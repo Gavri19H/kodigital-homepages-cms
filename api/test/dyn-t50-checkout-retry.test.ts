@@ -1,5 +1,6 @@
 import type { Page } from "playwright";
 import { afterAll, expect, it, onTestFailed } from "vitest";
+import { reads, readsFirst } from "./helpers/reads-first";
 import { closeBrowser, openShop, type Setup } from "./helpers/t07-checkout";
 
 const offerPath = "/lg/dyn/l8/offer";
@@ -67,6 +68,7 @@ async function visit(fault: Fault) {
       await ok("PUT", at, { frame_config_json: { ...(now.frame_config_json ?? now.frame_config ?? { version: 1, template: "centered" }), back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
     },
     async before(page) {
+      await readsFirst(page);
       page.on("request", request => {
         const path = new URL(request.url()).pathname;
         if (priceRequest(request.method(), request.url())) offers.push(Date.now());
@@ -214,6 +216,7 @@ it("T50.1 row 7 — Back and Continue preserve the error without refetching", as
     await v.error(1, false);
     await v.page.locator("[data-lg-back]:visible").first().tap();
     await field(v.page).waitFor();
+    await reads(v.page);
     await next(v.page).tap();
     await checkout(v.page).waitFor();
     await v.error(1);

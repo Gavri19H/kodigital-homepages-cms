@@ -11,6 +11,7 @@ import { addSite, createDb, env } from "./x06-a2-sqlite";
 import { markNewerEngine } from "./dyn-look-engine-marker";
 import { cardScript, memoryKv, PriceSide, READER } from "./t07-checkout";
 import { openPlace } from "./quote-tabs";
+import { reads, readsFirst } from "./reads-first";
 
 type Row = Record<string, any>;
 const site = "https://club.example", editor = "https://editor.invalid";
@@ -273,6 +274,7 @@ function store(browser: Browser) {
 
   async function visit(paths: readonly string[], reload: boolean) {
     const p = await windowFor();
+    await readsFirst(p);
     const email = p.locator("input[type=email]:visible").first();
     const loaded = async () => {
       await p.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });
@@ -296,6 +298,7 @@ function store(browser: Browser) {
       const card = p.getByLabel("Test card", { exact: true });
       const next = async () => {
         await email.fill(address);
+        await reads(p);
         await p.getByRole("button", { name: "Continue", exact: true }).first().tap();
         await card.waitFor();
         await pay.waitFor();
@@ -307,6 +310,7 @@ function store(browser: Browser) {
         await next();
       }
       await card.fill("4242 4242 4242 4242");
+      await reads(p);
       if (action === "double") {
         delayPayment = true;
         await pay.tap({ trial: true });

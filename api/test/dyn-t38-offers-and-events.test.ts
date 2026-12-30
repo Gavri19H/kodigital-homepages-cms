@@ -41,6 +41,7 @@ import { mintTestToken, testVisitSecret } from "../src/public/leadgen/dynamic/sh
 import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { PriceSide, PLAN, THANKS } from "./helpers/t07-checkout";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { reads, readsFirst } from "./helpers/reads-first";
 
 type Row = Record<string, any>;
 const editor = "https://editor.invalid/admin/leadgen", site = "https://walk.example";
@@ -354,6 +355,7 @@ async function publish(screens: Row[], names = false) {
 }
 async function visitor(test: boolean) {
   const p = await windowFor(false);
+  await readsFirst(p);
   const token = test ? await mintTestToken((await testVisitSecret(bindings))!, quote.id, { test: true }, Math.floor(Date.now() / 1000)) : "";
   await p.goto(site + "/lg/join" + (test ? "?lg_test=" + encodeURIComponent(token) : ""));
   await p.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });
@@ -627,6 +629,7 @@ describe("T38.4 event properties", () => {
         await p.locator("[data-lg-back]:visible").first().click();
         await boxes.first().fill(name);
       }
+      await reads(p);
       await click(p, "Continue");
       await p.getByText("Welcome", { exact: true }).first().waitFor();
       await expect.poll(() => greetings.some(g => !ids.has(g.insert_id)), { timeout: 5000 }).toBe(true);
