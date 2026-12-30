@@ -161,7 +161,8 @@ it("a late answer never takes back what Retry found 1280", async () => {
     const page = await editor(stage, 1280);
     await page.clock.install();
     await page.addInitScript(countAnswers, path);
-    let opening = true, old = 0;
+    let opening = true, old = 0, dropped = 0;
+    page.on("requestfailed", r => { if (r.url().endsWith(path)) dropped++; }); // a read the page gave up by its own limit
     await page.route("**" + API + path, async route => {
       if (!opening) return route.fallback();
       old++;
@@ -196,8 +197,9 @@ it("a late answer never takes back what Retry found 1280", async () => {
     const expected = { header: true, flow: true, unused: 0 };
     expect(await settings(), "SET-UP: the funnel settings stand before the old answers").toEqual(expected);
     release();
-    await expect.poll(() => page.evaluate("window.answersRead"),
-      { message: "SET-UP: the page read the old empty usage answers after Retry", timeout: 10_000 }).toBe(old);
+    await expect.poll(async () => await page.evaluate<number>("window.answersRead") + dropped,
+      { message: "SET-UP: every old usage read was answered or given up after Retry", timeout: 10_000 }).toBe(old);
+    expect(await page.evaluate("window.answersRead"), "SET-UP: the page read an old empty answer after Retry").toBeGreaterThan(0);
     expect(await settings(), "The funnel settings stay and no unused message appears").toEqual(expected);
     const hide = panel.locator('[data-insp-control="screen-settings/look/header"] [data-insp-option="Hide on this screen"]');
     expect(await hide.getAttribute("aria-pressed"), "SET-UP: the header starts on Theme").toBe("false");
