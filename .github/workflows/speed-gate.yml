@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: [all-css, all-layout, all-else, now-all-css, now-all-layout, now-all-else]
+        set: ["bars observe", "fit shape", "colour words", "now-bars now-observe", "now-fit now-shape", "now-colour now-words"]
     defaults:
       run:
         working-directory: api
@@ -39,5 +39,5 @@ jobs:
           }
           one first $base none
           one low-$low $low none
-          one ${{ matrix.set }} $base ${{ matrix.set }}
+          for p in ${{ matrix.set }}; do one $p $base $p; done
           one last $base none
