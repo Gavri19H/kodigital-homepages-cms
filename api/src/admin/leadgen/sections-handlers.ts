@@ -125,6 +125,7 @@ import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFi
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
 import { frameChange, frameVersion } from "./frame-handlers";
 import { affectedFunnels, ahead, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
+import { withRequestReadCache } from "./request-read-cache";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
 import { partCountsInField, partKeptBack, partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
@@ -1733,7 +1734,7 @@ function partsAsStored(stored: unknown, sent: Record<string, unknown>, resets: b
 
 /** True when at least one funnel uses the section and every one of them runs on the newer engine (engine-guard's
  *  reading: the served version, decideEngine). The look plan route (part scope) refuses changes by the same rule. */
-export async function sectionOnNewerEngine(c: AdminContext, section: LeadgenSectionRow): Promise<boolean> {
+export async function sectionOnNewerEngine(c: Pick<AdminContext, "env">, section: LeadgenSectionRow): Promise<boolean> {
   const ids = await affectedFunnels(c.env.DB, { sections: [section] });
   if (!ids.length) return false;
   const engines = await funnelEngines(c.env.DB, c.env, ids);
@@ -2643,6 +2644,7 @@ async function resolveSectionPreviewFrame(
       )
       .bind(variant.id, funnel.quote_id)
       .first<{ n: number }>();
+    if (early && !counted) return { kind: "not_found" };
     sectionCount = Math.max(1, Number(counted?.n ?? 0));
   }
 
@@ -3116,20 +3118,37 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const drawnId = (draftJson.includes('"look":{') || (body.look_read_back === true && /"height":"(small|medium|large)"/.test(draftJson))) && body["section_public_id"];
   const context = body["frame_context"];
   const funnelId = inspector && isRecord(context) && trimmedString(context.variant_public_id) && trimmedString(context.funnel_public_id);
+  const request = c;
   const readDrawing = async (prepare = false) => {
+    // The retry must read fresh rows even when the prepared attempt cached an empty answer.
+    const c: Pick<AdminContext, "env"> = prepare
+      ? { env: { ...request.env, DB: withRequestReadCache(request.env.DB) } } : request;
     const sectionRead = typeof drawnId === "string" && drawnId ? resolveSectionRow(c.env.DB, drawnId) : null;
     const drawingFunnel = prepare && funnelId ? ahead(previewFunnel(c.env.DB, funnelId)) : undefined;
+    const readFrame = () => resolveSectionPreviewFrame(
+      c.env.DB, context, typeof rawDesignId === "string" ? rawDesignId : null, c.env.CACHE, drawingFunnel);
+    const earlyFrame: Promise<SectionPreviewFrameResult> | undefined = prepare ? ahead(readFrame()) : undefined;
+    // Start on the named row unless we already know there's nothing to convert. Only the full lookup decides.
+    let needsLookup: boolean | undefined;
+    if (sectionRead && drawingFunnel) {
+      sectionRead.catch(() => { needsLookup = false; });
+      ahead(drawingFunnel.then(async f => {
+        if (needsLookup === undefined) await Promise.resolve(); // Allow a simultaneous section read to settle.
+        if (f && needsLookup !== false) await funnelEngines(c.env.DB, c.env, [f.id]);
+      }));
+    }
     const drawnRow = sectionRead && await sectionRead;
+    if (!drawnRow) needsLookup = false;
     let draftContent = content;
     if (drawnRow) {
       const draft = content as unknown as Record<string, unknown>;
       let own = draft;
       // An edit the save would refuse (a bar's colour typed halfway) is drawn as the editor sent it. The save itself still refuses it.
       try { own = partsAsStored(parseJsonColumn(drawnRow.content_json), draft, body["look_read_back"] === true); } catch { /* as sent */ }
+      needsLookup = own !== draft;
       if (own !== draft && await sectionOnNewerEngine(c, drawnRow)) draftContent = own as unknown as LeadgenSectionContent;
     }
-    const resolvedFrame = context == null ? null : await resolveSectionPreviewFrame(
-      c.env.DB, context, typeof rawDesignId === "string" ? rawDesignId : null, c.env.CACHE, drawingFunnel);
+    const resolvedFrame = context == null ? null : await (earlyFrame ?? readFrame());
     return { drawnRow, draftContent, resolvedFrame };
   };
   // Only a complete drawing can use prepared reads. Re-read everything once in the original order on any failure or refusal.
