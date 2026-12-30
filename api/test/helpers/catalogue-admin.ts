@@ -1,4 +1,4 @@
-import { chromium } from "playwright";
+import { chromium, type Request } from "playwright";
 import { browserArgs } from "./browser-args";
 import admin from "../../src/admin/router";
 import { ctxCapture } from "./leadgen-analytics-harness";
@@ -6,7 +6,7 @@ import type { openCatalogue } from "./catalogue-store";
 
 export type CatalogueDb = Awaited<ReturnType<typeof openCatalogue>>;
 
-export async function adminBrowser(db: CatalogueDb) {
+export async function adminBrowser(db: CatalogueDb, onRefused?: (request: Request) => void) {
   const browser = await chromium.launch({ args: browserArgs });
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
@@ -19,7 +19,10 @@ export async function adminBrowser(db: CatalogueDb) {
   page.on("dialog", dialog => dialog.accept());
   await context.route("**/*", async route => {
     const r = route.request(), u = new URL(r.url()), path = u.pathname + u.search;
-    if (u.origin !== origin || !/^\/(?:api\/)?admin\//.test(path)) return route.abort();
+    if (u.origin !== origin || !/^\/(?:api\/)?admin\//.test(path)) {
+      onRefused?.(r);
+      return route.abort();
+    }
     const { ctx, promises } = ctxCapture();
     Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
     const method = r.method(), body = r.postData();

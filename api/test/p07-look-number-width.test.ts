@@ -71,8 +71,57 @@ async function show([group, key]: Field) {
   await box(key).scrollIntoViewIfNeeded();
 }
 
+// Keep the actual nodes in a Playwright handle so identical replacement markup is distinguishable.
+function observeUnit() {
+  return ui.page.evaluateHandle(() => {
+    const win = globalThis as any, doc = win.document;
+    const log: unknown[] = [];
+    let firstRow: any, firstBox: any, firstUnit: any;
+    const rowOf = (el: any) => el?.closest("[data-look-key]");
+    const describe = (el: any) => el ? { tag: el.tagName, id: el.id, class: el.getAttribute("class"),
+      row: rowOf(el)?.getAttribute("data-look-key") ?? null } : null;
+    const rect = (el: any) => el?.getBoundingClientRect().toJSON() ?? null;
+    function record(phase: string, input: any, unit: any, text?: any) {
+      try {
+        const row = rowOf(input);
+        if (phase === "before Tab") {
+          firstRow = row; firstBox = input; firstUnit = unit;
+        }
+        const scroll = [];
+        for (let el = input?.parentElement; el; el = el.parentElement) {
+          if (el.scrollTop || el.scrollLeft || el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) {
+            scroll.push({ ...describe(el), x: el.scrollLeft, y: el.scrollTop, rect: rect(el) });
+          }
+        }
+        if (unit && !text) {
+          const range = doc.createRange();
+          range.selectNodeContents(unit);
+          text = range.getBoundingClientRect();
+        }
+        const corners = [];
+        if (text) for (const x of [text.left + 0.5, text.right - 0.5]) {
+          for (const y of [text.top + 0.5, text.bottom - 0.5]) {
+            const hit = doc.elementFromPoint(x, y);
+            corners.push({ x, y, hit: describe(hit), isUnit: hit === unit });
+          }
+        }
+        log.push({ phase, ms: win.performance.now(), row: describe(row), sameRow: row && firstRow ? row === firstRow : null,
+          originalRowConnected: firstRow?.isConnected, sameBox: input && firstBox ? input === firstBox : null,
+          sameUnit: unit && firstUnit ? unit === firstUnit : null, box: rect(input), unit: rect(unit), text: text?.toJSON(),
+          visible: unit?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+          window: { x: win.scrollX, y: win.scrollY, width: win.innerWidth, height: win.innerHeight },
+          scroll, focus: describe(doc.activeElement), corners });
+      } catch (error) {
+        log.push({ phase, unavailable: String(error) });
+      }
+    }
+    return { record, log };
+  });
+}
+type UnitTrace = Awaited<ReturnType<typeof observeUnit>>;
+
 // Check before cut() widens the box over its neighbour. A visible span can still have its text clipped.
-async function expectWholeUnit(key: string, width: number) {
+async function expectWholeUnit(key: string, width: number, trace?: UnitTrace) {
   const unit = row(key).locator('input[type="number"] + span').filter({ visible: true });
   expect(await unit.innerText(), key).toBe(key === DELAY ? "s" : "px");
   const field = (await box(key).boundingBox())!, label = (await unit.boundingBox())!;
@@ -81,13 +130,15 @@ async function expectWholeUnit(key: string, width: number) {
   expect(label.y + label.height / 2, key).toBeGreaterThanOrEqual(field.y);
   expect(label.y + label.height / 2, key).toBeLessThanOrEqual(field.y + field.height);
   // Hit-test the full text range, including both ends, against the viewport and any clipping ancestors.
-  expect(await unit.evaluate(el => {
+  expect(await unit.evaluate((el, observer) => {
     const doc = el.ownerDocument, range = doc.createRange();
     range.selectNodeContents(el);
     const r = range.getBoundingClientRect();
-    return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.width > 1 && r.height > 1 &&
+    const whole = el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.width > 1 && r.height > 1 &&
       [r.left + 0.5, r.right - 0.5].every(x => [r.top + 0.5, r.bottom - 0.5].every(y => doc.elementFromPoint(x, y) === el));
-  }), `${key} shows the whole unit`).toBe(true);
+    observer?.record("at check", el.previousElementSibling, el, r);
+    return whole;
+  }, trace), `${key} shows the whole unit`).toBe(true);
 }
 
 /** How many pixels wide the text in the box is drawn, its border and the hidden arrows aside. */
@@ -160,10 +211,23 @@ describe.each([390, 1280])("at %i", width => {
   it("shows a typed border width in full, with its unit beside the box", async () => {
     await openPanel(width, [BORDER]);
     await show(BORDER);
-    await box(BORDER[1]).fill("20");
-    await box(BORDER[1]).press("Tab");
-    expect(await box(BORDER[1]).inputValue()).toBe("20");
-    await expectWholeUnit(BORDER[1], width);
-    expect(await cut(BORDER[1])).toBe("");
+    const errors: string[] = [];
+    const trace = await observeUnit().catch(error => { errors.push(String(error)); return undefined; });
+    // evaluateAll takes an immediate sample even if the visible box has disappeared.
+    const sample = (phase: string) => trace && box(BORDER[1]).evaluateAll((inputs, { observer, phase }) => {
+      observer.record(phase, inputs[0], inputs[0]?.nextElementSibling);
+    }, { observer: trace, phase }).catch(error => errors.push(phase + ": " + String(error)));
+    try {
+      await box(BORDER[1]).fill("20");
+      await sample("before Tab");
+      await box(BORDER[1]).press("Tab");
+      await sample("after Tab");
+      expect(await box(BORDER[1]).inputValue()).toBe("20");
+      await expectWholeUnit(BORDER[1], width, trace);
+      expect(await cut(BORDER[1])).toBe("");
+    } finally {
+      const samples = await trace?.evaluate(observer => observer.log).catch(error => ({ unavailable: String(error) }));
+      console.log("[typed border width]", JSON.stringify({ width, key: BORDER[1], samples, errors }));
+    }
   });
 });
