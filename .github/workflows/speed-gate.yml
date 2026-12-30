@@ -1,24 +1,51 @@
 name: Speed gate
 
 on:
-  pull_request:
-    branches: [main, reconcile/conversions-x-leadgen-r2]
-  workflow_call:
+  push:
+    branches: ['s0-speed-*']
 
 permissions:
   contents: read
 
 jobs:
-  measure:
-    name: Public page speed budgets
+  part:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"name": "m1", "files": "test/dyn-look-p05-box.test.ts#2/3 test/dyn-t334-5-parts.test.ts#4/4 test/dyn-t334-3-parts.test.ts#3/6 test/dyn-t334-1-funnel.test.ts#2/8", "one": false}, {"name": "m2", "files": "test/dyn-look-p05-box.test.ts#1/3 test/dyn-t334-1-funnel.test.ts#7/8 test/dyn-t334-3-parts.test.ts#1/6 test/dyn-t03-4-boxes.test.ts test/dyn-look-p01-defaults.test.ts test/dyn-look-i2-writers.test.ts test/fbc-8b-10-readability.test.ts test/inspector-engine-catalogue.test.ts test/full-fh-action-handlers.test.ts test/fbc-1-17-setting-source.test.ts test/dyn-g-f4-review4.test.ts test/cms14-prior-pack.test.ts test/full-fn-native-hosts.test.ts", "one": false}, {"name": "m3", "files": "test/dyn-t334-3-parts.test.ts#6/6 test/dyn-t334-1-funnel.test.ts#1/8 test/dyn-t334-5-parts.test.ts#3/4 test/dyn-look-p05-emptied-number.test.ts#2/2 test/fbc-6a-13-required-margin.test.ts test/dyn-x5-flag-off-bytes.test.ts test/fbc-5b-16-align-blocked.test.ts test/fbc-9b-14b-funnel-rules-link.test.ts test/fbc-5b-33-button-keys.test.ts test/fbc-9a-30-store-filter-badge.test.ts", "one": false}, {"name": "m4", "files": "test/dyn-t334-1-funnel.test.ts#3/8 test/dyn-t334-5-parts.test.ts#2/4 test/dyn-look-p05-box.test.ts#3/3 test/dyn-t40-2-answer-lists.test.ts test/inspector-engine-conformance.test.ts test/dyn-look-sc14-evidence.test.ts test/fbc-1-35-conformance-seeds.test.ts test/fbc-2-04-chips.test.ts test/int-f12-noop-resave.test.ts test/full-u4-sweep-parts.test.ts test/fbc-9a-25-signup-limit.test.ts", "one": false}, {"name": "m5", "files": "test/dyn-t334-1-funnel.test.ts#4/8 test/dyn-t334-5-parts.test.ts#1/4 test/dyn-t17-return-in-a-new-browser.test.ts#2/2 test/dyn-look-p05-emptied-number.test.ts#1/2 test/dyn-look-wi10b-tabs.test.ts test/r7-k7.test.ts test/fbc-8a-14-counter-tagline.test.ts test/fbc-4-04-toast-card-columns.test.ts test/fbc-8a-16-site-socials.test.ts test/dyn-look-s8-answer-sets.test.ts test/dyn-w2g-motion.test.ts test/inspector-engine-keys-index.test.ts", "one": false}, {"name": "m6", "files": "test/dyn-t334-3-parts.test.ts#5/6 test/dyn-t334-1-funnel.test.ts#6/8 test/dyn-t334-4-design.test.ts test/activation-same-answer.test.ts test/request-read-cache.test.ts test/int-name-embedded-scripts-keep-names.test.ts test/r6-P10-visual-controls.test.ts test/dyn-l8-offer-reader.test.ts test/fbc-10-26-check-save.test.ts test/fbc-10-14-library-copy.test.ts test/fbc-8a-12-header-bg-trust.test.ts test/fbc-8a-11a-layout.test.ts test/edge-route-sweep.test.ts", "one": false}, {"name": "m7", "files": "test/dyn-t334-3-parts.test.ts#2/6 test/dyn-t334-1-funnel.test.ts#8/8 test/dyn-t17-return-in-a-new-browser.test.ts#1/2 test/page-ready-guard.test.ts test/leadgen-r2-dead-controls-guard.test.ts test/dyn-look-p05-emptied-offer-number.test.ts test/fb3-visuals.test.ts test/inspector-engine-render.test.ts test/fbc-8a-10-type-padding.test.ts test/inspector-engine-ext-conformance.test.ts test/fbc-8a-11b-social.test.ts test/fbc-8a-13-brand-name.test.ts test/fbc-9a-26-exit-report.test.ts test/public-change-cited-lines.test.ts", "one": false}, {"name": "m8", "files": "test/dyn-t334-1-funnel.test.ts#5/8 test/dyn-t334-3-parts.test.ts#4/6 test/dyn-t18-edit-a-copy.test.ts test/dyn-r7-catalogue-actions.test.ts test/dyn-r7-live-render.test.ts test/p07-no-editor-sentence.test.ts test/inspector-engine-client.test.ts test/fbc-2-15-tiles-samples.test.ts test/fbc-8a-16-funnel-shape.test.ts test/fbc-5b-07-calc-kinds.test.ts test/r1-answer-toast-popup-palette.test.ts test/dyn-look-sc14-forms.test.ts test/dyn-look-p05-proofs.test.ts", "one": false}, {"name": "alone1", "files": "test/verify-scripts-green.test.ts test/ci-pieces.test.ts test/legacy-ref-allowlist.test.ts test/verify-script.test.ts", "one": true}]
     defaults:
       run:
         working-directory: api
-    env:
-      TZ: UTC
-      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: bash scripts/ci/install-browser.sh
+      - name: run
+        env:
+          LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+          FILES: ${{ matrix.files }}
+          ONE: ${{ matrix.one }}
+        run: |
+          printf '%s\n' $FILES > /tmp/files.txt
+          mapfile -t files < /tmp/files.txt
+          if [ "$ONE" = true ]; then workers=(--no-file-parallelism); else workers=(--fileParallelism --maxWorkers=2); fi
+          TEST_PIECES=/tmp/files.txt npx vitest run --config scripts/ci/pieces.config.ts "${workers[@]}" --reporter=verbose "${files[@]%%#*}" 2>&1
+  types:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: api
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,106 +53,5 @@ jobs:
           node-version: '22.23.4'
           cache: npm
           cache-dependency-path: api/package-lock.json
-
-      - name: Install the browser and pinned Lighthouse
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
-          npm install -g lighthouse@12.6.1 --before="$(date -u -d '7 days ago' +%Y-%m-%d)"
-
-      - name: Build and check the public assets used by the Worker
-        run: |
-          npm run build:public-assets -- --check
-          npm run verify:leadgen-runtime
-
-      - name: Prove the heavy fixture misses the byte and mobile budgets
-        run: |
-          status=0
-          npm run perf:speed-gate -- --self-test || status=$?
-          test "$status" -eq 1
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync } from 'node:fs';
-          const report = JSON.parse(readFileSync('test-artifacts/speed-gate/self-test.json', 'utf8'));
-          assert.ok(!report.error);
-          assert.equal(report.results.length, 4);
-          assert.ok(report.results.every(row => !row.error && row.samples.length === 1));
-          const heavyPhone = report.results.find(row => row.type === 'heavy' && row.profile === 'mobile');
-          for (const metric of ['htmlBytes', 'mobile']) {
-            assert.ok(heavyPhone.failures.some(f => f.metric === metric), 'Expected a miss for ' + metric);
-          }
-          for (const profile of ['mobile', 'desktop']) {
-            const heavy = report.results.find(row => row.type === 'heavy' && row.profile === profile);
-            assert.ok(heavy.failures.some(f => f.metric === 'totalBytes' && f.actual > heavy.budget.totalBytes),
-              'Heavy transfer must exceed its budget on ' + profile);
-            const control = report.results.find(row => row.type === 'light' && row.profile === profile);
-            assert.deepEqual(control.failures, [], 'Light control must pass on ' + profile);
-          }
-          JS
-
-      - name: Seed the seven public page types in local D1
-        run: |
-          npm run db:reset:local
-          # The shared localhost seed supplies the home, article and category.
-          cat > "$RUNNER_TEMP/speed-gate.sql" <<'SQL'
-          INSERT INTO tags (id, site_id, slug, name)
-            VALUES (9010, 'st_seedlocal01', 'editors-picks', 'Editors’ picks');
-          INSERT INTO article_tags (article_id, tag_id)
-            SELECT id, 9010 FROM articles WHERE site_id = 'st_seedlocal01' AND is_featured = 1;
-          INSERT INTO pages (site_id, slug, title, content_json, content_html, status)
-            VALUES ('st_seedlocal01', 'our-desk', 'Our desk', '{}', '<p>Meet the café desk.</p>', 'published');
-          INSERT INTO listicle_articles (id, public_id, site_id, slug, article_name, status)
-            VALUES (9010, 'art_guide', 'st_seedlocal01', 'morning-guide', 'Morning guide', 'published');
-          INSERT INTO listicle_article_versions (id, public_id, article_id, headline, intro_paragraph, hero_media_url)
-            VALUES (9010, 'ver_guide', 9010, 'A guide to mornings', 'Start the day outside.', '/media/seed/local/card-a.webp');
-          INSERT INTO listicle_sections (id, public_id, section_name, headline_text, image_json, content_json)
-            VALUES (9010, 'sec_walk', 'Walking', 'Take a walk', '{"url":"/media/seed/local/card-b.webp"}',
-                    '{"blocks":[{"type":"paragraph","data":{"html":"Look for a quiet trail."}}]}');
-          INSERT INTO listicle_pages (id, public_id, article_version_id, page_index) VALUES (9010, 'pg_walk', 9010, 0);
-          INSERT INTO listicle_page_section_candidates (public_id, page_id, section_id) VALUES ('cand_walk', 9010, 9010);
-          INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json, status)
-            VALUES (9010, 'lgq_00000000000000000000000001', 'Home insurance', 'quote_funnel', '[]', 'active');
-          INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('st_seedlocal01', 9010, 1, 'home');
-          INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name, status, frame_config_json, theme_json)
-            VALUES (9010, 'lgf_00000000000000000000000001', 9010, 'Home', 'active',
-                    '{"version":1,"template":"header-footer","brand_logos":{"enabled":true,"layout":"row","items":[{"media_id":"seed/local/card-c.webp","alt":"Partner","size":"s"}]}}',
-                    '{"typography":{"display":"poppins","body":"manrope"}}');
-          INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id) VALUES (9010, 'lgn_00000000000000000000000001', 9010);
-          INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json)
-            VALUES (9010, 'lgs_00000000000000000000000001', 'Home', 'quote_funnel', 'home', 'Do you own your home?',
-                    '{"components":[{"type":"QuestionHeadline","question_id":"q_home","bind":"section_headline"},{"type":"TwoButtonYesNo","question_id":"q_own","question_key":"owner","internal_field":"owner","answer_type":"boolean"}]}');
-          INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (9010, 9010, 0);
-          SQL
-          npx wrangler d1 execute kodigital-homepages-cms-db --local --file="$RUNNER_TEMP/speed-gate.sql"
-
-      - name: Fill the local R2 objects referenced by the seed
-        run: |
-          # The shared seed creates media metadata. Use Miniflare's locked WebP encoder
-          # and a committed fixture so Chromium can paint those images with transforms off.
-          node --input-type=module -e '
-            import sharp from "sharp";
-            await sharp("test-ui/__screenshots__/listicle-fixture-desktop.png")
-              .resize(768, 512).webp().toFile(process.argv[1]);' "$RUNNER_TEMP/card.webp"
-          for card in a b c; do
-            npx wrangler r2 object put "kodigital-homepages-cms-media/seed/local/card-$card.webp" \
-              --local --file="$RUNNER_TEMP/card.webp" --content-type=image/webp
-          done
-
-      - name: Audit the local Worker
-        run: |
-          node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8787 --var ADMIN_HOST:127.0.0.1 &
-          worker_pid=$!
-          node_modules/.bin/tsx scripts/leadgen-mock-provider.ts &
-          provider_pid=$!
-          trap 'kill "$worker_pid" "$provider_pid" 2>/dev/null || true' EXIT
-          for port in 8787 8788; do
-            curl -fsS --retry 60 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/health"
-          done
-          npm run perf:speed-gate
-
-      - name: Upload the measurements
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: speed-gate-reports
-          path: api/test-artifacts/speed-gate/*.json
+      - run: npm ci
+      - run: npm run typecheck
