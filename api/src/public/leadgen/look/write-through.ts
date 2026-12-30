@@ -539,10 +539,14 @@ export function partLookEdits(before: unknown, after: unknown, rows: readonly Ma
   for (const [node, nodePath] of walk(componentsOf(after))) {
     const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
     const local = partLookRows(node, rows);
+    const prior = was?.look && at(was, ["props", "role"]) !== at(node, ["props", "role"]) ? partLookRows(was, rows) : [];
     if (was?.look) out.push(...removals(local, was, node, was.look, nodePath));
     for (const { row, source } of controls(local, node)) {
       if (isRowMembership(row.binding) || staysInField(row)) continue;
-      const edit = editOf(row, was, node, was?.look, node.look, resets, source);
+      // Compare against the kind the editor opened, then write real changes to the new kind.
+      // A kind with no look of its own still inherits the part's settings.
+      const shown = row.role_by_node && roleLooks(was?.look, row.role) && prior.find(r => r.control === row.control);
+      const edit = editOf(shown || row, was, node, was?.look, node.look, resets, source);
       if (edit) out.push({ row, nodePath, ...edit });
     }
   }
