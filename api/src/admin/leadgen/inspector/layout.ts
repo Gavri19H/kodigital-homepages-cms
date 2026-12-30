@@ -1299,7 +1299,7 @@ ${choiceBarScript}    function shape(group) {
         var omit = words === 'same person and style' || words === 'fills with the first hidden items' ||
           words.startsWith('Turn on Picture changes with an answer to add pictures') ||
           words.startsWith('· read-only · set on that part') || words.includes('position is set in the Quote Builder');
-        var prose = note.matches('.form-hint,.form-help:not([role=alert],[role=status],[data-reqcond-sentence],[data-insp-rule-summary])') &&
+        var prose = note.matches('.form-hint,.form-help:not([role=alert],[role=status],[data-studio-why],[data-reqcond-sentence],[data-insp-rule-summary])') &&
           note.textContent.trim().split(/\\s+/).length > 6;
         // A row locked because its settings could not be read keeps its reason in sight.
         if (note.matches('[data-insp-unavailable-reason]') && words.includes('could not be loaded')) prose = false;

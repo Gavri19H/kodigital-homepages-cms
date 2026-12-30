@@ -640,7 +640,16 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
             try { list = await funnels(); } catch (error) { status.textContent = (error as Error).message; return; }
             if (!list.length) { status.textContent = "Add this section to a funnel first."; return; }
             if (list.length === 1) { await promoteTo(list[0]![0], list[0]![1]); return; }
-            // Several funnels use the section: the person picks one; nothing is written before the pick.
+            // Several use the section: the funnel chosen over the part's name counts. Without that list the person
+            // picks one here; nothing is written before the pick.
+            const inspector = (window as any).__LG_INSPECTOR__;
+            let rows: { public_id: string; quote_id: number }[];
+            try { [rows] = await Promise.all([inspector.lookFunnels(), inspector.funnelContext()]); }
+            catch { status.textContent = "Could not load the funnel. Reload the page."; return; }
+            const head = document.querySelector<HTMLSelectElement>("[data-insp-funnel-pick] select");
+            const row = rows.find(item => rows.length === 1 || item.public_id === head?.value);
+            const target = row && list.find(([id]) => String(id) === String(row.quote_id));
+            if (target) { await promoteTo(target[0], target[1]); return; }
             picker.textContent = "";
             const blank = picker.appendChild(document.createElement("option"));
             blank.value = ""; blank.textContent = "Pick the funnel…";

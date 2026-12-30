@@ -32,7 +32,7 @@ export function fillSectionView(html: string, view: StudioSectionView, maps: boo
   const fill = {
     titles: `<form id="lg-section-form" novalidate>
       ${sectionTitleField("headline", "Title", view.headline_text, " required")}
-      <small class="form-help">Titles can’t use lists. Add a Text part for lists.</small>
+      <small class="form-help" data-studio-why>Titles can’t use lists. Add a Text part for lists.</small>
       ${sectionTitleField("subheadline", "Subtitle", view.subheadline_text ?? "")}
       <span data-vehicle-headline-tip hidden>Vehicle · {make} · {year}</span>
     </form>`,

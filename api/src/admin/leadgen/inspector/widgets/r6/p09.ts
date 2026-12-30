@@ -930,11 +930,20 @@ const script = String.raw`
           if (!funnels) { note.setAttribute('role', 'status'); note.textContent = 'Loading the funnel…'; return; }
           if (!funnels.length) { note.setAttribute('role', 'alert'); note.textContent = 'Add this pop-up to a funnel first.'; return; }
           if (funnels.length === 1) { promote(funnels[0]); return; }
-          // Several funnels use the pop-up: the person picks one; nothing is written before the pick.
-          which.textContent = '';
-          p09El(which, 'option', 'Pick the funnel…').value = '';
-          funnels.forEach(function (f) { p09El(which, 'option', f.name || ('Funnel ' + f.quote_id)).value = String(f.quote_id); });
-          which.hidden = false;
+          // Several use the pop-up: the funnel chosen over the part's name counts. Without that list the person picks
+          // one here; nothing is written before the pick.
+          var insp = window.__LG_INSPECTOR__;
+          Promise.all([insp.lookFunnels(), insp.funnelContext()]).then(function (found) {
+            if (slot.p09 !== view) return;
+            var head = document.querySelector('[data-insp-funnel-pick] select');
+            var row = found[0].filter(function (f) { return found[0].length === 1 || (head && f.public_id === head.value); })[0];
+            var target = row && funnels.filter(function (f) { return String(f.quote_id) === String(row.quote_id); })[0];
+            if (target) return promote(target);
+            which.textContent = '';
+            p09El(which, 'option', 'Pick the funnel…').value = '';
+            funnels.forEach(function (f) { p09El(which, 'option', f.name || ('Funnel ' + f.quote_id)).value = String(f.quote_id); });
+            which.hidden = false;
+          }).catch(function () { note.setAttribute('role', 'alert'); note.textContent = 'Could not load the funnel. Reload the page.'; });
         });
         which.addEventListener('change', function (event) {
           event.stopPropagation();

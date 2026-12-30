@@ -774,6 +774,11 @@ const AFTER_IS_ACTION: readonly string[] = [
   "part-subheadline", "part-text", "part-picture", "part-card", "part-slides", "part-foldout",
   "part-sticky", "part-line-chart", "part-bars-chart", "part-rating", "part-plan-cards",
 ];
+// Action rows of those parts that say how the part itself works: they stand in More, not in After.
+const SETTING_ACTIONS: readonly string[] = [
+  "how-it-charges-from-the-offer", "can-be-tapped", "which-part", "until-then", "wait-after-the-button-appears",
+  "only-after-these-answers", "show-at-least", "redraws-at-once-when-an-answer-on-this-screen-changes",
+];
 const PRICE_SHOWN = "part-plan-cards/style/price-shown";
 const PAUSE_ROWS = ["while-a-pop-up-is-open", "pause-while-any-pop-up-is-open"];
 const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Action", "part-scratch/action/when-revealed": "After reveal", "save-the-answer-as": "Saves to", "must-be-answered-only-when": "Required when",
@@ -815,7 +820,7 @@ function partTabs(entry: CatalogueEntry, stored: (tab: string) => readonly Catal
     });
     items = drawn.flatMap(key => all.filter(control => lastPart(control) === key));
     const rest = all.filter(control => !items.includes(control));
-    const more = AFTER_IS_ACTION.includes(entry.id) ? rest.filter(control => (!after.includes(control) || lastPart(control) === "how-it-charges-from-the-offer") && control.t !== "note") : [];
+    const more = AFTER_IS_ACTION.includes(entry.id) ? rest.filter(control => (!after.includes(control) || SETTING_ACTIONS.includes(lastPart(control))) && control.t !== "note") : [];
     items.push(...more);
     after.splice(0, after.length, ...rest.filter(control => !more.includes(control)));
   }
