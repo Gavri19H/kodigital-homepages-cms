@@ -69,7 +69,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
   let generation = 0, editing: any;
-  let typing = false, own = false, running = false, tried = false, showing = "", reload = () => {};
+  let typing = false, own = false, running = false, tried = false, showing = "", loading = false, reload = () => {};
   let lastLoad: { qid: string; role: string } | undefined;
   /** What was typed here and is not in the section yet, per part and element. The list lives in the page's own history
    *  (studio.hold: a step the moment it is typed; studio.settle: the server's answer completes that step). So Undo, Redo
@@ -622,6 +622,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     panel.release();
     home = panel.active();
     const turn = ++generation;
+    loading = false;
     if (typing) { typing = false; unsettled(); } // the field being typed in goes with the panel
     refreshReset = () => {};
     reload = () => {};
@@ -735,10 +736,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     markShown = () => { shown = lookNow(); };
     const notes: any[] = [];
     let retry: any;
+    const pendingEdit = () => all().find(h => h.qid === qid && h.role === picker.value && !isTiming(h));
     function report(message: string) {
       retry?.remove();
       retry = undefined;
-      const pending = all().find(h => h.qid === qid && h.role === picker.value && !isTiming(h));
+      const pending = pendingEdit();
       const key = pending && editedKey(pending);
       const rowFor = (name: string) => home?.querySelector('[data-look-editing~="' + name + '"],[data-look-key="' + name.split("@")[0] + '"]');
       for (const note of notes.splice(0)) note.remove();
@@ -765,34 +767,44 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       if (part !== qid) return;
       if (role === picker.value) {
         report(message);
-        if (home && label.hidden && !message) load().catch(fail);
+        if (home && label.hidden && !message) load();
       }
       markShown();
     };
-    async function canDraw(mine: number) {
-      if (turn !== generation || mine !== loads) return false;
-      // Only the request owns the picker. Moving fields still has to wait for blur.
-      picker.disabled = false;
-      if (status.textContent === "Loading…") report("");
-      await idlePanel();
-      return turn === generation && mine === loads;
+    // The opening choice has no competing rows. After that, only drawing replaces their role.
+    const openingRole = picker.value;
+    let rowRole: string | undefined;
+    function waitToDraw(mine: number) {
+      if (turn !== generation || mine !== loads) return;
+      if (picker.value === (rowRole ?? openingRole)) {
+        picker.disabled = false;
+        if (status.textContent === "Loading…") {
+          const pending = pendingEdit();
+          report(pending && reasons[id(pending)] || "");
+        }
+      }
+      return idlePanel();
     }
-    async function load() {
+    function load() {
       const mine = ++loads;
-      const sameRole = picker.value === showing;
+      void drawRole(mine).catch(error => fail(error, mine));
+    }
+    async function drawRole(mine: number) {
+      const sameRole = picker.value === rowRole;
       const role = showing = picker.value;
       let data: any;
       // An answer can put a value into the section meanwhile: what is drawn is what stands there now.
       let asked;
       do {
-        picker.disabled = true;
+        loading = picker.disabled = true;
         report("Loading…");
         asked = lookNow();
         data = await plan(qid, partType, funnelId, role);
         // Never move an original field under the caret. Recheck the draft
         // after blur has collected it, including a Tab into another field.
-        if (!await canDraw(mine)) return;
-      } while (lookNow() !== asked);
+        await waitToDraw(mine);
+      } while (turn === generation && mine === loads && lookNow() !== asked);
+      if (turn !== generation || mine !== loads) return;
       if (home && (home !== panel.active() || studio.selected()?.question_id !== qid)) return;
       // The press that blurs a list after Reset can switch another row to computer while we wait.
       const twins = home && sameRole ? Array.from<any>(home.querySelectorAll("[data-look-key]:has([data-look-desktop][aria-pressed=true])")).map(row => row.dataset.lookKey) : [];
@@ -849,7 +861,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
           else change(at, key, value);
         },
       }, shell);
-      tabs.hidden = false;
+      rowRole = role;
+      loading = picker.disabled = tabs.hidden = false;
       if (home) {
         // Is the picked element the part itself? A fold-out has no Starts and Wait by its look, so timingElement doesn't name its box.
         const own = role === (entry === "part-foldout" ? "group_box" : timingElement(partOf(qid).node));
@@ -882,12 +895,14 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         if (still && status.textContent) panel.reveal(editedKey(still));
       }
     }
-    async function fail(error: Error) {
-      if (!await canDraw(loads)) return;
+    async function fail(error: Error, mine: number) {
+      await waitToDraw(mine);
+      if (turn !== generation || mine !== loads) return;
       panel.release();
+      loading = picker.disabled = false;
       label.hidden = tabs.hidden = true;
       // A re-read can fail while a change is still waiting for its answer.
-      const pending = all().find(h => h.qid === qid && h.role === picker.value && !isTiming(h));
+      const pending = pendingEdit();
       if (home && pending) {
         root.hidden = false;
         report(reasons[id(pending)] || failed);
@@ -899,23 +914,23 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       root.hidden = !status.textContent;
     }
     refreshReset = (part, role) => {
-      if (qid === part && picker.value === role && !picker.disabled && !all().some(h => h.qid === qid && h.role === role)) load().catch(fail);
+      if (qid === part && picker.value === role && !loading && !all().some(h => h.qid === qid && h.role === role)) load();
     };
     let kind = props.role;
     reload = () => {
-      if (turn !== generation || picker.disabled || label.hidden || own || lookNow() === shown) return;
+      if (turn !== generation || loading || label.hidden || own || lookNow() === shown) return;
       const next = partOf(qid).node?.props?.role;
       if (text && next !== kind) picker.value = text.kinds[next || "heading"] || text.role;
       kind = next;
-      load().catch(fail);
+      load();
     };
-    picker.addEventListener("change", () => { load().catch(fail); });
-    picker.disabled = tabs.hidden = true;
+    picker.addEventListener("change", load);
+    loading = picker.disabled = tabs.hidden = true;
     Promise.resolve(inspector.funnelContext?.()).then(row => {
       if (turn !== generation) return;
       funnelId = row?.public_id || undefined;
-      return load();
-    }).catch(fail);
+      load();
+    }, error => fail(error, 0));
   }
   // Every way to store the section comes past here. It waits for what was typed last, and tries once more what was refused or
   // could not be worked out. What stays is said, with its part, and the page goes to it: never dropped in silence.
@@ -948,7 +963,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     else {
       show(last.qid, last.role, reasons[id(last)]!);
       // Undo can still be rebuilding the rows. Let that load reveal the refusal when it finishes.
-      if (root.querySelector?.("[data-here-role]")?.disabled) lastLoad = undefined;
+      if (loading) lastLoad = undefined;
       panel.reveal(editedKey(last));
     }
   });
