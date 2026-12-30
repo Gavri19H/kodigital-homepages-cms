@@ -1,3 +1,4 @@
+import * as S941 from "./helpers/s941";
 import { exactWait } from "./helpers/page-ready";
 import { chooseElement, studioControl } from "./helpers/part-style";
 // S0 row 3995 (P10 row 3992): what is typed in "Different here" is part of the open section. One Save, one unsaved mark, one
@@ -300,11 +301,11 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       await editor.page.route("**/looks/plan", async route => {
         if (!JSON.parse(route.request().postData() ?? "{}").changes) return route.fallback();
         if (server === "broken") return route.abort();
-        await open;
+        S941.held("cut", "b5 cut", route.request()); await open;
         return route.fallback();
       });
     };
-    const mend = async () => { answer(); await editor.page.unroute("**/looks/plan"); };
+    const mend = async () => { await S941.slow("cut"); S941.said("cut"); answer(); await editor.page.unroute("**/looks/plan"); };
     /** Stopped with its reason, or waiting and saying so; stored once the server answers again. */
     const storedAtLast = async (value: number) => {
       if (server === "broken") {
@@ -345,6 +346,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       const was = await rows();
       await act("delete");
       await expect.poll(rows).toBe(was - 1);
+      if (server === "slow") { await S941.slow("cut"); S941.said("cut"); }
       if (server === "slow") { answer(); await exactWait(editor.page, 300); }
       await editor.page.locator("[data-studio-undo-toast] button").click();
       await expect.poll(rows).toBe(was);
@@ -532,11 +534,11 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       await editor.page.route("**/sections/lgs_*", async route => {
         if (held || route.request().method() !== "PATCH") return route.fallback();
         if (ends === "refused" || ends === "lost before it was written") {
-          held++; await gate;
+          held++; S941.held("late", "b5 lateAnswer " + ends, route.request()); await gate;
           return ends === "refused" ? route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"Busy. Try again."}' }) : route.abort();
         }
         const fulfill = route.fulfill.bind(route); // the server has written by the time it answers
-        route.fulfill = async options => { held++; await gate; return ends === "stored" ? fulfill(options) : route.abort(); };
+        route.fulfill = async options => { held++; S941.held("late", "b5 lateAnswer " + ends, route.request()); await gate; return ends === "stored" ? fulfill(options) : route.abort(); };
         return route.fallback();
       });
       await press();
@@ -544,7 +546,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       await expect.poll(async () => { if (await all.isVisible()) await all.click(); return held; }).toBe(1);
       expect(plans().map(w => JSON.parse(w.body).changes)).toEqual([{ "text.weight": 700 }]);
       /** Lets the answer go 600 ms later; gives the number of questions asked until then. */
-      return async () => { await exactWait(editor.page, 600); const asked = questions(); go(); return asked; };
+      return async () => { await S941.slow("late"); await exactWait(editor.page, 600); S941.said("late"); const asked = questions(); go(); return asked; };
     };
     const reopened = async () => { await editor.open(PART, width); await editor.tab("Style"); await ready(); };
 
