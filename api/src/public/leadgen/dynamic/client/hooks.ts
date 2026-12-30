@@ -32,6 +32,8 @@ export interface LgDynHooks {
 export interface LgDynEngineApi {
   config: LgPublicConfig;
   answers(): Record<string, unknown>;
+  /** The stored answer itself, with the time it was given. */
+  entry?(field: string): LgAnswerEntry | undefined;
   /** Record a visitor action under its authored answer name, attributed to the part's own section. */
   recordAnswer?(field: string, value: unknown, questionId: string, host: HTMLElement): void;
   /** Take the answers of these choices, lists, ticks and sliders back without an answer event; `saved` puts them in again. */
