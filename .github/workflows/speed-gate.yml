@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: ["H-W1,H-W2", "H-W3,H-W4", "H-W5,H", "H-only-W1W2,H-only-W1W2W3", "H-only-W1toW4", "HALVE", "HALVE "]
+        set: ["H-only-A,H-A", "H-only-B,H-B", "H-only-AB", "H-only-C,H-C", "HALVE-AB", "HALVE", "H-only-W1W2,H-only-W1toW4"]
     defaults:
       run:
         working-directory: api

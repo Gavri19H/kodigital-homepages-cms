@@ -22,16 +22,26 @@ const families = ["G1","G2","G3","G4","G5","G6"] as const;
 const defaults = ["BASE","H","H115","HREST","H115+C2","H+C2",...families,"BASE"] as const;
 const wakeModes = ["H-W1","H-W2","H-W3","H-W4","H-W5","H-only-W1W2","H-only-W1W2W3","H-only-W1toW4"] as const;
 type WakeMode = typeof wakeModes[number];
-type Mode = typeof defaults[number] | WakeMode | "HALVE";
-const allowed: readonly Mode[] = [...defaults,...wakeModes,"HALVE"];
+const abcSets = {
+  "H-only-A":"A", "H-only-B":"B", "H-only-AB":"AB", "H-only-C":"C",
+  "H-A":"BC", "H-B":"AC", "H-C":"AB",
+} as const;
+type ABCMode = keyof typeof abcSets;
+type Subset = WakeMode | ABCMode;
+const abcModes = Object.keys(abcSets) as ABCMode[];
+const subsets: Subset[] = [...wakeModes,...abcModes];
+type Search = "HALVE" | "HALVE-AB";
+type Mode = typeof defaults[number] | Subset | Search;
+const allowed: readonly Mode[] = [...defaults,...subsets,"HALVE","HALVE-AB"];
 const selected = process.env.SWITCHES?.split(",").map(s => s.trim()).filter(Boolean).map(name => {
   if (!allowed.includes(name as Mode) || name === "BASE") throw new Error("Invalid SWITCHES entry " + name);
   return name as Mode;
 });
-const halve = selected?.includes("HALVE") ?? false;
-if (halve && selected?.length !== 1) throw new Error("Run SWITCHES=HALVE on its own");
-const isWake = (mode: Mode): mode is WakeMode => wakeModes.some(m => m === mode);
-const modes: readonly Mode[] = !selected?.length ? defaults : halve || selected.some(isWake)
+const isSearch = (mode: Mode): mode is Search => mode === "HALVE" || mode === "HALVE-AB";
+const halve = selected?.find(isSearch);
+if (halve && selected?.length !== 1) throw new Error("Run SWITCHES="+halve+" on its own");
+const isSubset = (mode: Mode): mode is Subset => subsets.some(m => m === mode);
+const modes: readonly Mode[] = !selected?.length ? defaults : halve || selected.some(isSubset)
   ? ["BASE","H",...selected.filter(m=>m!=="H"),"H","BASE"] : ["BASE",...selected,"BASE"];
 const prefix = process.env.SEEN_AS ?? "local";
 function log(kind: string, ...fields: unknown[]) {
@@ -78,15 +88,15 @@ function emitted(html: string, mode: Mode) {
 
 // The fixture fulfills routes in-process. Intercept the real response before
 // Playwright receives a single byte, retaining the fixture's DB, KV and headers.
-async function withEmission<T>(path: string, mode: Mode, load: () => Promise<T>) {
+async function withEmission(path: string, mode: Mode, load: () => Promise<unknown>) {
   const request = admin.request.bind(admin);
-  let patched = false, error: unknown;
+  let html = "", error: unknown;
   const spy = vi.spyOn(admin, "request").mockImplementation(async (...args) => {
     const res = await request(...args);
     if (args[0] !== path) return res;
     try {
       const body = emitted(await res.text(), mode);
-      patched = true;
+      html = body;
       const headers = new Headers(res.headers);
       headers.delete("content-length");
       return new Response(body, { status: res.status, headers });
@@ -96,10 +106,10 @@ async function withEmission<T>(path: string, mode: Mode, load: () => Promise<T>)
     }
   });
   try {
-    const result = await load();
+    await load();
     if (error) throw error;
-    if (!patched) throw new Error("Missed edit response " + path);
-    return result;
+    if (!html) throw new Error("Missed edit response " + path);
+    return sourceIndex(styleRules(html));
   } finally { spy.mockRestore(); }
 }
 
@@ -363,24 +373,91 @@ const wakeSets: Record<WakeMode,number[]> = {
   "H-W1":[2,3,4,5], "H-W2":[1,3,4,5], "H-W3":[1,2,4,5], "H-W4":[1,2,3,5], "H-W5":[1,2,3,4],
   "H-only-W1W2":[1,2], "H-only-W1W2W3":[1,2,3], "H-only-W1toW4":[1,2,3,4],
 };
-const replacement = (mode: WakeMode) => catalog.filter(a=>wakeSets[mode].includes(a.group));
-function matchSource() {
-  const copies = new Map<string,Arm[]>();
-  for (const arm of catalog) {
-    const k = key(arm.selector);
-    if (!copies.has(k)) copies.set(k,[]);
-    copies.get(k)!.push(arm);
+// Keep the audit as the single partition. Fail closed on missing, reordered
+// or duplicate rows, including copies with identical source locations.
+const abc = readFileSync(new URL("./zz-has-abc.md",import.meta.url),"utf8")
+  .split("\n").filter(line=>/^\| \d{3} \|/.test(line)).map((line,i)=>{
+    const [,id,source,letter] = line.split("|").map(s=>s.trim().replace(/^`|`$/g,""));
+    if (Number(id)!==catalog[i]?.id || source!==catalog[i]?.source || !letter || !/^[ABC]$/.test(letter))
+      throw new Error("Invalid ABC row "+(i+1));
+    return letter;
+  });
+if (abc.length!==catalog.length) throw new Error("Incomplete ABC inventory");
+const isABC = (mode: Subset): mode is ABCMode => mode in abcSets;
+function replacement(mode: Subset) {
+  if (isABC(mode)) return catalog.filter(a=>abcSets[mode].includes(abc[a.id-1]!));
+  return catalog.filter(a=>wakeSets[mode].includes(a.group));
+}
+// Protect attribute values before folding combinator whitespace. Only reorder
+// adjacent attributes on the same compound, never across a descendant space.
+function sourceKey(selector:string) {
+  const normalized = selector.replace(/\[\s*([-\w]+)\s*(?:([~|^$*]?=)\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([-\w]+))\s*)?\]/g,
+    (_,name,op,double,single,bare)=>"["+name+(op ? op+encodeURIComponent(double ?? single ?? bare) : "")+"]")
+    .replace(/(?:\[[^\]]+\]){2,}/g,run=>run.match(/\[[^\]]+\]/g)!.sort().join(""))
+    .replace(/\s*([>+~,])\s*/g,"$1").replace(/\(\s+/g,"(").replace(/\s+\)/g,")")
+    .replace(/\s+/g," ").trim().replaceAll(":is(&)","&");
+  // A whole argument list can be wrapped in :is(). Keep partial lists,
+  // combinators and the distinction between &:has and & :has intact.
+  return normalized.replace(/:(has|not|is|where)\(:is\(((?:[^()]|\([^()]*\))*)\)\)/g,":$1($2)");
+}
+
+type StyleRule = {selector:string; parents:string[]};
+function styleRules(html:string) {
+  const rules:StyleRule[] = [];
+  for (const match of html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"").matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    parse(match[1]!).walkRules(rule=>{
+      if (!/:has\(/i.test(rule.selector)) return;
+      const parents:string[] = [];
+      for (let p=rule.parent; p && p.type!=="root"; p=p.parent) if (p.type==="rule") parents.push(p.selector);
+      rules.push({selector:rule.selector,parents});
+    });
   }
+  return rules;
+}
+
+// Bind expanded forms to their actual enclosing style rules (through e.g.
+// @media). A parent list is one :is() selector, not a set of extra copies.
+function sourceIndex(rules:StyleRule[]) {
+  const index = new Map<string,Arm[]>();
+  function add(selector:string, arm:Arm) {
+    const k = sourceKey(selector);
+    if (!index.has(k)) index.set(k,[]);
+    const bucket = index.get(k)!;
+    if (!bucket.includes(arm)) bucket.push(arm);
+  }
+  for (const arm of catalog) add(arm.selector,arm);
+  const original = matchSource(index);
+  for (const {selector,parents} of rules) for (const child of list.comma(selector)) {
+    if (!child.includes(":has(")) continue;
+    const arm = original(child);
+    if (!arm || !parents.length) continue;
+    let forms = [child];
+    for (const parent of parents) {
+      const prefixes = [":is("+parent+")"];
+      if (list.comma(parent).length===1) prefixes.push(parent);
+      forms = forms.flatMap(form=>{
+        const nested = form.includes("&") ? form : "& "+form;
+        add(nested,arm);
+        return prefixes.map(prefix=>nested.replaceAll("&",()=>prefix));
+      });
+      for (const form of forms) add(form,arm);
+    }
+  }
+  return index;
+}
+function matchSource(index:Map<string,Arm[]>) {
+  const used = new Set<number>();
   return (selector:string) => {
-    const match = copies.get(key(selector))?.shift();
-    if (!match) throw new Error("Unmapped CSS arm "+selector);
+    const match = index.get(sourceKey(selector))?.find(a=>!used.has(a.id));
+    if (match) used.add(match.id);
     return match;
   };
 }
 
-function plan(selectors: string[], mode: Mode, frozen?: readonly Arm[]) {
+function plan(selectors: string[], mode: Mode, frozen?: readonly Arm[], index?:Map<string,Arm[]>) {
   const ids = frozen && new Set(frozen.map(a=>a.id));
-  const source = ids && matchSource();
+  const source = index ? matchSource(index) : ids ? matchSource(sourceIndex([])) : undefined;
+  const unmatched:string[] = [];
   const args = new Map<string,string>(), kept = new Set<string>();
   const counts = { G1:0,G2:0,G3:0,G4:0,G5:0,G6:0 };
   let arms = 0, occurrences = 0, t115 = 0, changed = 0;
@@ -395,7 +472,9 @@ function plan(selectors: string[], mode: Mode, frozen?: readonly Arm[]) {
       const old = historical.has(key(arm));
       if (old) { t115++; kept.add(key(arm)); }
       const which = mode.split("+")[0];
-      const replace = source ? ids!.has(source(arm).id)
+      const match = source?.(arm);
+      if (source && !match) unmatched.push(arm);
+      const replace = ids ? !match || ids.has(match.id)
         : which === "H" || which === group || (which === "H115" && old) || (which === "HREST" && !old);
       if (!replace) return arm;
       let result = arm;
@@ -409,12 +488,15 @@ function plan(selectors: string[], mode: Mode, frozen?: readonly Arm[]) {
       return result;
     } catch (e) { errors.push(arm+" => "+String(e)); return arm; }
   }).join(", "));
-  if (ids && arms !== catalog.length) errors.push("Expected "+catalog.length+" main arms, got "+arms);
-  return { output, marks:[...args], errors, counts, arms, occurrences, changed, t115, distinct:kept.size };
+  return { unmatched, output, marks:[...args], errors, counts, arms, occurrences, changed, t115, distinct:kept.size };
+}
+function totals(p:ReturnType<typeof plan>) {
+  return ["replaced="+p.changed,"gaveBack="+(p.occurrences-p.changed),"total="+p.occurrences,
+    "unmatched="+p.unmatched.length,...p.unmatched].join(" ");
 }
 function inventory(label: string, p: ReturnType<typeof plan>) {
   log("HAS",label,"selectors="+p.arms,...families.map(g=>g+"="+p.counts[g]),"T115="+p.t115,
-    "distinct="+p.distinct+"/"+historical.size,"in="+p.occurrences,"replaced="+p.changed,"unparsable="+p.errors.length);
+    "distinct="+p.distinct+"/"+historical.size,"in="+p.occurrences,totals(p),"unparsable="+p.errors.length);
   for (const error of p.errors) log("UNPARSABLE",label,error);
   expect(p.errors).toEqual([]);
 }
@@ -447,6 +529,34 @@ it("preserves specificity on 20 hard selector arms", () => {
   log("SPECIFICITY",cases.length,"passed");
 });
 
+// CSSOM spelling for the selectors in SMALL. Serialize each nested list
+// member independently, including implicit descendants under grouping rules.
+function cssomText(selector:string, nested=false) {
+  return list.comma(selector).map(arm=>{
+    const text = nested && !arm.includes("&") ? "& "+arm : arm;
+    return text.replace(/\[([-\w]+)([~|^$*]?=)(?:'([^']*)'|([-\w]+))\]/g,
+      (_,name,op,quoted,bare)=>"["+name+op+'"'+(quoted ?? bare)+'"]')
+      .replace(/\s*([>+~])(?![=])\s*/g," $1 ").replace(/\(\s+/g,"(").replace(/,\s*/g,", ").trim();
+  }).join(", ");
+}
+
+function memoryPage(selectors:string[]) {
+  class CSSStyleRule {
+    constructor(private text:string) {}
+    get selectorText() { return this.text; }
+    set selectorText(value:string) { this.text = cssomText(value); }
+  }
+  const marks = new Set<string>();
+  const document = {
+    styleSheets:[{cssRules:selectors.map(s=>new CSSStyleRule(s))}],adoptedStyleSheets:[],
+    querySelector:(attr:string)=>marks.has(attr.slice(1,-1)) ? {} : null,
+    querySelectorAll:()=>[{setAttribute:(name:string)=>marks.add(name)}],
+  };
+  const sheet:ReturnType<typeof sheets> = new Script("("+sheets.toString()+")()")
+    .runInNewContext({CSSStyleRule,document});
+  return {sheet,marks};
+}
+
 it("checks all emitted section styles and C2 without Chromium", async () => {
   const db = createDb();
   try {
@@ -469,10 +579,9 @@ it("checks all emitted section styles and C2 without Chromium", async () => {
     const html = await res.text();
     expect(emitted(html,"H+C2")).toContain(repairedC());
     new Script(repairedC());
-    const selectors: string[] = [];
-    for (const match of html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"").matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
-      parse(match[1]!).walkRules(r => { if (/:has\(/i.test(r.selector)) selectors.push(r.selector); });
-    }
+    const rules = styleRules(html);
+    const index = sourceIndex(rules);
+    const selectors = rules.map(r=>r.selector);
     // dynamic/l1/studio-vars.ts emits pairStyle once for each group
     // (vars and vars_section). Only !section installs the preview rule.
     // Read the emitted CSS literals without executing the client script.
@@ -503,19 +612,69 @@ it("checks all emitted section styles and C2 without Chromium", async () => {
     }
     // The two injected pairStyle copies need independent switches. The
     // preview style may precede them, and CSSOM quotes attribute values.
-    const cssom = [...input.slice(0,-5),input.at(-1)!,...input.slice(-5,-1)]
-      .map(a=>a.replace(/\[([-\w]+)=([-\w]+)\]/g,'[$1="$2"]'));
-    const one = plan(cssom,"HALVE",[catalog[437]!]);
+    const cssom = selectors.map((s,i)=>cssomText(s,!!rules[i]?.parents.length));
+    const arms = cssom.flatMap(s=>list.comma(s)).filter(s=>s.includes(":has("));
+    // Literal UNPARSABLE arms from 224-speed__H_W1_H_W2_.log.
+    expect(arms.slice(233,240).filter((_,i)=>i!==5)).toEqual([
+      "& .lg-board:has(> [data-page-conflict])",
+      "& .lg-sec-chip:is(:hover, :focus-within, :has([data-board-opener]))",
+      "& .lg-sec-chip:is(:hover, :focus-within, :has([data-board-opener])) .lg-sc-name",
+      "& .lg-page-card:not(:hover, :focus-within, :has([data-board-opener])) :is(.lg-page-grip, .lg-page-kebab, .lg-add-section)",
+      "& .lg-sec-chip:not(:hover, :focus-within, :has([data-board-opener])) :is(.lg-chip-grip, .lg-chip-kebab, .lg-map-dot)",
+      "& .lg-menu-item:has(.lg-menu-name)",
+    ]);
+    const one = plan([...arms.slice(0,-5),arms.at(-1)!,...arms.slice(-5,-1)],"HALVE",[catalog[437]!],index);
     expect(one.errors).toEqual([]);
+    expect(one.unmatched).toEqual([]);
     expect(one.output.flatMap((s,i)=>s.includes("[data-h-") ? [i] : [])).toEqual([438]);
-    for (const mode of wakeModes) {
-      const frozen = replacement(mode);
-      const variant = plan(selectors,mode,frozen);
-      inventory(mode+" source",variant);
-      const out = variant.output.flatMap(s=>list.comma(s)).filter(s=>/:has\(|\[data-h-\d+\]/.test(s));
-      expect(out.map(s=>s.includes("[data-h-"))).toEqual(catalog.map(a=>frozen.includes(a)));
-      expect(variant.changed).toBe(frozen.reduce((n,a)=>n+inspect(a.selector).found.length,0));
+    expect(matchSource(index)(':is([data-builder] #lg-quote-editor [data-board-menu = "funnel"]) .lg-menu-item:has(.lg-menu-name)')?.id).toBe(240);
+    expect(matchSource(index)("[data-builder] #lg-quote-editor .lg-board-shell .lg-board:has( > [data-page-conflict] )")?.id).toBe(234);
+    expect(sourceKey("[b][a='x y']:has(:is(.a, .b))")).toBe(sourceKey('[a="x y"][b]:has(.a,.b)'));
+    const parentList = sourceIndex([{selector:input[233]!,parents:[".a, [b][c=foo]"]}]);
+    const expanded = ':is(.a, [c="foo"][b]) .lg-board:has(> [data-page-conflict])';
+    const match = matchSource(parentList);
+    expect(match(expanded)?.id).toBe(234);
+    expect(match(arms[233]!)).toBeUndefined(); // the same copy cannot be matched twice
+    expect(sourceKey("[a] [b]")).not.toBe(sourceKey("[b][a]"));
+    expect(sourceKey("&:has(.x)")).not.toBe(sourceKey("& :has(.x)"));
+
+    function rewrite(mode:Mode,frozen?:Arm[]) {
+      const {sheet,marks} = memoryPage(cssom);
+      const variant = plan(sheet.selectors,mode,frozen,index);
+      inventory(mode+" CSSOM",variant);
+      expect(variant.unmatched,mode).toEqual([]);
+      expect(variant.occurrences).toBe(477);
+      const errors = sheet.apply(variant);
+      const actual = sheet.read();
+      verifyRewrite(sheet.selectors,actual,errors);
+      expect(errors,mode).toEqual([]);
+      expect([...marks]).toEqual(variant.marks.map(([,attr])=>attr));
+      const live = actual.join("\n").match(/:has\(/gi)?.length ?? 0;
+      expect(variant.changed+live,mode).toBe(477);
+      if (frozen) {
+        const out = actual.flatMap(s=>list.comma(s)).filter(s=>/:has\(|\[data-h-\d+\]/.test(s));
+        expect(out.map(s=>s.includes("[data-h-")),mode).toEqual(catalog.map(a=>frozen.includes(a)));
+        expect(variant.changed).toBe(frozen.reduce((n,a)=>n+inspect(a.selector).found.length,0));
+      }
     }
+    for (const mode of new Set(defaults)) rewrite(mode);
+    for (const mode of subsets) rewrite(mode,replacement(mode));
+    for (const search of ["HALVE","HALVE-AB"] as const) {
+      await narrow(async (mode,frozen)=>{
+        rewrite(mode,frozen);
+        return "pass";
+      },()=>{},search);
+    }
+
+    const unknown = "& .new:has(> a):not(:has(+ b))";
+    const {sheet} = memoryPage([...cssom,unknown]);
+    const fallback = plan(sheet.selectors,"H-W5",replacement("H-W5"),index);
+    expect(fallback.errors).toEqual([]);
+    expect(fallback.unmatched).toEqual([unknown]);
+    expect(totals(fallback)).toBe("replaced=284 gaveBack=195 total=479 unmatched=1 "+unknown);
+    expect(sheet.apply(fallback)).toEqual([]);
+    expect(sheet.read().at(-1)).toBe(cssomText(fallback.output.at(-1)!));
+    expect(sheet.read().at(-1)).not.toContain(":has(");
     expect(p.output.flatMap(s=>list.comma(s))).toHaveLength(selectors.flatMap(s=>list.comma(s)).length);
     expect(p.output.join("\n")).not.toMatch(/:has\(/i);
     expect(plan(selectors,"H115").changed+plan(selectors,"HREST").changed).toBe(total);
@@ -547,7 +706,7 @@ function seedSmall(editor: Pick<Editor,"db"|"ids"|"part">) {
   return { ids,count:components.length };
 }
 function section(editor:Editor,mode:Mode) {
-  return { page:editor.page,mode,...seedSmall(editor) };
+  return { page:editor.page,mode,...seedSmall(editor),index:new Map<string,Arm[]>() };
 }
 type Screen = ReturnType<typeof section>;
 const panel = (page: Page, entry: string) => page.locator(`[data-insp-entry="${entry}"]:visible`).first();
@@ -620,7 +779,7 @@ async function open(mode: Mode) {
         }, mode.endsWith("+C2") ? "C" : "BASE");
         await page.setViewportSize({ width: 1280, height: 1000 });
         const path = `/admin/leadgen/sections/${ids.sections[email]}/edit?quote_id=${ids.quote}`;
-        await withEmission(path,mode,() => page.goto("https://studio.test"+path, {
+        s.index = await withEmission(path,mode,() => page.goto("https://studio.test"+path, {
           waitUntil: route === "outline" ? "load" : "domcontentloaded",
         }));
         await page.waitForFunction(id => {
@@ -1141,7 +1300,18 @@ it("keeps nested rules in place and queries complete arguments before marking",(
   expect(sheet.read()).toEqual(["a[data-h-0], a.other","div:not(:where([data-h-1]):is(*,h-weight))"]);
 });
 
-async function freeze({page,mode}: Screen, frozen?: readonly Arm[]) {
+function verifyRewrite(selectors:string[],actual:string[],errors:string[]) {
+  for (const [i,selector] of actual.entries()) {
+    if (selector === selectors[i]) continue;
+    try {
+      const weights = (text:string) => list.comma(text).map(s=>inspect(s).weight.join(",")).join("/");
+      if (weights(selector) !== weights(selectors[i]!)) errors.push("specificity "+selectors[i]+" -> "+selector);
+    } catch (e) { errors.push(selector+" "+e); }
+  }
+}
+
+async function freeze({page,mode,index:source}: Screen, frozen?: readonly Arm[]) {
+  let summary = "";
   if (!await ready(page)) throw new Error("Page did not settle before freeze");
   for (const [index,frame] of page.frames().entries()) {
     const handle = await frame.evaluateHandle(sheets);
@@ -1149,24 +1319,20 @@ async function freeze({page,mode}: Screen, frozen?: readonly Arm[]) {
       const selectors = await handle.evaluate(x=>x.selectors);
       if (!selectors.length && index) continue;
       // H also freezes the preview frames. Hold these constant across add-backs.
-      const p = plan(selectors,index !== 0 && frozen ? "H" : mode,index ? undefined : frozen);
+      const p = plan(selectors,index !== 0 && frozen ? "H" : mode,index ? undefined : frozen,index ? undefined : source);
+      if (!index) summary = totals(p);
       inventory(mode+" frame="+index,p);
       if (!index && !p.arms) throw new Error("No main document :has selectors");
       if (!p.changed) continue;
       const errors = await handle.evaluate((x,args)=>x.apply(args),{output:p.output,marks:p.marks});
       const actual = await handle.evaluate(x=>x.read());
-      for (const [i,selector] of actual.entries()) {
-        if (selector === selectors[i]) continue;
-        try {
-          const weights = (text:string) => list.comma(text).map(s=>inspect(s).weight.join(",")).join("/");
-          if (weights(selector) !== weights(selectors[i]!)) errors.push("specificity "+selectors[i]+" -> "+selector);
-        } catch (e) { errors.push(selector+" "+e); }
-      }
+      verifyRewrite(selectors,actual,errors);
       for (const error of errors) log("UNPARSABLE",mode,index,error);
       if (errors.length) throw new Error("Incomplete freeze "+errors.length);
     } finally { await handle.dispose(); }
   }
   if (!await ready(page)) throw new Error("Page did not settle after freeze");
+  return summary;
 }
 
 // Document order and painted values only. No outerHTML, generated ids or
@@ -1237,8 +1403,8 @@ const offline = !!folder && folder !== "0" && existsSync(folder) && !readdirSync
 type Trial = Awaited<ReturnType<typeof measure>> & { panelSame:boolean; pageSame:boolean };
 const presses = [1,2,3] as const;
 const pair = [1,2] as const;
-type Visit = { mode:string; rows:Record<Press,Trial[]>; valid:boolean };
-function medians(v: Visit) {
+type Visit = { mode:string; rows:Record<Press,Trial[]>; valid:boolean; rewrites:Set<string> };
+function medians(v: Pick<Visit,"rows"|"valid">) {
   return pair.flatMap(p => {
     const rows = v.rows[p];
     if (!v.valid || rows.length !== 3 || !rows.every(t=>t.panelSame)) return [NaN,NaN];
@@ -1255,18 +1421,21 @@ function withinH(values:number[], h:number[]) {
 const seeds = wakeModes.filter(m=>m!=="H-W5").sort((a,b)=>replacement(a).length-replacement(b).length);
 type ProbeResult = "pass" | "fail" | "stop";
 async function narrow(
-  probe:(mode:WakeMode|"HALVE", frozen:Arm[])=>Promise<ProbeResult>,
+  probe:(mode:Subset|Search, frozen:Arm[])=>Promise<ProbeResult>,
   report:(step:number, decision:string, frozen:Arm[])=>void,
+  search:Search = "HALVE",
 ) {
   let kept = catalog, step = 0;
   report(0,"H",kept);
-  async function test(mode:WakeMode|"HALVE", candidate:Arm[]) {
+  async function test(mode:Subset|Search, candidate:Arm[]) {
     const result = await probe(mode,candidate);
     if (result === "pass") kept = candidate;
     report(++step,mode+" "+result,kept);
     return result;
   }
-  for (const seed of seeds) {
+  const abFirst = search === "HALVE-AB";
+  const initial: Subset[] = abFirst ? ["H-only-AB"] : seeds;
+  for (const seed of initial) {
     const result = await test(seed,replacement(seed));
     if (result === "stop") return kept;
     if (result === "pass") break;
@@ -1277,10 +1446,14 @@ async function narrow(
     const mid = Math.ceil(block.length/2);
     return [block.slice(0,mid),block.slice(mid)].filter(part=>part.length);
   };
-  const queue = halves(kept);
+  // On a failed AB probe H is still the last good set. Split AB and C
+  // separately so no probe gives back parts of both populations at once.
+  const queue = abFirst && kept === catalog
+    ? [...halves(replacement("H-only-AB")), ...halves(replacement("H-only-C"))]
+    : halves(kept);
   while (queue.length) {
     const giveBack = new Set(queue.shift()!);
-    const result = await test("HALVE",kept.filter(a=>!giveBack.has(a)));
+    const result = await test(search,kept.filter(a=>!giveBack.has(a)));
     if (result === "stop") break;
     if (result === "fail" && giveBack.size>1) queue.push(...halves([...giveBack]));
   }
@@ -1288,7 +1461,7 @@ async function narrow(
 }
 
 function printRemaining(step:number, decision:string, frozen:Arm[]) {
-  log("HALVE",step,decision,"remaining="+frozen.length);
+  log(halve ?? "HALVE",step,decision,"remaining="+frozen.length);
   for (let i=0; i<frozen.length; i+=16)
     log("REMAINING",step,i+1+"-"+Math.min(i+16,frozen.length)+"/"+frozen.length,
       ...frozen.slice(i,i+16).map(a=>"#"+a.id+" "+a.source));
@@ -1322,6 +1495,46 @@ it("keeps independent blockers in different halves and reports the last good set
   expect(stopped).toEqual(replacement(seeds[0]!).slice(Math.ceil(replacement(seeds[0]!).length/2)));
 });
 
+it("partitions all arms and gives back exactly one letter", () => {
+  if (halve || selected?.some(isSubset)) {
+    expect(modes.slice(0,2)).toEqual(["BASE","H"]);
+    expect(modes.slice(-2)).toEqual(["H","BASE"]);
+  }
+  for (const letter of ["A","B","C"] as const) {
+    const only = replacement(`H-only-${letter}`);
+    expect(only.length).toBeGreaterThan(0);
+    expect(replacement(`H-${letter}`)).toEqual(catalog.filter(a=>!only.includes(a)));
+  }
+  expect(replacement("H-only-AB")).toEqual(replacement("H-C"));
+});
+
+it("probes AB first and only splits C separately after a valid miss", async () => {
+  const ab = replacement("H-only-AB"), c = replacement("H-only-C");
+  for (const needC of [false,true]) {
+    const needed = [ab[0]!,ab.at(-1)!,...(needC ? [c[0]!] : [])];
+    let previous = catalog, calls = 0;
+    const result = await narrow(async (mode,arms)=>{
+      if (!calls++) {
+        expect(mode).toBe("H-only-AB");
+        expect(arms).toEqual(ab);
+      } else {
+        expect(mode).toBe("HALVE-AB");
+        const removed = previous.filter(a=>!arms.includes(a));
+        expect(arms.length+removed.length).toBe(previous.length);
+        expect(new Set(removed.map(a=>c.includes(a))).size).toBe(1);
+        if (!needC) expect(arms.some(a=>c.includes(a))).toBe(false);
+      }
+      if (!needed.every(a=>arms.includes(a))) return "fail";
+      previous = arms;
+      return "pass";
+    },()=>{},"HALVE-AB");
+    expect(result).toEqual(catalog.filter(a=>needed.includes(a)));
+  }
+  const stop = vi.fn(async ():Promise<ProbeResult>=>"stop");
+  expect(await narrow(stop,()=>{},"HALVE-AB")).toBe(catalog);
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+
 it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async () => {
   const deadline = Date.now()+whole-15_000;
   const failures = new Set<string>(), references = new Map<string,Shot>();
@@ -1330,7 +1543,7 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
   async function visit(mode:Mode, frozen?:Arm[], label:string=mode, until=deadline) {
     const remaining = () => Math.max(0,until-Date.now());
     const index = visits.length;
-    const v:Visit = {mode:label,rows:{1:[],2:[],3:[]},valid:true};
+    const v:Visit = {mode:label,rewrites:new Set(),rows:{1:[],2:[],3:[]},valid:true};
     visits.push(v);
     const reject = (message:string) => {
       v.valid = false;
@@ -1365,7 +1578,7 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
             };
             const action = await prepare(s,press,i);
             if (press === group[0]) {
-              await freeze(s,frozen);
+              v.rewrites.add(await freeze(s,frozen));
               start = await check("START");
               if (!start.panelSame || !start.pageSame) reject("start "+where.join("/"));
             }
@@ -1387,7 +1600,7 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
       }
     }
     const values = medians(v);
-    log("MEDIANS",label,v.valid ? "valid" : "EXCLUDED","press 1 gap/sum, press 2 gap/sum",...values.map(round));
+    log("MEDIANS",label,v.valid ? "valid" : "EXCLUDED","press 1 gap/sum, press 2 gap/sum",...values.map(round),...v.rewrites);
     if (frozen && v.valid) {
       const h = medians(visits[1]!);
       log("VS H",label,withinH(values,h) ? "within 15%" : "outside 15%",
@@ -1397,8 +1610,8 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
   }
 
   for (const mode of modes) {
-    if (mode !== "HALVE") {
-      await visit(mode,isWake(mode) ? replacement(mode) : undefined);
+    if (!isSearch(mode)) {
+      await visit(mode,isSubset(mode) ? replacement(mode) : undefined);
       continue;
     }
     const h = medians(visits[1]!);
@@ -1409,29 +1622,32 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
     const end = Math.min(Date.now()+30*60_000,deadline-6*60_000);
     let step = 0;
     const started = Date.now();
+    let accepted = visits[1]!.rewrites;
     const kept = await narrow(async (name,frozen)=>{
       if (end-Date.now()<45_000) return "stop";
       const label = name+"#"+(++step);
-      log("TRY",label,"replaced="+frozen.length,"budget ms="+(end-Date.now()));
+      log("TRY",label,"candidate arms="+frozen.length,"budget ms="+(end-Date.now()));
       const v = await visit(name,frozen,label,end);
-      if (Date.now()>=end) return "stop";
-      return withinH(medians(v),h) ? "pass" : "fail";
-    },printRemaining);
-    log("HALVE END","steps="+step,"elapsed ms="+(Date.now()-started),"remaining="+kept.length);
-    if (!visits.slice(2).some(v=>v.valid)) failures.add("No valid HALVE measurements");
+      if (Date.now()>=end || (mode==="HALVE-AB" && !v.valid)) return "stop";
+      if (!withinH(medians(v),h)) return "fail";
+      accepted = v.rewrites;
+      return "pass";
+    },printRemaining,mode);
+    log(mode+" END","steps="+step,"elapsed ms="+(Date.now()-started),"remaining="+kept.length,...accepted);
+    if (!visits.slice(2).some(v=>v.valid)) failures.add("No valid "+mode+" measurements");
   }
-  if (halve || selected?.some(isWake)) {
+  if (halve || selected?.some(isSubset)) {
     const first = medians(visits[1]!), last = medians(visits.at(-2)!);
     log("H CHECK","press 1 gap/sum, press 2 gap/sum",...first.map(round),"closing",...last.map(round),
       withinH(last,first) ? "within 15%" : "DRIFT or invalid");
   }
   for (const press of halve ? pair : presses) {
     log("TABLE","SMALL press "+press);
-    log("TABLE","switch","gap ms","SUM long tasks ms","rounds","ms per round","panel at start","page at start");
+    log("TABLE","switch","gap ms","SUM long tasks ms","rounds","ms per round","panel at start","page at start","main document :has calls and unmatched arms");
     const columns = [(t:Trial)=>t.result.gap1,(t:Trial)=>t.result.sum,(t:Trial)=>t.rounds,(t:Trial)=>t.per];
     const values = visits.map(({rows,valid})=>columns.map(f=>valid && rows[press].length === 3 ? median(rows[press].map(f)) : NaN));
     const means = values[0]!.map((v,j)=>(v+values.at(-1)![j]!)/2);
-    for (const [index,{mode,rows}] of visits.entries()) {
+    for (const [index,{mode,rows,rewrites}] of visits.entries()) {
       const trials = rows[press];
       const cells = values[index]!.map((v,j)=>{
         const mean = means[j]!;
@@ -1439,7 +1655,7 @@ it.skipIf(offline)("measures SMALL with :has matches frozen at the start", async
       });
       const status = (key:"panelSame"|"pageSame") => trials.length !== 3 ? "INCOMPLETE "+trials.length+"/3"
         : trials.every(t=>t[key]) ? "SAME" : "DIFFERENT";
-      log("TABLE",mode,...cells,status("panelSame"),status("pageSame"));
+      log("TABLE",mode,...cells,status("panelSame"),status("pageSame"),...rewrites);
     }
   }
   expect([...failures],"Incomplete press or different initial appearance").toEqual([]);
