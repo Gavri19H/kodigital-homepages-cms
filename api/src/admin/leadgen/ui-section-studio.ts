@@ -15599,7 +15599,33 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     };
     return buildConditional(whenVal, op, parts, info.type);
   }
-  // Refreshes ONE row's value-widget visibility (bool/enum/text/range/list)
+${inspector ? `  // A range with one end, or upside down, isn't stored: the boxes keep what is typed, and the thrown words reach
+  // the field and Save through the panel's own way (inspector/adapter.ts, collect).
+  function refuseUnfinishedRange(prefixAttr, extraRows) {
+    var rows = [document].concat(Array.prototype.slice.call(extraRows)), reason = '';
+    rows.forEach(function (row) {
+      function read(key) {
+        var el = row.querySelector('[data-inspector-' + prefixAttr + '="' + key + '"]');
+        return el ? trimStr(el.value) : '';
+      }
+      if (reason || !read('when') || read('op') !== 'range') { return; }
+      var from = read('from'), to = read('to');
+      // A time of day may run over midnight.
+      var time = (studioMeta.dyn_rule_fields || []).some(function (field) { return field.internal_field === read('when') && field.input === 'time'; });
+      if (!from || !to) { reason = 'Enter both numbers, from and to.'; }
+      else if (!time && Number(from) > Number(to)) { reason = 'The from number is higher than the to number.'; }
+    });
+    if (!reason) { return; }
+    rows.forEach(function (row) { applyRowCondition(row, prefixAttr); });
+    var error = new Error(reason);
+    error.name = 'UnfinishedRange';
+    throw error;
+  }
+  // The page's own listeners run before the panel's, which says the reason.
+  function collectWhole(collect) {
+    try { collect(); } catch (error) { if (!error || error.name !== 'UnfinishedRange') { throw error; } }
+  }
+` : ""}  // Refreshes ONE row's value-widget visibility (bool/enum/text/range/list)
   // from its OWN current when/op selection, scoped to rowEl. 'cond'
   // provided (even '{}') ALSO hydrates when/op/value* from it (reload /
   // selection-change / post-remove redraw); 'cond' omitted (undefined)
@@ -15672,7 +15698,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
   function wireConditionRowEvents(rowEl, prefixAttr, collectFn) {
     var els = rowEl.querySelectorAll('[data-inspector-' + prefixAttr + ']');
     var i;
-    function onRowInput() { applyRowCondition(rowEl, prefixAttr); collectFn(); }
+    function onRowInput() { applyRowCondition(rowEl, prefixAttr); ${inspector ? "collectWhole(collectFn)" : "collectFn()"}; }
     for (i = 0; i < els.length; i++) {
       els[i].addEventListener('input', onRowInput);
       els[i].addEventListener('change', onRowInput);
@@ -15688,7 +15714,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
   function wireRowRemove(built, recollect, resync) {
     built.removeBtn.addEventListener('click', function () {
       if (built.row.parentNode) { built.row.parentNode.removeChild(built.row); }
-      recollect();
+      ${inspector ? "collectWhole(recollect)" : "recollect()"};
       resync();
     });
   }
@@ -15867,7 +15893,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     if (!node) { return; }
     var whenSel = document.querySelector('[data-inspector-cond="when"]');
     var opSel = document.querySelector('[data-inspector-cond="op"]');
-    if (!whenSel || !opSel) { return; }
+    if (!whenSel || !opSel) { return; }${inspector ? "\n    refuseUnfinishedRange('cond', document.querySelectorAll('[data-cond-extra-row]'));" : ""}
     var whenVal = trimStr(whenSel.value);
     var op = opSel.value || 'eq';
     var info = refFieldInfo(whenVal);
@@ -16062,7 +16088,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     if (!node) { return; }
     var whenSel = document.querySelector('[data-inspector-reqcond="when"]');
     var opSel = document.querySelector('[data-inspector-reqcond="op"]');
-    if (!whenSel || !opSel) { return; }
+    if (!whenSel || !opSel) { return; }${inspector ? "\n    refuseUnfinishedRange('reqcond', document.querySelectorAll('[data-reqcond-extra-row]'));" : ""}
     var whenVal = trimStr(whenSel.value);
     var op = opSel.value || 'eq';
     var info = refFieldInfo(whenVal);
@@ -21286,15 +21312,15 @@ ${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(documen
   var condEls = document.querySelectorAll('[data-inspector-cond]');
   var ce;
   for (ce = 0; ce < condEls.length; ce++) {
-    condEls[ce].addEventListener('input', collectConditional);
-    condEls[ce].addEventListener('change', collectConditional);
+    condEls[ce].addEventListener('input', ${inspector ? "function () { collectWhole(collectConditional); }" : "collectConditional"});
+    condEls[ce].addEventListener('change', ${inspector ? "function () { collectWhole(collectConditional); }" : "collectConditional"});
   }
   // FIX 7: the "Require this component IF" pickers (props.requiredWhen).
   var reqCondEls = document.querySelectorAll('[data-inspector-reqcond]');
   var rce;
   for (rce = 0; rce < reqCondEls.length; rce++) {
-    reqCondEls[rce].addEventListener('input', collectRequiredWhen);
-    reqCondEls[rce].addEventListener('change', collectRequiredWhen);
+    reqCondEls[rce].addEventListener('input', ${inspector ? "function () { collectWhole(collectRequiredWhen); }" : "collectRequiredWhen"});
+    reqCondEls[rce].addEventListener('change', ${inspector ? "function () { collectWhole(collectRequiredWhen); }" : "collectRequiredWhen"});
   }
   // PC-12: Continue visibility — "+ Add a show/hide rule" reveals the
   // picker; "Remove rule" clears state.content.continue_visible_when and
@@ -21352,7 +21378,7 @@ ${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(documen
         var chosen = this.getAttribute(attrName);
         var j;
         for (j = 0; j < btns.length; j++) { btns[j].className = btns[j].getAttribute(attrName) === chosen ? 'active' : ''; }
-        collectFn();
+        ${inspector ? "collectWhole(collectFn)" : "collectFn()"};
       });
     }
   }
