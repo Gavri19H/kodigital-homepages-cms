@@ -252,5 +252,5 @@ for (const width of [390, 1280]) for (const sample of samples) {
         }
       });
     } finally { await page.context().close(); }
-  }, 60_000);
+  }, 180_000); // Choice takes 44 s alone; the full test runs two files on one machine.
 }
