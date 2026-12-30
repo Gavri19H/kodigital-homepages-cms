@@ -2,7 +2,7 @@ name: Speed gate
 
 # PARTS selects sets in either mode. With PARTS empty, AFTER runs all except SKIP.
 # BEFORE_RUN accepts comma-separated run numbers or IDs. Each PLANT gets its own section job.
-env: { MODE: after, PARTS: '', SKIP: '2', BEFORE_RUN: '52774389908,52778774109', PLANT: '0', TZ: UTC, LANG: C.UTF-8 }
+env: { MODE: after, PARTS: '', SKIP: '2', BEFORE_RUN: '52774389908,52778774109', PLANT: '1,2,3', TZ: UTC, LANG: C.UTF-8 }
 
 on:
   push:
