@@ -399,7 +399,7 @@ ${parts.modal}`;
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
       content,
       styles: LG_AUCTIONS_STYLES + LG_DATE_WINDOW_STYLES,
-      scripts: kebabMenuScript + AUCTION_LIST_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
+      scripts: kebabMenuScript + auctionListScript(useInspectorV2(c)) + listFilterScript + LG_DATE_WINDOW_SCRIPT,
     }),
   );
 }
@@ -477,7 +477,7 @@ async function auctionsListParts(c: UiContext, builder = false) {
   };
 }
 
-const AUCTION_LIST_SCRIPT = `
+const auctionListScript = (builder: boolean) => `
 (function () {
   function fmtInt(v) { var n = Number(v); if (!isFinite(n)) { return '\\u2014'; } return String(Math.round(n)); }
   function fmtMoney(v) { var n = Number(v); if (!isFinite(n)) { return '\\u2014'; } return n.toFixed(2); }
@@ -686,7 +686,7 @@ const AUCTION_LIST_SCRIPT = `
     var archiveId = el.getAttribute('data-auction-archive');
     if (archiveId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      return window.__studio.messages.confirmStep({ title: 'Archive this auction?', body: '', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
+${builder ? `      return window.__studio.messages.confirmStep({ title: 'Archive this auction?', body: '', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
         if (!yes) { return; }
         fetch('/api/admin/leadgen/auctions/' + encodeURIComponent(archiveId), {
           method: 'PATCH', credentials: 'same-origin',
@@ -699,12 +699,23 @@ const AUCTION_LIST_SCRIPT = `
           window.location.reload();
         }).catch(function () { window.alert('Archive request failed'); });
         return;
-      });
+      });` : `      if (!window.confirm('Archive this Auction?')) { return; }
+      fetch('/api/admin/leadgen/auctions/' + encodeURIComponent(archiveId), {
+        method: 'PATCH', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ status: 'archived' })
+      }).then(function (r) {
+        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
+      }).then(function (res) {
+        if (!res.ok) { window.alert((res.body && res.body.error) || 'Archive failed'); return; }
+        window.location.reload();
+      }).catch(function () { window.alert('Archive request failed'); });
+      return;`}
     }
     var reactivateId = el.getAttribute('data-auction-reactivate');
     if (reactivateId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      return window.__studio.messages.confirmStep({ title: 'Reactivate this auction?', body: '', confirm: 'Reactivate', cancel: 'Cancel' }).then(function (yes) {
+${builder ? `      return window.__studio.messages.confirmStep({ title: 'Reactivate this auction?', body: '', confirm: 'Reactivate', cancel: 'Cancel' }).then(function (yes) {
         if (!yes) { return; }
         fetch('/api/admin/leadgen/auctions/' + encodeURIComponent(reactivateId), {
           method: 'PATCH', credentials: 'same-origin',
@@ -717,7 +728,18 @@ const AUCTION_LIST_SCRIPT = `
           window.location.reload();
         }).catch(function () { window.alert('Reactivate request failed'); });
         return;
-      });
+      });` : `      if (!window.confirm('Reactivate this Auction?')) { return; }
+      fetch('/api/admin/leadgen/auctions/' + encodeURIComponent(reactivateId), {
+        method: 'PATCH', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ status: 'active' })
+      }).then(function (r) {
+        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
+      }).then(function (res) {
+        if (!res.ok) { window.alert((res.body && res.body.error) || 'Reactivate failed'); return; }
+        window.location.reload();
+      }).catch(function () { window.alert('Reactivate request failed'); });
+      return;`}
     }
     var deleteId = el.getAttribute('data-auction-delete');
     if (deleteId) {
@@ -978,7 +1000,7 @@ function renderSettingsPanel(a: LeadgenAuctionApi, quoteName: string | null, quo
 </div>`;
 }
 
-function renderParticipatingRow(p: ParticipatingOffer): string {
+function renderParticipatingRow(p: ParticipatingOffer, builder: boolean): string {
   const schemaV = p.schema_version === null || p.schema_version === undefined ? EM_DASH : `v${p.schema_version}`;
   const lastTest = p.last_test_status ?? "untested";
   const today = p.cap_today;
@@ -994,14 +1016,14 @@ function renderParticipatingRow(p: ParticipatingOffer): string {
   <span class="form-help" title="Schema version">${escapeHtml(schemaV)}</span>
   <span class="form-help" data-last-test title="Last test">${escapeHtml(lastTest)}</span>
   <label class="lg-static-only form-help">order <input type="number" class="form-input" data-static-order min="0" step="1" value="${p.static_order === null ? "" : escapeHtml(String(p.static_order))}" style="width:70px" /></label>
-  <label class="lg-static-only form-help">bid <input ${PRICE_BOX_ATTRS} class="form-input" data-static-bid min="0" step="0.01" value="${p.static_bid_override === null ? "" : escapeHtml(String(p.static_bid_override))}" style="width:80px" /></label>
+  <label class="lg-static-only form-help">bid <input ${builder ? PRICE_BOX_ATTRS : 'type="number"'} class="form-input" data-static-bid min="0" step="0.01" value="${p.static_bid_override === null ? "" : escapeHtml(String(p.static_bid_override))}" style="width:80px" /></label>
   <label class="lg-check"><input type="checkbox" data-part-enabled${p.enabled ? " checked" : ""} /> enabled</label>
   <button type="button" class="btn btn-sm btn-danger" data-remove-participating>Remove</button>
 </div>`;
 }
 
 function renderParticipatingPanel(a: LeadgenAuctionApi, participating: ParticipatingOffer[], activity: string, verticals: string[], builder: boolean): string {
-  const rows = participating.map(renderParticipatingRow).join("");
+  const rows = participating.map((p) => renderParticipatingRow(p, builder)).join("");
   const empty = participating.length === 0 ? `<p class="form-help" data-participating-empty>No participating offers yet — search and add offers matching the Quote's activity/vertical.</p>` : "";
   const vertOptions = verticals.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
   return `<div class="lg-apanel" data-panel="participating">
@@ -1416,9 +1438,9 @@ function renderBucketRow(
 
 // The Buckets card at the top of the Rules tab: the list (mockup 1), the empty
 // state (mockup 4) or a load error. Not shown while a share's rules are open.
-function renderBucketsCard(view: BucketsView, fields: readonly RuleBuilderField[]): string {
+function renderBucketsCard(view: BucketsView, fields: readonly RuleBuilderField[], builder: boolean): string {
   const missing = view.shareMissing
-    ? `<p class="studio-note is-warning" data-share-missing>That share wasn't found. It may have been deleted. Here are the Buckets.</p>`
+    ? `<p class="${builder ? "studio-note is-warning" : "alert alert-warning"}" data-share-missing>That share wasn't found. It may have been deleted. Here are the Buckets.</p>`
     : "";
   const msg = `<p id="lg-bk-msg" class="lg-bk-err" role="alert" hidden></p>`;
   if (!view.loaded) {
@@ -1527,7 +1549,7 @@ function renderBucketForm(fieldsFailed: boolean, fieldsBlob: string): string {
 // auction runs": the settings that left the auction. Saved with the Bucket
 // (PATCH …/buckets/:id, every share as it is plus this one's settings), which
 // keeps the Bucket's turn counts (settings only, C1).
-function renderShareSettingsCard(view: BucketsView, participating: ParticipatingOffer[]): string {
+function renderShareSettingsCard(view: BucketsView, participating: ParticipatingOffer[], builder: boolean): string {
   if (view.share === null) return "";
   const { bucket, share } = view.share;
   const st = share.settings;
@@ -1548,7 +1570,7 @@ function renderShareSettingsCard(view: BucketsView, participating: Participating
   const fillShown = st.multi_offer === "enabled_unique" && st.backfill === "enabled" ? "enabled_unique" : st.backfill;
   const payoutTypes = mixedPayoutWarning(st.mixed_payout_warn === 1, participating);
   const warn = payoutTypes.length > 0
-    ? `<div class="studio-note is-warning" data-mixed-payout-warn>Mixed payouts · ${escapeHtml(payoutTypes.join(", "))} · Prefer a fixed amount for the lowest accepted bid</div>`
+    ? `<div class="${builder ? "studio-note is-warning" : "lg-warn"}" data-mixed-payout-warn>Mixed payouts · ${escapeHtml(payoutTypes.join(", "))} · Prefer a fixed amount for the lowest accepted bid</div>`
     : "";
   const shares = bucket.shares.map((s) => ({ public_id: s.public_id, name: s.name, share_pct: s.share_pct }));
   const blob = JSON.stringify({ bucket: bucket.public_id, share: share.public_id, shares }).replace(/</g, "\\u003c");
@@ -1570,7 +1592,7 @@ function renderShareSettingsCard(view: BucketsView, participating: Participating
     <div class="form-group lg-insp-control">
       <span class="form-label">Lowest accepted bid</span>
       ${chipButtons("lg-s-floor-type", "Lowest accepted bid", st.floor_type, [["percentage_of_max", "% of the top bid"], ["absolute_bid", "A fixed amount"]])}
-      <div class="lg-inline"><input id="lg-s-floor-value" ${PRICE_BOX_ATTRS} class="form-input" min="0" step="0.01" value="${Number(Number(st.floor_value).toFixed(2))}" aria-label="Lowest accepted bid value" /><span class="form-help">counts</span>
+      <div class="lg-inline"><input id="lg-s-floor-value" ${builder ? PRICE_BOX_ATTRS : 'type="number"'} class="form-input" min="0" step="0.01" value="${Number(Number(st.floor_value).toFixed(2))}" aria-label="Lowest accepted bid value" /><span class="form-help">counts</span>
       ${chipButtons("lg-s-floor-counts", "Lowest accepted bid counts", st.floor_counts, [["all", "All offers"], ["bidding", "Only offers that bid"]])}</div>
     </div>
     ${switchField("lg-s-warn", "Warn when offers are paid differently", st.mixed_payout_warn === 1)}
@@ -1598,6 +1620,7 @@ export function renderRulesPanel(
   fieldsFailed = false,
   // F27: null = the Rules tab exactly as before Buckets.
   view: BucketsView | null = null,
+  builder = false,
 ): string {
   const inShare = view !== null && view.share !== null;
   const listMode = view !== null && !inShare && view.loaded && view.buckets.length > 0;
@@ -1628,12 +1651,12 @@ ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : "
   // a share; its "Open" opens it).
   if (listMode && view !== null) {
     return `<div class="lg-apanel" data-panel="rules">
-  ${renderBucketsCard(view, fields)}
+  ${renderBucketsCard(view, fields, builder)}
   ${renderBucketForm(fieldsFailed, fieldsBlob)}
 </div>`;
   }
 
-  const bucketsTop = view !== null && !inShare ? `${renderBucketsCard(view, fields)}\n  ${view.loaded ? renderBucketForm(fieldsFailed, "") : ""}` : "";
+  const bucketsTop = view !== null && !inShare ? `${renderBucketsCard(view, fields, builder)}\n  ${view.loaded ? renderBucketForm(fieldsFailed, "") : ""}` : "";
   // #11: rules belong to a share, so when the buckets fail to load there is no rule list or rule form to show.
   if (view !== null && !inShare && !view.loaded && view.rulesInShares) return `<div class="lg-apanel" data-panel="rules">\n  ${bucketsTop}\n</div>`;
   const rulesCard =
@@ -1663,7 +1686,7 @@ ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : "
   const shareTop =
     inShare && view !== null && view.share !== null
       ? `<p class="lg-bk-crumb" data-share-crumb><a href="${escapeHtml(bucketsTabHref(view.editorPath))}">Who goes where</a> › ${escapeHtml(view.share.bucket.name)} › <b>${escapeHtml(view.share.share.name)} (${pctText(view.share.share.share_pct)}%)</b></p>
-  ${renderShareSettingsCard(view, participating)}`
+  ${renderShareSettingsCard(view, participating, builder)}`
       : "";
   const companies = view?.companiesSeen ?? [];
   const companyList = companies
@@ -2134,7 +2157,7 @@ function auctionEditorHtml(
   const panels = openOnTab(
     `${renderSettingsPanel(a, quoteName, quoteOptions)}
   ${renderParticipatingPanel(a, participating, activity, verticals, !!extra.native)}
-  ${renderRulesPanel(rules, participating, ruleFields ?? [], ruleFields === null, bucketsView)}
+  ${renderRulesPanel(rules, participating, ruleFields ?? [], ruleFields === null, bucketsView, !!extra.native)}
   ${renderRelocatedFunnelRulesPanel(relocatedQuotes, defaultQuotePublicId, extra.defaultVersionPublicId, !!extra.native)}
   ${renderBannerPanel(banner)}
   ${renderSimulatorPanel(rules, participating, simFunnels, simBuckets, answerPicker, !!extra.native)}
@@ -2347,7 +2370,7 @@ async function nativeSplitHost(c: UiContext, a: LeadgenAuctionApi) {
       + `<button type="button" hidden data-native-auction-delete data-auction-delete="${id}" data-entity-name="${name}" data-auction-status="${escapeHtml(a.status)}">Delete</button></div>`
       + `${parts.modal}${newSplit}</div>`,
     styles: editorFontFaces + LG_DATE_WINDOW_STYLES,
-    scripts: kebabMenuScript + AUCTION_LIST_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT + createScript
+    scripts: kebabMenuScript + auctionListScript(true) + listFilterScript + LG_DATE_WINDOW_SCRIPT + createScript
       + native.nativeHostScripts("traffic-split"),
   };
 }
@@ -2438,11 +2461,12 @@ ${builder ? SEND_TAGGED : ""}  function val(id) { var el = byId(id); return el ?
   var partList = byId('lg-a-participating-list');
 
   // dirty tracking on any input/change within the editor
-  function markAuctionDirty(event) {
+${builder ? `  function markAuctionDirty(event) {
     if (!event.target.closest('#lg-frr-root')) { markDirty(); }
   }
   root.addEventListener('input', markAuctionDirty);
-  root.addEventListener('change', markAuctionDirty);
+  root.addEventListener('change', markAuctionDirty);` : `  root.addEventListener('input', markDirty);
+  root.addEventListener('change', markDirty);`}
 
   // --- Settings save (PATCH every §18.1 field) ------------------------------
   function saveSettings() {
@@ -2497,7 +2521,7 @@ ${builder ? SEND_TAGGED : ""}  function val(id) { var el = byId(id); return el ?
     var bidLabel = makeEl('label', 'lg-static-only form-help');
     bidLabel.appendChild(document.createTextNode('bid '));
     var bidInput = makeEl('input', 'form-input');
-    bidInput.type = 'text'; bidInput.inputMode = 'decimal'; bidInput.setAttribute('data-price-box', ''); bidInput.min = '0'; bidInput.step = '0.01';
+    ${builder ? "bidInput.type = 'text'; bidInput.inputMode = 'decimal'; bidInput.setAttribute('data-price-box', '');" : "bidInput.type = 'number';"} bidInput.min = '0'; bidInput.step = '0.01';
     bidInput.setAttribute('data-static-bid', 'y'); bidInput.style.width = '80px';
     bidLabel.appendChild(bidInput);
 
@@ -2651,8 +2675,7 @@ ${builder ? SEND_TAGGED : ""}  function val(id) { var el = byId(id); return el ?
     return shown;
   }
 
-${PRICE_BOX}
-${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "saveParticipating"}() {
+${builder ? PRICE_BOX + "\n" : ""}${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "saveParticipating"}() {
     if (!partList) { return; }
     var rows = partList.querySelectorAll('.lg-part-row');
     var offers = [];
@@ -2665,7 +2688,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
       var entry = { offer_placement_id: pid, enabled: enEl ? !!enEl.checked : true };
       var order = typedNumber(orderEl, null);
       if (order !== null) { entry.static_order = order; }
-      if (bidEl && bidEl.value !== '') { entry.static_bid_override = typedNumber(bidEl, null); }
+      if (bidEl && bidEl.value !== '') { entry.static_bid_override = ${builder ? "typedNumber(bidEl, null)" : "Number(bidEl.value)"}; }
       offers.push(entry);
     }
     ${builder ? `return offers;
@@ -2895,12 +2918,12 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     var el = byId('lg-a-rules-data');
     try { rulesData = JSON.parse(el ? el.textContent : '{}') || {}; } catch (e) { rulesData = {}; }
   }());
-  var editingRuleId = null, initialRule = '';
+${builder ? `  var editingRuleId = null, initialRule = '';
   function ruleFormValue() {
     return JSON.stringify([companyTags, Array.prototype.map.call(ruleBuilderCard.querySelectorAll('input,select,textarea'), function (box) {
       return [box.value, box.checked];
     })]);
-  }
+  }` : "  var editingRuleId = null;"}
   var editingMissing = [];
   var ruleHeading = byId('lg-a-rule-heading');
   var ruleAddBtn = byId('lg-a-rule-add');
@@ -3012,12 +3035,12 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     setConditions(rule.conditions_json);
     setRuleMode(true);
     editingMissing = missing;
-    initialRule = ruleFormValue();
-    if (missing.length > 0) {
+${builder ? "    initialRule = ruleFormValue();\n" : ""}    if (missing.length > 0) {
       var note = byId('lg-a-rule-msg');
       if (note) {
-        note.textContent = 'Saving removes inactive offers from this rule.';
-        note.className = 'studio-note is-warning';
+${builder ? `        note.textContent = 'Saving removes inactive offers from this rule.';
+        note.className = 'studio-note is-warning';` : `        note.textContent = 'Offer ' + missing.join(', ') + ' no longer runs in this auction, so it is left out. Saving removes it from this rule.';
+        note.className = 'alert alert-warning';`}
         note.hidden = false;
       }
     }
@@ -3028,8 +3051,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     if (first && first.focus) { first.focus({ preventScroll: true }); }
   }
   function saveRule() {
-    if (editingRuleId !== null && initialRule === ruleFormValue()) { return; }
-    var lvl = val('lg-r-level');
+${builder ? "    if (editingRuleId !== null && initialRule === ruleFormValue()) { return; }\n" : ""}    var lvl = val('lg-r-level');
     var conditions = parseJsonField('lg-r-conditions', { groups: [] });
     if (conditions === null) { showMsg('lg-a-rule-msg', 'Conditions must be valid JSON.', false); return; }
     var editing = editingRuleId !== null;
@@ -3067,11 +3089,11 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     }
     // F27: a rule added in a share's rules is saved in that share.
     if (shareId !== '' && !editing) { payload.share_id = shareId; }
-    return (editing && editingMissing.length > 0 ? window.__studio.messages.confirmStep({ title: 'Save without inactive offers?', body: 'These offers no longer run here.', confirm: 'Save', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+${builder ? `    return (editing && editingMissing.length > 0 ? window.__studio.messages.confirmStep({ title: 'Save without inactive offers?', body: 'Offer ' + editingMissing.join(', ') + ' no longer runs in this auction.', confirm: 'Save', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
       if (!yes) { return; }
       var url = editing ? apiBase + '/rules/' + encodeURIComponent(editingRuleId) : apiBase + '/rules';
       if (ruleAddBtn) { ruleAddBtn.disabled = true; }
-      ${builder ? "sendTagged(editing ? 'rule:' + editingRuleId : 'rule', " : "fetch("}url, {
+      sendTagged(editing ? 'rule:' + editingRuleId : 'rule', url, {
         method: editing ? 'PATCH' : 'POST', credentials: 'same-origin',
         headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify(payload)
@@ -3083,9 +3105,25 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
           showMsg('lg-a-rule-msg', (res.status === 409 ? 'Conflict: ' : '') + msg, false);
         }, function () {
           if (ruleAddBtn) { ruleAddBtn.disabled = false; }
-          showMsg('lg-a-rule-msg', ${builder ? "!editing ? 'Save not confirmed. Try again.' : " : ""}editing ? 'Save failed. Check your connection and try again.' : 'Add failed. Check your connection and try again.', false);
+          showMsg('lg-a-rule-msg', !editing ? 'Save not confirmed. Try again.' : editing ? 'Save failed. Check your connection and try again.' : 'Add failed. Check your connection and try again.', false);
         });
-    });
+    });` : `    if (editing && editingMissing.length > 0 && !window.confirm('Offer ' + editingMissing.join(', ') + ' no longer runs in this auction. Save without it?')) { return; }
+    var url = editing ? apiBase + '/rules/' + encodeURIComponent(editingRuleId) : apiBase + '/rules';
+    if (ruleAddBtn) { ruleAddBtn.disabled = true; }
+    fetch(url, {
+      method: editing ? 'PATCH' : 'POST', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
+      .then(function (res) {
+        if (res.ok) { dirty = false; window.location.reload(); return; }
+        if (ruleAddBtn) { ruleAddBtn.disabled = false; }
+        var msg = errorText(res.body, editing ? 'Save failed.' : 'Add failed.');
+        showMsg('lg-a-rule-msg', (res.status === 409 ? 'Conflict: ' : '') + msg, false);
+      }, function () {
+        if (ruleAddBtn) { ruleAddBtn.disabled = false; }
+        showMsg('lg-a-rule-msg', editing ? 'Save failed. Check your connection and try again.' : 'Add failed. Check your connection and try again.', false);
+      });`}
   }
   if (ruleAddBtn) { ruleAddBtn.addEventListener('click', saveRule); }
   if (ruleCancelBtn) { ruleCancelBtn.addEventListener('click', function () { resetRuleForm(false); }); }
@@ -3115,15 +3153,18 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     }
     var delId = el.getAttribute('data-delete-rule');
     if (delId) {
-      return window.__studio.messages.confirmStep({ title: 'Delete this rule?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+${builder ? `      return window.__studio.messages.confirmStep({ title: 'Delete this rule?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
         if (!yes) { return; }
-        ${builder ? "sendTagged('rule:' + delId, " : "fetch("}apiBase + '/rules/' + encodeURIComponent(delId), {
+        sendTagged('rule:' + delId, apiBase + '/rules/' + encodeURIComponent(delId), {
           method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
-        }).then(${builder ? `function (r) {
+        }).then(function (r) {
           if (r.status === 412) { return r.json().then(function (j) { showMsg('lg-a-rules-msg', errorText(j, ''), false); }); }
           dirty = false; window.location.reload();
-        }` : "function () { dirty = false; window.location.reload(); }"});
-      });
+        });
+      });` : `      if (!window.confirm('Delete this rule?')) { return; }
+      fetch(apiBase + '/rules/' + encodeURIComponent(delId), {
+        method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+      }).then(function () { dirty = false; window.location.reload(); });`}
     }
   });
 
@@ -3549,10 +3590,11 @@ ${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucke
     }
     var del = closestWith(t, 'data-bucket-delete');
     if (del) {
-      return window.__studio.messages.confirmStep({ title: 'Delete this bucket?', body: 'Its shares and rules stop running.', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+${builder ? `      return window.__studio.messages.confirmStep({ title: 'Delete the Bucket "' + (del.getAttribute('data-bucket-name') || '') + '"?', body: 'Its shares and their rules stop running. The rules stay saved, but no visitor gets them.', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
         if (!yes) { return; }
         bkAction(del, 'DELETE', '/buckets/' + encodeURIComponent(del.getAttribute('data-bucket-delete') || ''), undefined, "Couldn't delete the Bucket. Nothing was changed. Try again.");
-      });
+      });` : `      if (!window.confirm('Delete the Bucket "' + (del.getAttribute('data-bucket-name') || '') + '"? Its shares and their rules stop running. The rules stay saved, but no visitor gets them.')) { return; }
+      bkAction(del, 'DELETE', '/buckets/' + encodeURIComponent(del.getAttribute('data-bucket-delete') || ''), undefined, "Couldn't delete the Bucket. Nothing was changed. Try again.");`}
     }
   });
 

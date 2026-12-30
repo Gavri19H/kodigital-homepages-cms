@@ -190,7 +190,7 @@ ${full ? ROWS_SHELL.slice(1) + "\n  " + SAVE_FETCH + "\n" : ""}  var list = find
     if (!added && populated(savedArea) === populated(next)) return true;
     var publish = document.querySelector('#lg-publish-status');
     return !publish || publish.getAttribute('data-effective-status') !== 'active' ||
-      confirmStep({ title: 'Move Facebook tracking?', body: populated(next) ? 'The funnel pixel switches off.' : 'The funnel pixel switches on.', confirm: 'Move', cancel: 'Cancel' });
+      confirmStep({ title: 'Move Facebook tracking?', body: populated(next) ? 'The funnel pixel switches off. Cancel leaves your changes unsaved.' : 'The funnel pixel switches on. Cancel leaves your changes unsaved.', confirm: 'Move', cancel: 'Cancel' });
   }` : ""}
   var fieldNumber = 0;
   var applyEditor;

@@ -1,4 +1,5 @@
 import { CREATE_FETCH, SAVE_FETCH } from "./save-fetch";
+import { CLASSIC_ELIGIBILITY_REASON_LABELS, LEADGEN_ELIGIBILITY_REASON_LABELS } from "./eligibility-labels";
 // LeadGen admin UI — Offers tab (contract 03 §9.2 / 04 §10–§11, Phase-4
 // Stage B2). The Offers tab goes LIVE: list + filters + timeframe +
 // after-paint analytics hydration, the §10.1 Create-Offer modal
@@ -242,32 +243,7 @@ export const TYPED_NUMBER_SOURCE = `  function typedNumber(box, empty) {
   }
 `;
 
-// 05 §5.1 (R4): plain-operator-English labels for ALL 8 eligibility reason
-// codes (leadgen/validation.ts LeadgenDynamicIneligibilityReason). Shared by
-// the Offer editor banner + list badge here, the Quotes preflight panel
-// (offer_ineligible block fields) and the Auctions participating-picker
-// warning chips — operators never see raw codes.
-export const LEADGEN_ELIGIBILITY_REASON_LABELS: Readonly<Record<string, string>> = {
-  no_active_schema: "No active fields",
-  schema_validation_errors: "Check fields",
-  test_untested: "Not tested",
-  test_failed: "Test failed",
-  endpoint_missing: "Missing live address",
-  invalid_headers: "Check request headers",
-  carrier_parse_missing: "Missing response rules",
-  carrier_parse_invalid: "Check response rules",
-} satisfies Record<LeadgenDynamicIneligibilityReason, string>;
-
-export const CLASSIC_ELIGIBILITY_REASON_LABELS: Readonly<Record<string, string>> = {
-  no_active_schema: "No active payload schema",
-  schema_validation_errors: "Active payload schema has validation errors",
-  test_untested: "Provider test has not been run yet",
-  test_failed: "Last provider test failed",
-  endpoint_missing: "No endpoint configured for the live (production) environment",
-  invalid_headers: "A request header cannot resolve (empty name or missing macro/secret reference)",
-  carrier_parse_missing: "Response parsing (carrier parse) is not configured",
-  carrier_parse_invalid: "Response parsing (carrier parse) configuration is invalid",
-};
+export { CLASSIC_ELIGIBILITY_REASON_LABELS, LEADGEN_ELIGIBILITY_REASON_LABELS };
 
 // Navigation for reasons returned by the offer GET. The fields themselves
 // identify their editor tab, including the reply parser within Test.
@@ -701,7 +677,7 @@ function renderModeRadios(idPrefix: string, native: boolean): string {
 // picker, cap_enabled toggle. Optional: tag, provider, static-bid fields.
 // The heavy config never rides the modal (draft-then-configure).
 // `native`: the newer editor's list page, where the price is a price box (box-limits.ts).
-function renderCreateOfferModal(native = false): string {
+function renderCreateOfferModal(native = false, builder = native): string {
   return `<div id="lg-offer-modal" class="modal hidden" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="lg-offer-modal-title" aria-hidden="true">
   <div class="modal-content">
     <h2 id="lg-offer-modal-title" class="modal-title">Create an Offer</h2>
@@ -763,7 +739,7 @@ function renderCreateOfferModal(native = false): string {
           ${fieldError("static_bid_currency")}
         </div>
         <div class="form-group">
-          <label data-old-label="Static order" for="lg-offer-static-order" class="form-label">Fixed-price order</label>
+          <label data-old-label="Static order" for="lg-offer-static-order" class="form-label">${builder ? "Fixed-price order" : "Order among fixed-price offers"}</label>
           <input id="lg-offer-static-order" name="static_order" type="number" step="1" class="form-input" />
           ${fieldError("static_order")}
         </div>
@@ -1184,7 +1160,7 @@ const OFFER_MODAL_PRICE = `${REFUSED_BOX}${PRICE_BOX}
   }
 `;
 
-function offerModalScript(native = false): string {
+function offerModalScript(native = false, builder = native): string {
   return `
 (function () {
   var modal = document.getElementById('lg-offer-modal');
@@ -1317,11 +1293,13 @@ function offerModalScript(native = false): string {
     if (first) { first.focus(); }
   }
   function requestCloseModal() {
-    return (dirty ? window.__studio.messages.confirmStep({ title: 'Discard unsaved changes?', body: '', confirm: 'Discard', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+${builder ? `    return (dirty ? window.__studio.messages.confirmStep({ title: 'Discard unsaved changes?', body: '', confirm: 'Discard', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
       if (!yes) { return; }
       closeModal();
     });
-  }
+` : `    if (dirty && !window.confirm('Discard unsaved offer changes?')) { return; }
+    closeModal();
+`}  }
   if (cancelBtn) { cancelBtn.addEventListener('click', requestCloseModal); }
   modal.addEventListener('click', function (e) { if (e.target === modal) { requestCloseModal(); } });
   document.addEventListener('keydown', function (e) {
@@ -1404,8 +1382,7 @@ ${TYPED_NUMBER_SOURCE}${native ? OFFER_MODAL_PRICE : ""}  // --- collect + clien
     return true;
   }
 
-  ${native ? SAVE_FETCH + CREATE_FETCH : ''}
-  // --- submit: Saving… → redirect to the editor (draft-then-configure) -----------
+${builder ? `  ${native ? SAVE_FETCH + CREATE_FETCH : ''}\n` : ''}  // --- submit: Saving… → redirect to the editor (draft-then-configure) -----------
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     setTopError('');
@@ -1451,13 +1428,14 @@ ${TYPED_NUMBER_SOURCE}${native ? OFFER_MODAL_PRICE : ""}  // --- collect + clien
 }());
 `;
 }
-const LG_OFFER_MODAL_SCRIPT = offerModalScript();
+// The newer lead offer editor hosts this box too.
+const LG_OFFER_MODAL_SCRIPT = offerModalScript(false, true);
 
 // ---------------------------------------------------------------------------
 // List row actions script (strict ES5) — archive + usage dialog
 // ---------------------------------------------------------------------------
 
-const LG_OFFERS_LIST_ACTIONS_SCRIPT = `
+const LG_OFFERS_LIST_ACTIONS_SCRIPT = (builder: boolean): string => `
 (function () {
   var getJson = window.lgUi.getJson;
   var API = '/api/admin/leadgen/offers/';
@@ -1571,7 +1549,7 @@ const LG_OFFERS_LIST_ACTIONS_SCRIPT = `
 
   // §9.6 archive — reversible status flip (the default DELETE archives).
   function onArchive(id, name) {
-    return window.__studio.messages.confirmStep({ title: 'Archive this offer?', body: 'You can reactivate it later.', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
+${builder ? `    return window.__studio.messages.confirmStep({ title: 'Archive this offer?', body: 'You can reactivate it later.', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
       if (!yes) { return; }
       getJson('DELETE', API + encodeURIComponent(id)).then(function (res) {
         if (res.ok) {
@@ -1582,7 +1560,16 @@ const LG_OFFERS_LIST_ACTIONS_SCRIPT = `
         window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
       }).catch(function () { window.showToast('Failed to archive offer', 'error'); });
     });
-  }
+` : `    if (!window.confirm('Archive offer "' + name + '"? It can be re-activated from the editor.')) { return; }
+    getJson('DELETE', API + encodeURIComponent(id)).then(function (res) {
+      if (res.ok) {
+        window.showToast('Offer archived', 'success');
+        window.setTimeout(function () { window.location.reload(); }, 600);
+        return;
+      }
+      window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
+    }).catch(function () { window.showToast('Failed to archive offer', 'error'); });
+`}  }
 
   // §7.1 Usage row action — the full §7.4 report (read-only "where is this used").
   function showUsage(id, name) {
@@ -1889,7 +1876,7 @@ ${renderLgDialogShell()}
     conversionsUiEnabled: brand.conversionsUiEnabled,
     content,
     styles: LG_OFFERS_STYLES + LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES + (native ? OFFER_FILTER_STYLES : ""),
-    scripts: kebabMenuScript + LG_SHARED_SCRIPT + offerModalScript(!!native) + LG_OFFERS_LIST_ACTIONS_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT
+    scripts: kebabMenuScript + LG_SHARED_SCRIPT + offerModalScript(!!native) + LG_OFFERS_LIST_ACTIONS_SCRIPT(!!native) + listFilterScript + LG_DATE_WINDOW_SCRIPT
       + (native ? native.scripts : ""),
   });
 }
@@ -2685,14 +2672,14 @@ export function renderEligibilityReasons(
 // `eligibility` field off the offer GET; never re-derives rules client-side.
 // Blocked → "Blocked: <operator label per reason>" + fix links into the
 // schema editor (Payload) tab and the Test tab. Static offers: no banner.
-function renderEligibilityBanner(o: OfferDetail): string {
+function renderEligibilityBanner(o: OfferDetail, builder: boolean): string {
   if (!o.calls_provider_api) return "";
   const verdict = o.eligibility ?? null;
   if (verdict === null) return "";
   if (verdict.eligible) {
-    return `<div class="studio-note is-plain" data-eligibility-banner="eligible" role="status" data-old-label="Eligible for live auction">Ready for the live auction</div>`;
+    return `<div class="${builder ? "studio-note is-plain" : "lg-eligibility-banner lg-eligible"}" data-eligibility-banner="eligible" role="status" data-old-label="Eligible for live auction">Ready for the live auction</div>`;
   }
-  return `<div class="studio-note is-warning" data-eligibility-banner="blocked" role="alert">
+  return `<div class="${builder ? "studio-note is-warning" : "lg-eligibility-banner lg-blocked"}" data-eligibility-banner="blocked" role="alert">
   <strong data-old-label="Blocked from live auction:">Blocked from the live auction:</strong>
   ${renderEligibilityReasons(verdict.reasons, o)}
   <div class="lg-eligibility-links">
@@ -2731,7 +2718,7 @@ function parseDuplicatedInfo(c: UiContext): DuplicatedInfo | null {
   };
 }
 
-function renderDuplicatedBanner(info: DuplicatedInfo | null): string {
+function renderDuplicatedBanner(info: DuplicatedInfo | null, builder: boolean): string {
   if (info === null) return "";
   const lines = (keys: string[], copied: boolean): string =>
     keys
@@ -2745,7 +2732,7 @@ function renderDuplicatedBanner(info: DuplicatedInfo | null): string {
     info.pending !== null && info.pending > 0
       ? `<li data-dup-pending="${info.pending}">${info.pending} additional placement${info.pending === 1 ? "" : "s"} copied blank &mdash; set a value before going live</li>`
       : "";
-  return `<div class="studio-note is-plain" data-dup-banner role="status">
+  return `<div class="${builder ? "studio-note is-plain" : "lg-dup-banner"}" data-dup-banner role="status">
   <strong>Duplicated from ${escapeHtml(info.from)}</strong> &mdash; a new draft (test status untested; blocked from live auction until tested).
   <ul>${items}${pending}</ul>
 </div>`;
@@ -3256,10 +3243,10 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
         priority: typedNumber(priority, 100),
         enabled: !!(enabled && enabled.checked)
       };
-      if (rule.priority < 0 || !Number.isInteger(rule.priority)) {
+${builder ? `      if (rule.priority < 0 || !Number.isInteger(rule.priority)) {
         errors.region_rules = 'Evaluation order: a whole number from 0, lowest first.';
       }
-      if (publicId) { rule.public_id = publicId; }
+` : ''}      if (publicId) { rule.public_id = publicId; }
       out.push(rule);
     }
     return out;
@@ -3348,7 +3335,7 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
     requireText('vertical', 'Vertical');
     if (body.cap_enabled) {
       if (body.cap_amount === null || body.cap_amount <= 0) { errors.cap_amount = 'Cap amount (a positive integer) is required when the cap is enabled'; }
-      if (!body.cap_timezone) { errors.cap_timezone = 'Choose a time zone for the daily cap.'; }
+      if (!body.cap_timezone) { errors.cap_timezone = '${builder ? 'Choose a time zone for the daily cap.' : 'Cap timezone is required when the cap is enabled'}'; }
       if (!body.cap_count_by) { errors.cap_count_by = 'Count-by is required when the cap is enabled'; }
     }
     // 0068: the same words the server uses (leadgen/send-only.ts).
@@ -3521,8 +3508,7 @@ ${builder ? `          saveBtn.lgStored = true; // also when What it sends is re
           // the reload waits for it. A payload save that FAILS keeps the page
           // exactly as it is, so nothing is lost and the reason is on screen.
           var pb = window.lgPayloadBuilder;
-${builder ? "          if (pb) pb.storedMode(body.auction_mode);\n" : ""}
-          if (pb && pb.${builder ? "unsaved" : "dirty"}()) {
+${builder ? "          if (pb) pb.storedMode(body.bid_source === 'response' ? 'request_dynamic_bid' : 'request_static_bid');\n\n" : ""}          if (pb && pb.${builder ? "unsaved" : "dirty"}()) {
             setStatus('Saving payload schema\\u2026');
             return new Promise(function (done) {
               pb.save(function (ok) {
@@ -3571,29 +3557,43 @@ ${builder ? "        return notStored('Save not confirmed. Try again.');\n" : ` 
   if (archiveBtn) {
     archiveBtn.addEventListener('click', function () {
       var name = root.getAttribute('data-offer-name') || 'this offer';
-      return window.__studio.messages.confirmStep({ title: 'Archive this offer?', body: 'You can reactivate it later.', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
+${builder ? `      return window.__studio.messages.confirmStep({ title: 'Archive this offer?', body: 'You can reactivate it later.', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
         if (!yes) { return; }
-        ${builder ? `var sent = saveBtn.lgArchiveSent();
+        var sent = saveBtn.lgArchiveSent();
         fetch(apiUrl, { method: 'DELETE', credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json' }, ${JSON.stringify(LOOK_VERSION)}) }).then(function (r) {
           return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
-        })` : "getJson('DELETE', apiUrl)"}.then(function (res) {
+        }).then(function (res) {
           if (res.ok) {
             dirty = false;
-  ${builder ? `          saveBtn.lgTook(res.body, sent);
+            saveBtn.lgTook(res.body, sent);
             saveBtn.lgArchived();
             // The menu closed under the focus: back to its button, as at Escape.
             var opener = document.querySelector('.offer-head .builder-context>summary');
             if (opener && (!document.activeElement || document.activeElement === document.body)) { opener.focus({ preventScroll: true }); }
-  ` : ""}          window.showToast('Offer archived', 'success');
-            window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
+            window.showToast('Offer archived', 'success');
+            window.setTimeout(reloadSaved, 600);
             return;
           }
-  ${builder ? "        if (res.status >= 500) { saveBtn.lgArchiveLost(sent); window.showToast('Save not confirmed. Try again.', 'error'); return; }\n" : ""}        window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
+          if (res.status >= 500) { saveBtn.lgArchiveLost(sent); window.showToast('Save not confirmed. Try again.', 'error'); return; }
+        window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
         }).catch(function () {
-  ${builder ? "        saveBtn.lgArchiveLost(sent);\n" : ""}        window.showToast('${builder ? "Save not confirmed. Try again." : "Failed to archive offer"}', 'error');
+          saveBtn.lgArchiveLost(sent);
+        window.showToast('Save not confirmed. Try again.', 'error');
         });
       });
-    });
+` : `      if (!window.confirm('Archive offer "' + name + '"? It can be re-activated from the Partner tab.')) { return; }
+      getJson('DELETE', apiUrl).then(function (res) {
+        if (res.ok) {
+          dirty = false;
+          window.showToast('Offer archived', 'success');
+          window.setTimeout(function () { window.location.reload(); }, 600);
+          return;
+        }
+        window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
+      }).catch(function () {
+        window.showToast('Failed to archive offer', 'error');
+      });
+`}    });
   }
 
   applyCapState();
@@ -4136,8 +4136,8 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: 
   </div>
   <p id="lg-editor-error" class="alert alert-error" hidden role="alert"></p>
   <p id="lg-editor-status" class="form-status" role="status" aria-live="polite"></p>
-  ${renderDuplicatedBanner(data.duplicated)}
-  ${renderEligibilityBanner(o)}
+  ${renderDuplicatedBanner(data.duplicated, !!native)}
+  ${renderEligibilityBanner(o, !!native)}
   ${renderEditorTabBar(o)}
   <form id="lg-editor-form" novalidate>
     ${renderBasicsPanel(o, data.clickoutMeta)}
@@ -4327,9 +4327,9 @@ async function nativeOfferHost(c: UiContext, offer: OfferDetail, offerTag: strin
     // Hidden until its blocks move into the panel (List tab, Used by › Duplicate / Delete); the shared message window
     // (renderLgDialogShell) stays where the list's scripts open it.
     list: `<div data-insp-native-hidden><div id="lg-offers-root">${renderOffersToolbar(props)}${renderOffersTable(props)}`
-      + `${renderCreateOfferModal()}${renderDuplicateModal()}${renderDeleteModal()}${triggers}</div></div>${renderLgDialogShell()}`,
+      + `${renderCreateOfferModal(false, true)}${renderDuplicateModal()}${renderDeleteModal()}${triggers}</div></div>${renderLgDialogShell()}`,
     styles: editorFontFaces + LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES + VERSION_REFUSED_STYLES + PAYLOAD_LONG_TEXT_STYLES,
-    scripts: kebabMenuScript + LG_OFFER_MODAL_SCRIPT + LG_OFFERS_LIST_ACTIONS_SCRIPT + LG_DATE_WINDOW_SCRIPT
+    scripts: kebabMenuScript + LG_OFFER_MODAL_SCRIPT + LG_OFFERS_LIST_ACTIONS_SCRIPT(true) + LG_DATE_WINDOW_SCRIPT
       + native.nativeHostScripts("lead-offer"),
   };
 }

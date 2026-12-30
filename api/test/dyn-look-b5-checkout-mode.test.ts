@@ -10,20 +10,22 @@ const PICKS = ["products", "picked_first", "most_popular", "picked_first_by_vari
 
 describe.skipIf(!hasSqlite)("Mode of a Checkout", () => {
   let editor: Editor;
-  const asked: string[] = [], left: string[] = [];
-  let answer = true;
+  const asked: string[] = [], left: string[] = []; // asked: windows of the browser; the switch asks in the CMS dialog instead
   beforeAll(async () => {
     editor = await startEditor();
     editor.page.on("dialog", dialog => {
       if (dialog.type() === "beforeunload") { left.push(dialog.type()); return void dialog.accept(); }
       asked.push(dialog.message());
-      return void (answer ? dialog.accept() : dialog.dismiss());
+      return void dialog.dismiss();
     });
   }, 120_000);
   afterAll(() => editor?.stop());
   const show = async (entry: string, width: number) => { asked.length = 0; await editor.open(entry, width); await editor.tab("Content"); };
   const chip = (name: string) => editor.page.locator("[data-checkout-mode]:visible").getByRole("button", { name, exact: true });
   const pressed = async () => [await chip("Buy").getAttribute("aria-pressed"), await chip("One-tap add-on").getAttribute("aria-pressed")];
+  const box = () => editor.page.locator("dialog.studio-confirm[open]");
+  const question = async () => { await box().waitFor(); return [await box().locator("b").textContent(), await box().locator("p").textContent()]; };
+  const answer = async (name: "Cancel" | "Switch") => { await box().getByRole("button", { name, exact: true }).click(); await box().waitFor({ state: "hidden" }); };
   const panel = () => editor.page.locator("[data-insp-entry]:visible").first().getAttribute("data-insp-entry");
 
   describe.each([390, 1280])("at %i", width => {
@@ -35,17 +37,19 @@ describe.skipIf(!hasSqlite)("Mode of a Checkout", () => {
         const at = [await top(`[data-insp-control="${entry}/content/offer-from"]`), await top("[data-checkout-mode]:visible"), await top("[data-checkout-show]:visible")];
         expect([...at].sort((a, b) => a - b)).toEqual(at);
         await chip(now).click();
-        expect(asked, "the mode it already has asks nothing").toEqual([]);
+        expect([asked, await box().count()], "the mode it already has asks nothing").toEqual([[], 0]);
       }, 60_000);
 
     it("No changes nothing", async () => {
       const before = editor.part("part-checkout");
       await show("part-checkout", width);
-      answer = false;
       await chip("One-tap add-on").click();
-      answer = true;
-      expect(asked).toHaveLength(1);
-      expect(asked[0]).toContain("sells the add-ons of the offer, not its plans");
+      const [title, body] = await question();
+      expect(title).toBe("Switch to One-tap?");
+      expect(body).toContain("sells the add-ons of the offer, not its plans");
+      expect(body).toContain("The picked plans are cleared");
+      await answer("Cancel");
+      expect(asked).toEqual([]);
       expect([await panel(), await pressed()]).toEqual(["part-checkout", ["true", "false"]]);
       const writes = editor.writes.length;
       left.length = 0;
@@ -61,6 +65,7 @@ describe.skipIf(!hasSqlite)("Mode of a Checkout", () => {
       const before = editor.part("part-checkout");
       await show("part-checkout", width);
       await chip("One-tap add-on").click();
+      await answer("Switch");
       await expect.poll(panel).toBe("part-addon-offer");
       expect(await pressed()).toEqual(["false", "true"]);
       await editor.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.undo());
@@ -69,6 +74,7 @@ describe.skipIf(!hasSqlite)("Mode of a Checkout", () => {
       expect(await pressed()).toEqual(["true", "false"]);
 
       await chip("One-tap add-on").click();
+      await answer("Switch");
       await expect.poll(panel).toBe("part-addon-offer");
       await editor.save();
       const stored = editor.part("part-checkout"), { mode: _, ...rest } = before.props as Obj;
@@ -87,15 +93,17 @@ describe.skipIf(!hasSqlite)("Mode of a Checkout", () => {
       editor.setPart("part-addon-offer", { ...before, props: { ...before.props, source: { follow_payment: true }, value_multiplier: 2, final_value_base: { num: 10 } } });
       const stored = editor.part("part-addon-offer").props, selected = () => editor.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.selected().props) as Promise<Obj>;
       await show("part-addon-offer", width);
-      answer = false;
       await chip("Buy").click();
-      answer = true;
-      expect([asked.length, await panel(), await selected()], "No changes nothing").toEqual([1, "part-addon-offer", stored]);
-      asked.length = 0;
+      const [title, body] = await question();
+      expect(title).toBe("Switch to Buy?");
+      expect(body).toContain("sells the plans of the offer, not its add-ons");
+      expect(body).toContain("The picked add-ons are cleared");
+      expect(body).toContain("purchase value");
+      expect(body).toContain("Choose an offer afterwards");
+      await answer("Cancel");
+      expect([asked, await panel(), await selected()], "No changes nothing").toEqual([[], "part-addon-offer", stored]);
       await chip("Buy").click();
-      expect(asked).toHaveLength(1);
-      expect(asked[0]).toContain("purchase value");
-      expect(asked[0]).toContain("Choose an offer afterwards");
+      await answer("Switch");
       await expect.poll(panel).toBe("part-checkout");
       const props = await selected();
       for (const key of [...PICKS, "mode", "source", "value_multiplier", "final_value_base"]) expect(props, key).not.toHaveProperty(key);
@@ -113,6 +121,7 @@ describe.skipIf(!hasSqlite)("Mode of a Checkout", () => {
       await editor.page.locator('details[data-insp-group="part-addon-offer/content/after"] > summary').first().click(); // closed at first since the folds
       await editor.page.locator('[data-insp-control="part-addon-offer/content/button-text"]').locator("input, textarea").first().fill("Add this too");
       await chip("Buy").click();
+      await answer("Switch");
       await expect.poll(panel).toBe("part-checkout");
       await editor.save();
       expect(editor.part("part-addon-offer").props.texts.button).toBe("Add this too");
