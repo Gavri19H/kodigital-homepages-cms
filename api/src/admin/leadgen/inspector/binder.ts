@@ -188,7 +188,7 @@ function collectEdits(
     var value = readControl(id);
     if (value === undefined || value === null) return;
     // INT-M18 union: an array is WC-3's superseded siblings; a per-option record is WC-4's (handled below).
-    if (binding.clears && Array.isArray(binding.clears)) {
+    if (binding.clears && Array.isArray(binding.clears) && !(binding.number && value === "")) {
       var supersedes = binding.clears as readonly string[];
       var kept = supersedes.map(function (clear) { return stored.read(working, clear); });
       // The Custom (kept) entry shows a superseded value; it is never written to this path.
