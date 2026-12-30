@@ -1,4 +1,5 @@
 import { shortPlanPrice } from "./ui-offer-settings";
+import { embedFn } from "../../embed-fn";
 import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
 import { CHANGED_ELSEWHERE, SAVE_FETCH } from "../../save-fetch";
 
@@ -19,7 +20,7 @@ export const CLOSED_BOX = String.raw`
 // Inside the saved offer's form script. Keep row references from the press, even when
 // a row disappears or a new row takes its place while the PUT is in flight.
 export const planPriceScript = String.raw`
-  var shortPlanPrice = ${shortPlanPrice.toString()};
+  var shortPlanPrice = ${embedFn(shortPlanPrice)};
   function priceLine(row, product, saved) {
     var next = product.renews_into && saved.products.find(function (p) { return p.key === product.renews_into; });
     var text = shortPlanPrice(product, next || undefined, saved.settings.currency.code);

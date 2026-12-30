@@ -1,3 +1,4 @@
+import { embedFn } from "../../../../admin/leadgen/embed-fn";
 import { ownColourHex, ownColourInk } from "../../designs/colour";
 import { overlayCss } from "../l3/compare-overlay";
 
@@ -144,8 +145,8 @@ export const valueCanvasScript = String.raw`
             knob.textContent = '‹ ›';
             var colour = comparison.handle_colour;
             if (colour) {
-              var ownColourHex = ${ownColourHex.toString()};
-              var ownColourInk = ${ownColourInk.toString()};
+              var ownColourHex = ${embedFn(ownColourHex)};
+              var ownColourInk = ${embedFn(ownColourInk)};
               handle.style.backgroundColor = knob.style.backgroundColor = ownColourHex(colour) || 'var(--lg-dyn-role-' + colour + ')';
               knob.style.color = ownColourInk(colour) || 'var(--lg-dyn-ink-on-' + colour + ',var(--lg-dyn-role-text_primary))';
             }
