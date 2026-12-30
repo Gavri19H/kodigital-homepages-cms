@@ -9,8 +9,8 @@ import { planChoice } from "./helpers/event-plan-choice";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const T = 90_000, CELL = "[data-l11-cell][open]", BESIDE = 40;
-/** Names the moment, the connection, the event, the field and the prefix, in this order. */
-const names = (field: string) => new RegExp(`Purchase[^]{1,8}?Blue[^]{1,12}?"purchase"[^]{1,12}?"${field.replace(".", "\\.")}"[^]{1,16}?ep\\. prefix`);
+/** Names the moment, the connection, the event, the field and the prefix, in this order, and runs to the end of the line, so its place is the whole line's. */
+const names = (field: string) => new RegExp(`Purchase[^]{1,8}?Blue[^]{1,12}?"purchase"[^]{1,12}?"${field.replace(".", "\\.")}"[^]{1,16}?ep\\. prefix[^.]*\\.(?:\\s+Google Analytics[^.]*\\.)?`);
 const ANY = /"ep\.\w+"[^]{1,16}?ep\. prefix/;
 
 describe.skipIf(!hasSqlite)("release 2: a refused event plan", () => {
