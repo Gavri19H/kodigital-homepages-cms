@@ -2,7 +2,7 @@ name: Speed gate
 
 # PARTS selects BEFORE sets (e.g. '2,29', empty for all). AFTER accepts comma-separated BEFORE_RUN numbers or IDs.
 # PLANT accepts 1, 2, 3 or '1,2,3'.
-env: { MODE: before, PARTS: '2,29', BEFORE_RUN: '', PLANT: '0', TZ: UTC, LANG: C.UTF-8 }
+env: { MODE: after, PARTS: '', BEFORE_RUN: '52774389908,52778774109', PLANT: '0', TZ: UTC, LANG: C.UTF-8 }
 
 on:
   push:
