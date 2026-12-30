@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import admin from "../src/admin/router";
 import { browserArgs } from "./helpers/browser-args";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -111,7 +112,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await press("percent", "Bold and dark");
     await soon(canvas, card, "canvas, set again");
 
-    await save();
+    await Promise.all([waitForSectionSaved(page, 20_000, true), save()]);
     expect(stored().bars).toEqual({ words: "under", height_px: 8, percent: "bold_dark" });
     expect(await visitor(), "page, saved").toEqual(card);
     await page.reload();
