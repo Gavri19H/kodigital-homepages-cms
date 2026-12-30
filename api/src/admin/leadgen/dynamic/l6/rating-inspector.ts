@@ -161,7 +161,7 @@ ${v2 ? `  // R5-REV-B: Look "Store badges" draws the badges from Content › Sto
     });
   }
 ` : ""}  function populate(node, root) {
-${v2 ? "    listenForLook();\n" : ""}    var props = node.props || {};
+${v2 ? "    listenForLook();\n    findStars();\n" : ""}    var props = node.props || {};
     var avatar = props.avatar || {};
     if (valueOnly(root)) {
       if (stars) fillSelect(stars, props.stars, defaults.stars);
@@ -228,7 +228,11 @@ ${v2 ? "    listenForLook();\n" : ""}    var props = node.props || {};
     sync(node, root);
   }
   // The catalogue Stars select draws its choices from the Rating validator.
-  var stars = typeof document !== 'undefined' && document.querySelector &&
+${v2 ? `  // The page keeps a part's fields packed until its panel first opens, so the select is looked up from populate.
+  var stars;
+  function findStars() {
+  if (stars) return;
+  stars =` : "  var stars ="} typeof document !== 'undefined' && document.querySelector &&
     document.querySelector('[data-insp-control="part-rating/content/stars"] select[data-insp-input]');
   if (stars) {
     var selected = stars.value;
@@ -237,14 +241,14 @@ ${v2 ? "    listenForLook();\n" : ""}    var props = node.props || {};
       var option = stars.querySelector('option[value="' + value + '"]') || document.createElement('option');
       option.value = value;
       option.textContent = value;
-      stars.appendChild(option);
+${v2 ? "      option.removeAttribute('data-insp-record-option');\n" : ""}      stars.appendChild(option);
     });
     stars.setAttribute('data-insp-fixed-options', '');
     // This slot paints typed Stars after the scalar. The generic select would coerce a stored string or null.
     stars.removeAttribute('data-insp-unmapped-path');
     stars.value = selected || String(defaults.stars);
   }
-  window.__LG_STUDIO_DYN__.group('l6_rating', { populate: populate, collect: collect });
+${v2 ? "  }\n" : ""}  window.__LG_STUDIO_DYN__.group('l6_rating', { populate: populate, collect: collect });
 ${v2 ? "  listenForLook();\n" : ""}}());`;
 }
 
