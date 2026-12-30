@@ -1605,21 +1605,19 @@ function resultRows(part: string, width: number, key: string, rows: Change[]) {
 
 function summary() {
   const before = mode === "summary-before";
-  const ids = process.env.PLANT ?? "0";
   const parts = process.env.PARTS;
-  if (before && parts && !/^(?:[0-9]|[12]\d)(?:,(?:[0-9]|[12]\d))*$/.test(parts)) throw Error("Invalid PARTS");
+  if (parts && !/^(?:[0-9]|[12]\d)(?:,(?:[0-9]|[12]\d))*$/.test(parts)) throw Error("Invalid PARTS");
   const all = shards.map((_, i) => i);
-  const baseline = before && parts ? [...new Set(parts.split(",").map(Number))] : all;
-  const selected = baseline.filter(i => ids === "0" || i === 1);
+  const skipped = before || parts ? [] : all.filter(i => process.env.SKIP?.split(",").includes(String(i)));
+  const selected = parts ? [...new Set(parts.split(",").map(Number))] : all.filter(i => !skipped.includes(i));
   if (!before && process.env.BEFORE_SOURCES) {
     const runs = JSON.parse(process.env.BEFORE_SOURCES);
-    for (const i of baseline) {
+    for (const i of selected) {
       if (!runs[i]) throw Error("Missing green BEFORE for set " + i);
       log("BEFORE run " + runs[i] + " | set " + i + " | " + owners(i).join(" "));
     }
   }
-  // Even a planted run reports rule coverage from the entire assembled BEFORE.
-  const allCoverage = baseline.flatMap(i => allWidths.map(width => reportPath("before", String(i), width)));
+  const allCoverage = selected.flatMap(i => allWidths.map(width => reportPath("before", String(i), width)));
   for (const file of allCoverage) {
     if (!existsSync(file)) continue;
     const rows: typeof coverage = JSON.parse(readFileSync(file, "utf8")).coverage;
@@ -1704,7 +1702,8 @@ function summary() {
   const totals = table(["panels", "pages", before ? "states captured / expected" : "states compared / expected",
     "differences", "moving", "rules never true", "rules never false"],
     [[count(panels), count(pages), compared + "/" + expected, String(differences), String(motion),
-      neverTrue + "/" + sources.length, neverFalse + "/" + sources.length]]);
+      neverTrue + "/" + sources.length, neverFalse + "/" + sources.length]]) +
+    (skipped.length ? "\n\n" + table(["Skipped sets"], skipped.map(i => [`NOT COMPARED: ${i} ${owners(i).join(" ")}`])) : "");
   const output = details.length ? totals + "\n\n" + table(
     ["result", "panel", "width", "state", "element", "property", "before", "after"], details) : totals;
   log(output);

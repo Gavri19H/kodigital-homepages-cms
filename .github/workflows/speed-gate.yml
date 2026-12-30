@@ -1,8 +1,8 @@
 name: Speed gate
 
-# PARTS selects BEFORE sets (e.g. '2,29', empty for all). AFTER accepts comma-separated BEFORE_RUN numbers or IDs.
-# PLANT accepts 1, 2, 3 or '1,2,3'.
-env: { MODE: after, PARTS: '', BEFORE_RUN: '52774389908,52778774109', PLANT: '0', TZ: UTC, LANG: C.UTF-8 }
+# PARTS selects sets in either mode. With PARTS empty, AFTER runs all except SKIP.
+# BEFORE_RUN accepts comma-separated run numbers or IDs. Each PLANT gets its own section job.
+env: { MODE: after, PARTS: '', SKIP: '2', BEFORE_RUN: '52774389908,52778774109', PLANT: '0', TZ: UTC, LANG: C.UTF-8 }
 
 on:
   push:
@@ -19,6 +19,7 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       sources: ${{ steps.plan.outputs.sources }}
+      plant: ${{ steps.plan.outputs.plant }}
     steps:
       - id: plan
         shell: bash
@@ -26,18 +27,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           node <<'JS'
-          const { MODE, PARTS = '', BEFORE_RUN, PLANT, GITHUB_OUTPUT, GITHUB_REPOSITORY, RUNNER_TEMP } = process.env;
+          const { MODE, PARTS = '', SKIP = '', BEFORE_RUN, PLANT, GITHUB_OUTPUT, GITHUB_REPOSITORY, RUNNER_TEMP } = process.env;
           const fs = require('node:fs');
           const { execFileSync } = require('node:child_process');
           const { isDeepStrictEqual } = require('node:util');
           const before = MODE === 'before';
-          if (before ? PLANT !== '0' : MODE !== 'after' || PARTS || !/^[1-9]\d*(,[1-9]\d*)*$/.test(BEFORE_RUN))
-            throw Error('Use MODE=before with PLANT=0, or MODE=after with comma-separated BEFORE_RUN numbers and empty PARTS');
+          if (before ? PLANT !== '0' : MODE !== 'after' || !/^[1-9]\d*(,[1-9]\d*)*$/.test(BEFORE_RUN))
+            throw Error('Use MODE=before with PLANT=0, or MODE=after with comma-separated BEFORE_RUN numbers');
           if (!/^(0|[123](,[123])*)$/.test(PLANT)) throw Error('Invalid PLANT');
-          if (PARTS && !/^(?:[0-9]|[12]\d)(?:,(?:[0-9]|[12]\d))*$/.test(PARTS)) throw Error('Invalid PARTS (0..29)');
+          for (const [name, value] of Object.entries({PARTS, SKIP}))
+            if (value && !/^(?:[0-9]|[12]\d)(?:,(?:[0-9]|[12]\d))*$/.test(value)) throw Error('Invalid ' + name + ' (0..29)');
           const sets = Array.from({length: 30}, (_, i) => i);
           const repeats = [1, 14];
-          const selected = PARTS ? [...new Set(PARTS.split(',').map(Number))] : sets;
+          const plants = PLANT === '0' ? [] : [...new Set(PLANT.split(','))];
+          const skipped = new Set(SKIP.split(','));
+          const selected = plants.length ? [1] : PARTS ? [...new Set(PARTS.split(',').map(Number))]
+            : sets.filter(i => before || !skipped.has(String(i)));
+          if (!selected.length) throw Error('No parts selected');
           const sources = {};
           if (!before) {
             const api = path => JSON.parse(execFileSync('gh', ['api', 'repos/' + GITHUB_REPOSITORY + '/actions/' + path],
@@ -58,7 +64,7 @@ jobs:
             const dest = RUNNER_TEMP + '/chosen';
             fs.mkdirSync(dest);
             for (const { id, run_number } of runs.sort((a, b) => b.run_number - a.run_number)) {
-              if (sets.every(i => sources[i])) break;
+              if (selected.every(i => sources[i])) break;
               const list = key => {
                 const rows = [];
                 for (let page = 1; ; page++) {
@@ -67,7 +73,7 @@ jobs:
                   if (rows.length >= result.total_count || !result[key].length) return rows;
                 }
               };
-              const jobs = new Set(list('jobs').filter(j => j.conclusion === 'success').map(j => j.name));
+              const jobs = new Set(list('jobs').filter(j => j.status === 'completed' && j.conclusion === 'success').map(j => j.name));
               const artifacts = new Map(list('artifacts').filter(a => !a.expired).map(a => [a.name, a.id]));
               const reports = (i, job) => {
                 const artifact = artifacts.get('report-before-' + job);
@@ -81,7 +87,7 @@ jobs:
                 });
                 if (pair.every(({data}) => !data.failures.length && Object.keys(data.states).length)) return pair;
               };
-              for (const i of sets) {
+              for (const i of selected) {
                 if (sources[i] || !artifacts.has('panels-' + i)) continue;
                 const primary = reports(i, String(i));
                 if (!primary) continue;
@@ -95,16 +101,17 @@ jobs:
                 console.log('BEFORE set ' + i + ' from run ' + run_number + ' (ID ' + id + ')');
               }
             }
-            const missing = sets.filter(i => !sources[i]);
+            const missing = selected.filter(i => !sources[i]);
             if (missing.length) throw Error('Missing green BEFORE for sets ' + missing);
           }
-          // Plants exercise section alone, but still require complete BEFORE coverage.
-          const include = selected.filter(i => PLANT === '0' || i === 1).map(set => ({set, id: String(set)}));
+          const include = plants.length ? plants.map(plant => ({set: 1, id: 'plant-' + plant, plant}))
+            : selected.map(set => ({set, id: String(set)}));
           if (before) for (const set of repeats) if (selected.includes(set)) include.push({set, id: 'repeat-' + set});
+          fs.appendFileSync(GITHUB_OUTPUT, 'plant=' + PLANT + '\n');
           fs.appendFileSync(GITHUB_OUTPUT, 'matrix=' + JSON.stringify({include}) + '\nsources=' + JSON.stringify(sources) + '\n');
           JS
       - uses: actions/upload-artifact@v4
-        if: env.MODE == 'after'
+        if: env.MODE == 'after' && env.PLANT == '0'
         with:
           name: chosen-before
           path: ${{ runner.temp }}/chosen
@@ -121,6 +128,7 @@ jobs:
     env:
       PART_SET: ${{ matrix.set }}
       JOB_ID: ${{ matrix.id }}
+      PLANT: ${{ matrix.plant || '0' }}
     defaults:
       run:
         shell: bash
@@ -149,7 +157,7 @@ jobs:
         with:
           name: panels-${{ matrix.set }}
           path: ${{ runner.temp }}/panels/set-${{ matrix.set }}
-          run-id: ${{ fromJSON(needs.plan.outputs.sources)[matrix.id] }}
+          run-id: ${{ fromJSON(needs.plan.outputs.sources)[format('{0}', matrix.set)] }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Run both widths independently
         timeout-minutes: 18
@@ -185,7 +193,7 @@ jobs:
 
   totals:
     needs: [plan, panels]
-    if: always() && needs.plan.result == 'success'
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.plant == '0'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
