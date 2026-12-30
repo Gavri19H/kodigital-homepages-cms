@@ -2,15 +2,20 @@ name: Release 5 tests
 
 on:
   push:
-    branches: ['looks/ci/d-rel5-19']
+    branches: ['s0-speed-245']
 
 permissions:
   contents: read
 
 jobs:
   one:
+    name: ${{ matrix.f }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        f: ['421-1-panels', '421-1-look', '421-1-shared']
     defaults:
       run:
         working-directory: api
@@ -28,174 +33,10 @@ jobs:
       - run: npm ci
       - run: bash scripts/ci/install-browser.sh
       - run: mkdir -p out
-      - name: t424-1-rows
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t424-1-rows.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t424-1-rows.txt | grep -E '^ [×✓]|^   →|^ +Tests '
+      - name: run
+        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t${{ matrix.f }}.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t.txt | grep -E '^ [×✓]|^   →|^ +Tests '
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: t424-1-rows
-          path: api/out/t424-1-rows.txt
-      - name: t424-1-visitor
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t424-1-visitor.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t424-1-visitor.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t424-1-visitor
-          path: api/out/t424-1-visitor.txt
-      - name: t421-1-shared
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t421-1-shared.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t421-1-shared.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t421-1-shared
-          path: api/out/t421-1-shared.txt
-      - name: t421-1-look
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t421-1-look.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t421-1-look.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t421-1-look
-          path: api/out/t421-1-look.txt
-      - name: t421-1-panels
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t421-1-panels.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t421-1-panels.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t421-1-panels
-          path: api/out/t421-1-panels.txt
-      - name: t423-1-space
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t423-1-space.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t423-1-space.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t423-1-space
-          path: api/out/t423-1-space.txt
-      - name: t423-1-add
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t423-1-add.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t423-1-add.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t423-1-add
-          path: api/out/t423-1-add.txt
-      - name: t423-1-frames
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t423-1-frames.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t423-1-frames.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t423-1-frames
-          path: api/out/t423-1-frames.txt
-      - name: t423-1-canvas
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t423-1-canvas.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t423-1-canvas.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t423-1-canvas
-          path: api/out/t423-1-canvas.txt
-      - name: t431-1-page
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t431-1-page.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t431-1-page.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t431-1-page
-          path: api/out/t431-1-page.txt
-      - name: t431-1-editor
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t431-1-editor.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t431-1-editor.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t431-1-editor
-          path: api/out/t431-1-editor.txt
-      - name: t431-1-offers
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t431-1-offers.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t431-1-offers.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t431-1-offers
-          path: api/out/t431-1-offers.txt
-      - name: t424-1-frame
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t424-1-frame.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t424-1-frame.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t424-1-frame
-          path: api/out/t424-1-frame.txt
-      - name: t424-1-contract
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t424-1-contract.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t424-1-contract.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t424-1-contract
-          path: api/out/t424-1-contract.txt
-      - name: t421-1-contract
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t421-1-contract.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t421-1-contract.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t421-1-contract
-          path: api/out/t421-1-contract.txt
-      - name: t428-1-studio
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t428-1-studio.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t428-1-studio.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t428-1-studio
-          path: api/out/t428-1-studio.txt
-      - name: t428-1-theme
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t428-1-theme.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t428-1-theme.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t428-1-theme
-          path: api/out/t428-1-theme.txt
-      - name: t428-1-picture
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t428-1-picture.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t428-1-picture.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t428-1-picture
-          path: api/out/t428-1-picture.txt
-      - name: t428-1-walk
-        if: always()
-        timeout-minutes: 25
-        run: set -o pipefail; npx vitest run --no-file-parallelism --reporter=verbose test/dyn-t428-1-walk.test.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee out/t428-1-walk.txt | grep -E '^ [×✓]|^   →|^ +Tests '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t428-1-walk
-          path: api/out/t428-1-walk.txt
+          name: t${{ matrix.f }}
+          path: api/out/t.txt
