@@ -49,13 +49,14 @@ for (const width of WIDTHS) it(`slow reads are no failure, on opening and on Sav
       await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
       await page.waitForTimeout(300);
     };
-    // No line of failure, no jump of the canvas, and it never goes away or loses its frame once it stands.
+    // No line of failure, no jump of the canvas, and the canvas never goes away or loses its frame once it stands.
     const calm = (what: string, list: Look[], drawings: string[][]) => {
       const said = JSON.stringify(list.filter((l, i) => !i || JSON.stringify({ ...l, at: 0 }) !== JSON.stringify({ ...list[i - 1], at: 0 })));
       console.log(`SEEN ${width} ${what} ${said}`);
       expect(list.filter(l => l.role === "alert" || l.retry || /could not/i.test(l.words)), what + said).toEqual([]);
       expect(drawings, what + said).toContainEqual(runs(list, l => l.canvas));
-      expect(runs(list, l => l.gap), what + said).toHaveLength(1);
+      // From the first moment the canvas is seen; before that the page itself is still being laid out (0, then 12 px).
+      expect(runs(list.filter(l => l.canvas !== "none"), l => l.gap), what + said).toHaveLength(1);
     };
 
     await page.goto(editSection(quote.sections[0]!, quote.id));
