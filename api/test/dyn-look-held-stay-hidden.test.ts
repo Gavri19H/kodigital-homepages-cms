@@ -2,7 +2,7 @@
 // Studio harness, catalogue fixtures, event paths and visitor CSS cascade.
 import { beforeAll, afterAll, expect, it, vi } from "vitest";
 import { Script } from "node:vm";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
@@ -746,6 +746,56 @@ it.each(["funnel", "theme"] as const)(
   },
   45000
 );
+
+it("uses inheritedKeys only to hide the panel row, leaving Save and the full visitor page byte-identical", async () => {
+  const entry = "part-choice";
+  const node = sample(entry);
+  const roles = await storeLooks({ answer_text: { "text.size": 23 } }, "funnel");
+  const row = base(entry, node);
+  const reply = await plan(node, "answer_card");
+  expect(reply.inheritedKeys).toContain("answer_text:text.size");
+  const without = structuredClone(reply);
+  delete without.inheritedKeys;
+
+  async function save(data: Obj, shown: boolean) {
+    const s = studio(entry, roles);
+    s.select(node);
+    s.arrange(data, node);
+    s.tidy();
+    const original = field(s.root, "part-choice/style/answer-text-size");
+    expect(original).toBeTruthy();
+    expect(visible(original)).toBe(shown);
+    // Make the same unrelated edit in both panels before collecting the draft.
+    choice(field(s.root, "part-choice/style/answers-per-row"), "1")!();
+    const draft = s.collect();
+    const stored = await draftAsStored(ctx, row, { components: [draft] });
+    expect(stored).toMatchObject({ components: [{ look: { answer_list: { "place.columns": 1 } } }] });
+    const bytes = JSON.stringify(stored);
+    input.sections[0]!.section.content_json = bytes;
+    return { bytes, html: visitor.page(input, savedTheme) };
+  }
+
+  const before = await save(without, true);
+  const after = await save(reply, false);
+  expect(after.bytes).toBe(before.bytes);
+  expect(after.html).toBe(before.html);
+  expect(after.bytes).not.toContain("inheritedKeys");
+  expect(after.html).not.toContain("inheritedKeys");
+});
+
+it("limits inheritedKeys to the plan writer and the part panel reader", () => {
+  const src = new URL("../src/", import.meta.url);
+  const readers: string[] = [];
+  for (const path of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+    if (!/\.[cm]?[jt]sx?$/.test(path)) continue;
+    const source = readFileSync(new URL(path, src), "utf8");
+    const code = path === "admin/leadgen/look-panel/plan-route.ts"
+      ? source.replace(/reply\["inheritedKeys"\]\s*=(?!=)/, "")
+      : source;
+    if (/\binheritedKeys\b/.test(code)) readers.push(path);
+  }
+  expect(readers).toEqual(["admin/leadgen/looks-copy/part-panel.ts"]);
+});
 
 type Studio = ReturnType<typeof studio>;
 // A changed draft or changed markup alone is insufficient. Read the winning
