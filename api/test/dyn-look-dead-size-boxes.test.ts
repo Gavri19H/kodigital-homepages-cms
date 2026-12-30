@@ -11,7 +11,7 @@ import { SEC } from "./helpers/dyn-look-s6-apply";
 const LIMIT = 240_000, TYPED = 21, EXACT = "/style/exact-answer-text-size", NAMED = "/style/answer-text-size", COLOUR = "/style/more-style/answer-text-colour";
 /** The element each part's panel opens on. */
 const WORDLESS = [["part-multi-select", "answer_card"], ["part-picture-answers", "answer_card"], ["part-slider", "slider"],
-  ["part-picture", "picture"], ["part-in-page-progress", "slot"]] as const;
+  ["part-picture", "picture"], ["part-in-page-progress", "progress_track"]] as const;
 const WORDED = [["part-choice", "answer_card"], ["part-yes-no", "answer_card"], ["part-button", "button"],
   ["part-question-group", "group_box"]] as const;
 const CARDS = [["part-multi-select", "Alpha one"], ["part-picture-answers", "Beta one"]] as const;
