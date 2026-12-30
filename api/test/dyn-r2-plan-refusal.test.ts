@@ -1,13 +1,14 @@
 // Release 2, the find "T40.3 row 6": a refused Save settings of the Event plan says, in sight beside Save, one line for every
 // wrong field. Written from the find alone, before any product code of it was read. Every case ends with a planted fault.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { add, done, fill, plan, post, save, split, startT40, type Obj, type Page, type Quote } from "./helpers/dyn-t40-kit";
+import { add, done, fill, plan, post, split, startT40, type Obj, type Page, type Quote } from "./helpers/dyn-t40-kit";
 import { gone } from "./helpers/dyn-t499-pieces";
+import { cellBoxes, markPlanSave, openPurchase, PLAN_SAVE, savePlan, usualEvents } from "./helpers/dyn-r2-ways";
 import { leave, sight, spoil, until, WIDTHS, type Box } from "./helpers/dyn-r2-sight";
 import { planChoice } from "./helpers/event-plan-choice";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
-const T = 90_000, SAVE = "[data-l11-save]", CELL = "[data-l11-cell][open]", BESIDE = 40;
+const T = 90_000, CELL = "[data-l11-cell][open]", BESIDE = 40;
 /** Names the moment, the connection, the event, the field and the prefix, in this order. */
 const names = (field: string) => new RegExp(`Purchase[^]{1,8}?Blue[^]{1,12}?"purchase"[^]{1,12}?"${field.replace(".", "\\.")}"[^]{1,16}?ep\\. prefix`);
 const ANY = /"ep\.\w+"[^]{1,16}?ep\. prefix/;
@@ -17,25 +18,22 @@ describe.skipIf(!hasSqlite)("release 2: a refused event plan", () => {
   beforeAll(async () => {
     t = await startT40(); q = await t.funnel(); t.put(q, [post], []); await t.live(q); const s = await split(t, q);
     await t.send("PATCH", "/variants/" + q.variant, { auction_id: s.id }).catch(() => t.send("PUT", "/variants/" + q.variant, { auction_id: s.id }));
-    page = await t.operator(); await t.connectors(page, q); await add(page, "ga4_server"); await fill(page, "name", "Blue"); await fill(page, "url", "https://post.example/g/collect"); await done(page); await save(page);
-    connectors = (await t.stored(q)).connectors; id = connectors.find(c => c.name === "Blue")?.id;
-    if (!id) throw new Error("SET-UP: Blue is not stored");
+    page = await t.operator(); await t.connectors(page, q); await add(page, "ga4_server"); await fill(page, "name", "Blue"); await fill(page, "url", "https://post.example/g/collect"); await done(page); await savePlan(page);
+    await expect.poll(async () => { connectors = (await t.stored(q)).connectors; id = connectors.find(c => c.name === "Blue")?.id; return !!id; }, { message: "SET-UP: Blue is stored" }).toBe(true);
     await page.context().close();
   }, 120_000);
   afterAll(async () => { await t?.close(); }, 30_000);
   beforeEach(() => { t.put(q, connectors, []); });
   afterEach(async () => { await page?.context().close().catch(() => {}); });
 
-  const boxes = () => page.locator(`${CELL} [name=field_name]`);
-  const openCell = async () => { await page.locator("[data-l11-cell-key]:visible").filter({ hasText: /^\s*purchase\s*$/ }).click(); await boxes().first().waitFor(); };
-  const pressSave = async () => { const b = page.locator(`${SAVE}:visible`); await expect.poll(() => b.isEnabled(), { message: "Save settings can be pressed", timeout: 5000 }).toBe(true); await b.click(); };
+  const boxes = () => cellBoxes(page);
+  const openCell = () => openPurchase(page), pressSave = () => savePlan(page);
   const keepCell = async () => { await page.locator("[data-l11-apply-cell]:visible").click(); await expect.poll(() => page.locator(CELL).count(), { message: "Save cell closes the cell", timeout: 5000 }).toBe(0); };
   /** Blue with its usual events and the wrong fields in purchase; Save cell, Save settings. Returns what was stored before. */
   async function refused(width: number, wrong: string[]) {
     page = await t.operator(width); await page.setViewportSize({ width, height: width === 390 ? 844 : 900 }); page.setDefaultTimeout(10_000);
     const before = JSON.stringify(await t.stored(q));
-    await t.connectors(page, q); await plan(page); await page.locator('summary[aria-label="Blue options"]').click();
-    await page.locator('input[aria-label^="Add the usual events"]:visible, button:visible:has-text("Add the usual events")').first().click();
+    await t.connectors(page, q); await plan(page); await usualEvents(page, "Blue");
     await openCell();
     for (const field of wrong) {
       const had = await boxes().count(); await page.locator("[data-l11-add-field]:visible").click();
@@ -47,7 +45,7 @@ describe.skipIf(!hasSqlite)("release 2: a refused event plan", () => {
   }
   /** "" when exactly one line per wrong field stands in sight, all of them beside Save; nothing is scrolled for it. */
   async function lines(wrong: string[]): Promise<string> {
-    const all = await sight(page, ANY, { near: SAVE }), bad: string[] = [];
+    await markPlanSave(page); const all = await sight(page, ANY, { near: PLAN_SAVE }), bad: string[] = [];
     if (all.seen.length !== wrong.length) bad.push(`${all.seen.length} lines in sight, wanted ${wrong.length}`);
     const rows: Box[] = [];
     for (const field of wrong) { const own = await sight(page, names(field)); if (own.seen.length !== 1) bad.push(`${field}: ${own.seen.length} lines name Purchase, Blue, "purchase", the field and the prefix`); rows.push(...own.seen.map(x => x.box)); }
