@@ -227,6 +227,7 @@ export function screenHostScript(inStudio: boolean): string {
         if (refused.length) {
           var line = document.createElement('span');
           line.setAttribute('data-l11-refused', '');
+          line.style.whiteSpace = 'pre-line'; // one line for each refused field
           line.textContent = (status.textContent ? ' ' : '') + refusal;
           status.appendChild(line);
           connectors.refusalMoved();

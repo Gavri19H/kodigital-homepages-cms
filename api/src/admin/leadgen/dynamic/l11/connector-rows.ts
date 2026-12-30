@@ -1109,7 +1109,10 @@ ${ENGINE_REFUSAL_SCRIPT}
     ga_tid_missing: 'Set the measurement ID in ‘tid’.',
     invalid_frequency: 'Check this rule.',
     invalid_action: 'Check this action.',
-    field_count: 'Keep at most 40 fields.'
+    field_count: 'Keep at most 40 fields.',
+    reserved_property: 'Choose another name. funnel_source is reserved.',
+    meta_user_group: 'Choose User data for this Facebook field.',
+    password_tap: 'Choose the Create account button for hidden typing.'
   };
   var unsure = 'Save not confirmed. Try again.';
   var otherWindow = ${JSON.stringify(CHANGED_ELSEWHERE)};
@@ -1146,6 +1149,23 @@ ${ENGINE_REFUSAL_SCRIPT}
     return named({ global: 'pixel_global', name_var: 'pixel_global', style: 'pixel_style', init: 'pixel_init', track: 'pixel_track',
       preset: 'pixel_preset' }[last] || last);
   }
+  // Beside Save one line for each refused place of the plan. The first refused event opens, with its notes at their boxes.
+  function planLines(issues, sent) {
+    function cellOf(issue) { return /^plan\[(\d+)\]\.cells\[(\d+)\](?:\.fields\[(\d+)\])?/.exec(issue.path || ''); }
+    issues = issues.filter(function (issue) { return /^plan/.test(issue.path || ''); });
+    var known = issues.filter(function (issue) { return cellOf(issue) && Object.prototype.hasOwnProperty.call(planRefusals, issue.code); });
+    var at = known[0] && cellOf(known[0]);
+    var there = known.filter(function (issue) { return cellOf(issue)[1] === at[1] && cellOf(issue)[2] === at[2]; });
+    var row = at && sent.plan[at[1]];
+    var opened = row && row.cells[at[2]] && save.refusedCell && save.refusedCell(row.moment, row.cells[at[2]], there.map(function (issue) {
+      return { kind: 'server', index: cellOf(issue)[3], named: /\.name$/.test(issue.path), code: issue.code, message: planRefusals[issue.code] };
+    }));
+    return issuesText(issues.map(function (issue) {
+      return { path: issue.path, message: known.indexOf(issue) === -1 ? notSaved
+        : issue.code === 'ga_ep_prefix' ? 'Remove the ep. prefix from the field name. Google Analytics adds it when sending.'
+        : opened && there.indexOf(issue) !== -1 ? 'Check this event.' : planRefusals[issue.code] };
+    }), sent);
+  }
   // The first refused connection opens and each of its lines stands at its box. Gives the words for the foot.
   function refusalText(issues, sent) {
     var first = issues[0];
@@ -1156,13 +1176,8 @@ ${ENGINE_REFUSAL_SCRIPT}
     if (!item) return text;
     if (text !== notSaved) text = lineOf(first.code, item);
     if (at[1] === 'plan') {
-      if (!Object.prototype.hasOwnProperty.call(planRefusals, first.code)) return plainRefusal(notSaved);
       if (!onPlan()) return 'Event plan, ' + (planMomentLabels[item.moment] || item.moment) + ': check its fields.';
-      var path = /\.cells\[(\d+)\](?:\.fields\[(\d+)\])?/.exec(first.path);
-      var cell = path && item.cells[path[1]];
-      var words = planRefusals[first.code];
-      if (cell && save.refusedCell && save.refusedCell(item.moment, cell, path[2], first.code, words)) return 'Unsaved changes';
-      return plainRefusal(words);
+      return plainRefusal(planLines(issues, sent));
     }
     if (onPlan()) return item.name + ': ' + text;
     if (openId !== item.id) {
