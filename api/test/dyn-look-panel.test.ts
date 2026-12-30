@@ -466,7 +466,7 @@ describe("look panel model", () => {
     expect(place("page").some(k => k.startsWith("place.above_after."))).toBe(false);
     expect(place("answer_picture").some(k => k.startsWith("place.above_after."))).toBe(true);
     expect(place("answer_card")).toContain("place.above_after.headline");
-    expect(lookPanelRole("answer_card").states).toEqual(["picked", "hover"]);
+    expect(lookPanelRole("answer_card").states).toEqual(["picked", "hover", "pressed", "off", "wrong"]);
     expect(lookPanelRole("headline").tabs.find(t => t.group === "state")!.keys).toEqual([]);
     const control = (role: string, key: string) => lookPanelRole(role).tabs.flatMap(t => t.keys).find(k => k.key === key)!.control;
     expect(control("answer_card", "box.fill.colour")).toEqual({ kind: "colour", roles: LOOK_SHAPE.colour_roles });
