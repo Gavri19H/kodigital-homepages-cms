@@ -7,7 +7,7 @@ import { renderVariantSectionsHtml } from "../src/public/leadgen/serve";
 import { stored } from "./helpers/t41-stage";
 import { reset, undo } from "./helpers/dyn-t317-pieces";
 import { find } from "./helpers/dyn-t317-table";
-import { apart, box, drawn, EDGE, edit, everyPart, keep, LINES, onCanvas, onPage, PICTURE, put, read, saying, set, SETTING, stage, TEXT, walk, WIDTHS, type Obj, type Placed, type Read, type Snap, type Stage } from "./helpers/dyn-corner-page";
+import { apart, arriving, box, drawn, EDGE, edit, everyPart, keep, LINES, onCanvas, onPage, PICTURE, put, read, saying, set, SETTING, stage, TEXT, walk, WIDTHS, type Obj, type Placed, type Read, type Snap, type Stage } from "./helpers/dyn-corner-page";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import RECORDED from "./fixtures/dyn-corner-1-recorded.json";
 
@@ -29,6 +29,9 @@ it("CORNER f. Columns with ‘Row width’ Medium, also after the window changed
 it("CORNER f. Card with a width stored by an older version", async () => { const one = card(); expect(await walk(s, "Card, older width 240", TEXT, [{ ...one, part: { ...one.part, layout: { width: { custom_px: 240 } } }, kept: true }], [["Top right"]], "", { turn: true })).toEqual([]); }, T);
 it("CORNER g. Card over a Picture that runs edge to edge", async () => { expect(await walk(s, "Card over an edge-to-edge Picture", EDGE, [card()], [["Top right"], ["Bottom left"]], "card-over-edge-picture", { whose: "picture" })).toEqual([]); }, T);
 it("CORNER h. Card over a Text with ‘Row width’ Small", async () => { expect(await walk(s, "Card over a small Text", TEXT, [card()], [["Top right"], ["Bottom left"]], "card-over-small-text", { whose: "text", row: "Small" })).toEqual([]); }, T);
+
+it("CORNER j. Card over a Text that comes in with ‘Fade up’, on the second step", async () => { expect(await arriving(s, "Card over a Text, Fade up", TEXT, "fade_up", ["New"], "card-over-text-fade-up")).toEqual([]); }, T);
+it("CORNER j. Card over a Picture that comes in with ‘Slide’, on the second step", async () => { expect(await arriving(s, "Card over a Picture, Slide", PICTURE, "slide", ["New"], "card-over-picture-slide")).toEqual([]); }, T);
 
 for (const [name, one, back] of [["Card", card(), "No"], ["Columns", columns(), "Reset"]] as const) it(`CORNER d. ${name}: Undo and ‘${back}’ bring back what stood there`, async () => {
   const look = read(LINES, [one.words]) as Read<Snap>, at = await put(s, [TEXT, one.part]), page0 = await onPage<Snap>(s, at.slug, look), store0 = stored(s, at.section), p = await edit(s, at), bad: string[] = [];

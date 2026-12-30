@@ -35,12 +35,14 @@ const READ = String.raw`((from, above, parts) => { ${WALK}
   const words = e => [...e.childNodes].filter(t => t.nodeType === 3).flatMap(t => [...t.data.matchAll(/\S+/g)].map(m => { const r = e.ownerDocument.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length);
     const tops = new Set([...r.getClientRects()].filter(q => q.width > .5).map(q => Math.round(q.top))); return { word: m[0], rows: tops.size, ...box(r.getBoundingClientRect()) }; }));
   // The box a person sees as the part's own: the first one, from the outside in, with a ground, a border or a shadow; else the outermost.
+  // A frame without height or width is seen by nobody (the parts in it lie on the corner by themselves).
+  const room = e => { const r = e.getBoundingClientRect(); return r.width > .5 && r.height > .5; };
   const seen = e => { const s = view.getComputedStyle(e); return !/^transparent$|, 0\)$|\/ 0\)$/.test(s.backgroundColor) || s.backgroundImage !== "none" || s.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some(k => s["border" + k + "Style"] !== "none" && parseFloat(s["border" + k + "Width"]) > 0); };
   const chrome = "[data-selection-wrap],[data-selection-chrome],[data-name-visible],[data-resize-handle],[data-field-resize-handle],[data-width-handle],[data-m04-height-handle],.studio-resize-handle";
   const out = root.scrollWidth > view.innerWidth ? all.filter(e => e.ownerDocument === root.ownerDocument && e.getBoundingClientRect().right > view.innerWidth + .5 && e.checkVisibility()) : [], real = out.filter(e => !e.closest(chrome));
   return { missing: "", window: view.innerWidth, document: out.length && !real.length ? view.innerWidth : root.scrollWidth, wide: real.slice(0, 4).map(e => e.tagName.toLowerCase() + " " + [...e.attributes].map(q => q.name + "=" + q.value.slice(0, 30)).join(" ").slice(0, 90)), above: box(zero), own: box(top.getBoundingClientRect()), aboveWords: above === "(picture)" ? [] : words(top), picture: above === "(picture)" ? box(top.getBoundingClientRect()) : null,
     parts: inside.map(ls => { const l = line(ls[0]), outer = roof(l, topLine), chain = l.slice(0, l.indexOf(outer) + 1).filter(e => ls.every(x => line(x).includes(e))).reverse();
-      return { box: box((chain.find(seen) ?? outer).getBoundingClientRect()), words: ls.flatMap(words) }; }) };
+      return { box: box((chain.find(e => room(e) && seen(e)) ?? chain.find(room) ?? outer).getBoundingClientRect()), words: ls.flatMap(words) }; }) };
 })`;
 /** Every box that carries a part's id, in the order of the page. */
 const ALL = String.raw`(from => { ${WALK}
@@ -82,23 +84,38 @@ export async function onPage<T>(s: Stage, slug: string, script: Read<T>, photo =
     } finally { await p.context().close(); } }));
   return { 390: got[0]!, 1280: got[1]! }; }
 
-/** The page at 1280 as it is opened, and again after the window went to 900 and back, without a reload. */
-export async function turned<T>(s: Stage, slug: string, script: Read<T>): Promise<{ first: T; small: T; back: T }> {
-  const p = await s.open(1280, 900) as Tab, to = async (width: number) => { await p.setViewportSize({ width, height: 900 }); await p.waitForFunction(`innerWidth === ${width}`); return still<T>(p, script("")); };
-  try { p.setDefaultTimeout(LIMIT); await p.goto(`https://one.test/lg/${slug}`); await p.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });
-    const first = await still<T>(p, script("")), small = await to(900); return { first, small, back: await to(1280) };
+/** The page at 1280 as it is opened, after the window went to 900 and back, and after it went to 480 (there the column itself is narrower) and back, without a reload; `fresh` = opened at 480. */
+export async function turned<T>(s: Stage, slug: string, script: Read<T>): Promise<{ first: T; small: T; back: T; narrow: T; again: T; fresh: T }> {
+  const load = async (width: number) => { const p = await s.open(width, 900) as Tab; p.setDefaultTimeout(LIMIT); await p.goto(`https://one.test/lg/${slug}`); await p.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" }); return p; };
+  const p = await load(1280), to = async (width: number) => { await p.setViewportSize({ width, height: 900 }); await p.waitForFunction(`innerWidth === ${width}`); return still<T>(p, script("")); };
+  try { const first = await still<T>(p, script("")), small = await to(900), back = await to(1280), narrow = await to(480), again = await to(1280), q = await load(480);
+    try { return { first, small, back, narrow, again, fresh: await still<T>(q, script("")) }; } finally { await q.context().close(); }
+  } finally { await p.context().close(); } }
+
+/** The second step, reached by a press on Continue and read when every movement in it has ended (the page's own state, no fixed time); `from` = where the part above stood when its movement began. */
+export async function stepped(s: Stage, slug: string, above: string, script: Read<Snap>, w: Width, photo = ""): Promise<{ snap: Snap; from: string }> {
+  const p = await s.open(w, w === 390 ? 844 : 900) as Tab;
+  try { p.setDefaultTimeout(LIMIT); await p.emulateMedia({ reducedMotion: "no-preference" });
+    await p.addInitScript(`globalThis.__moves = []; document.addEventListener("animationstart", e => __moves.push([e.target, e.animationName, getComputedStyle(e.target).transform]), true);`);
+    await p.goto(`https://one.test/lg/${slug}`); await p.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });
+    await p.getByRole("button", { name: "Continue", exact: true }).filter({ visible: true }).first().click();
+    const mine = `(e => ${above === "(picture)" ? 'e.matches("img") || !!e.querySelector("img")' : `e.textContent.replace(/\\s+/g, " ").includes(${N(above)})`})`;
+    await p.waitForFunction(`(() => { const moved = [...document.querySelectorAll("[data-lg-motion]")].filter(e => e.checkVisibility()); return moved.some(${mine}) && moved.every(e => e.getAttribute("data-lg-motion") === "done") && !document.getAnimations().some(a => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity); })()`);
+    const snap = await still<Snap>(p, script("")), from = await js<string>(p, `__moves.filter(m => m[0].matches("[data-lg-motion]") && ${mine}(m[0])).map(m => m[1] + " " + m[2]).join(" / ")`); if (photo) await picture(p, `${photo}-${w}`);
+    return { snap, from };
   } finally { await p.context().close(); } }
 
 /* ---------- a funnel with the parts on its first screen ---------- */
 
 export interface Funnel { section: string; slug: string; edit: string }
 let count = 0;
-export async function put(s: Stage, parts: Obj[], row?: Obj): Promise<Funnel> {
+export async function put(s: Stage, parts: Obj[], row?: Obj, /** a step before the one with the parts */ before?: Obj[]): Promise<Funnel> {
   const n = ++count, slug = "corner-" + n, kind = { activity: "Sample", vertical: "Sample" };
   const section = await s.section("Part " + n, [...structuredClone(parts), go_on("p_go")], kind), last = await s.section("Last " + n, [text("p_done", "Done"), go_on("p_end", "Finish")], kind);
+  const first = before ? [await s.section("First " + n, [...before, go_on("p_go0")], kind)] : [];
   if (row) s.db.prepare("UPDATE leadgen_sections SET content_json=?, content_html=?, headline_text=?, subheadline_text=? WHERE public_id=?").run(...[row.content_json, row.content_html, row.headline_text, row.subheadline_text, section] as string[]);
   const made = await s.send("POST", "/quotes", { quote_name: "Q " + n, funnel_name: "F " + n, activity: "Sample", verticals: ["Sample"], status: "active" }), quote = made.public_id ?? made.quote.public_id, funnel = made.funnels[0].public_id;
-  await s.pages(made.funnels[0].variants[0].public_id, [section, last]);
+  await s.pages(made.funnels[0].variants[0].public_id, [...first, section, last]);
   const engine = async () => (await s.send("GET", `/funnels/${funnel}/engine`)).dyn_engine;
   if (!await engine()) { const t = await s.send("GET", `/dyn/looks-move/${funnel}/compare`); await s.send("POST", `/dyn/looks-move/${funnel}`, { token: t.token }); }
   if (!await engine()) throw new Error("the funnel isn't on today's editor");
@@ -162,7 +179,7 @@ export function apart(a: Snap, b: Snap, by: number): string {
     || a.aboveWords.map((q, i) => one(`the word ‘${q.word}’ above`, q, b.aboveWords[i]!)).find(Boolean) || a.parts.flatMap((p, i) => p.words.map((q, k) => one(`the word ‘${q.word}’ inside`, q, b.parts[i]!.words[k]!))).find(Boolean) || ""; }
 
 /** Presses the corners, saves, loads anew, and holds page and canvas against the numbers. Gives back every wrong thing. */
-export async function walk(s: Stage, name: string, above: Obj, parts: { part: Obj; words: string[]; cols?: number; long?: boolean; own?: number; kept?: boolean; /** ‘Row width’, pressed before the corner */ row?: string }[], rounds: string[][], photo = "", more: { whose?: Whose; /** ‘Row width’ of the part above */ row?: string; /** the window goes 1280, 900, 1280 */ turn?: boolean } = {}): Promise<string[]> {
+export async function walk(s: Stage, name: string, above: Obj, parts: { part: Obj; words: string[]; cols?: number; long?: boolean; own?: number; kept?: boolean; /** ‘Row width’, pressed before the corner */ row?: string }[], rounds: string[][], photo = "", more: { whose?: Whose; /** ‘Row width’ of the part above */ row?: string; /** the window goes 1280, 900, 1280, 480, 1280 */ turn?: boolean } = {}): Promise<string[]> {
   const bad: string[] = [], look = read(above.type === "ImageBlock" ? "(picture)" : LINES, parts.map(p => p.words)) as Read<Snap>, at = await put(s, [above, ...parts.map(p => p.part)]), id = (i: number) => parts[i]!.part.question_id as string;
   let page0 = await onPage<Snap>(s, at.slug, look); const p = await edit(s, at), whose = more.whose ?? "part";
   try {
@@ -188,8 +205,21 @@ export async function walk(s: Stage, name: string, above: Obj, parts: { part: Ob
         process.stdout.write(`CORNER | ${name} | ${corners.join(" + ")} | ${w} | page ${page[w].parts.map(x => say(x.box)).join(" + ")} on ${say(page[w].above)} | canvas ${canvas[w].parts.map(x => say(x.box)).join(" + ")} on ${say(canvas[w].above)}\n`);
         bad.push(...wrongs(page[w], page0[w], on, w, whose).map(x => `${name}, page at ${w}: ${x}`), ...wrongs(canvas[w], canvas0[w], on, w, whose).map(x => `${name}, canvas at ${w}: ${x}`));
         /* A picture is higher on the phone canvas than on the page before any press too: older, not this row's. */ const d = apart(canvas0[w], page0[w], 2) ? "" : apart(canvas[w], page[w], 2); if (d) bad.push(`${name} ${corners.join(" + ")} at ${w}, canvas / page: ${d}`); }
-      if (more.turn) { const t = await turned<Snap>(s, at.slug, look), d = apart(t.first, t.back, 1);
-        process.stdout.write(`CORNER | ${name} | ${corners.join(" + ")} | window 1280, 900, 1280 | ${[t.first, t.small, t.back].map(x => x.parts.map(y => say(y.box)).join(" + ")).join(" | ")}\n`);
-        if (d) bad.push(`${name}, page after the window went 1280, 900, 1280: ${d}`); bad.push(...wrongs(t.back, page0[1280], on, 1280, whose).map(x => `${name}, page after 1280, 900, 1280: ${x}`)); } }
+      if (more.turn) { const t = await turned<Snap>(s, at.slug, look);
+        process.stdout.write(`CORNER | ${name} | ${corners.join(" + ")} | window 1280, 900, 1280, 480, 1280, opened at 480 | ${[t.first, t.small, t.back, t.narrow, t.again, t.fresh].map(x => `${x.parts.map(y => say(y.box)).join(" + ")} on ${say(x.above)}`).join(" | ")}\n`);
+        if (t.narrow.above.w > t.first.above.w - 10) bad.push(`${name}: at 480 the column is as wide as at 1280 (${t.narrow.above.w})`);
+        for (const [when, one, two] of [["after the window went 1280, 900, 1280", t.first, t.back], ["after the window went 1280, 480, 1280", t.first, t.again], ["opened at 480 / narrowed to 480", t.fresh, t.narrow]] as const) { const d = apart(one, two, 1); if (d) bad.push(`${name}, page ${when}: ${d}`); }
+        bad.push(...wrongs(t.back, page0[1280], on, 1280, whose).map(x => `${name}, page after 1280, 900, 1280: ${x}`), ...wrongs(t.again, page0[1280], on, 1280, whose).map(x => `${name}, page after 1280, 480, 1280: ${x}`)); } }
   } finally { await p.context().close().catch(() => {}); }
+  return bad; }
+
+/** Point 11: a Card on ‘Top right’ of a part that comes in with a movement, on the second step; held against the same step without the corner. */
+export async function arriving(s: Stage, name: string, above: Obj, enter: string, words: string[], photo: string): Promise<string[]> {
+  const bad: string[] = [], what = above.type === "ImageBlock" ? "(picture)" : LINES, look = read(what, [words]) as Read<Snap>, part = box("CardPanel", "p_part", words), before = [text("p_first", "Welcome")];
+  const moving: Obj = { ...above, props: { ...above.props as Obj, dyn: { motion: { enter } } } }, plain = await put(s, [moving, part], undefined, before), on = await put(s, [moving, { ...part, props: { dyn: { corner: { at: "top_right" } } } }], undefined, before);
+  for (const w of WIDTHS) { const [b, a] = await Promise.all([stepped(s, plain.slug, what, look, w), stepped(s, on.slug, what, look, w, photo)]), m = a.snap.parts[0]!.box, up = a.snap.above;
+    const gap = Math.min(...a.snap.aboveWords.filter(q => Math.min(low(q), low(m)) - Math.max(q.y, m.y) > 1).map(q => m.x - right(q)));
+    process.stdout.write(`CORNER | ${name} | Top right, second step | ${w} | page ${say(m)} on ${say(up)}, off by ${Math.round((right(m) - right(up)) * 10) / 10} and ${Math.round((m.y - up.y) * 10) / 10}, ${Number.isFinite(gap) ? Math.round(gap * 10) / 10 + " px to the words" : "no words beside it"} | it came from ${a.from} | without a corner ${say(b.snap.parts[0]!.box)} on ${say(b.snap.above)}, from ${b.from}\n`);
+    if (!/matrix\(/.test(a.from)) bad.push(`${name} at ${w}: the part above came without a movement (${a.from || "none"})`);
+    bad.push(...wrongs(a.snap, b.snap, [{ corner: "Top right", words }], w).map(x => `${name}, page at ${w}: ${x}`)); }
   return bad; }
