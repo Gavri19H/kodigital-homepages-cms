@@ -9,6 +9,10 @@ import { hereTabs } from "../src/admin/leadgen/looks-copy/here-panel";
 import { rowsFor } from "../src/public/leadgen/look/map/index";
 import { declareElements } from "../src/public/leadgen/look/roles";
 import { PART_ENTRIES } from "../src/public/leadgen/look/save";
+import { renderComponent } from "../src/public/leadgen/components/presets";
+import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
+import { nodesWithOldLooks } from "../src/public/leadgen/look/precedence";
+import { partLookSheet, themeLookSheet } from "../src/public/leadgen/look/css";
 import * as engine from "../src/admin/leadgen/inspector/engine";
 import { inspectorLayoutScript } from "../src/admin/leadgen/inspector/layout";
 import { ownColoursScript } from "../src/admin/leadgen/inspector/own-colours";
@@ -456,6 +460,51 @@ it("the narrow Border preset list dispatches Theme to the same button", async ()
 
 type Page = Awaited<ReturnType<typeof page>>;
 const email = parts[0]!;
+function correct(row: MiniNode, text: string) {
+  const code = row.querySelector("[data-look-control=colour] input[type=text]")!;
+  code.closest("details")?.setAttribute("open", "");
+  expect(code.closest("[hidden],[disabled],[inert]")).toBeNull();
+  expect(code.readOnly).toBe(false);
+  code.value = text;
+  code.fire("input");
+  code.fire("change");
+}
+
+it("keeps the release 1 four-digit Button drawing with and without a competing theme fill", () => {
+  const node = { type: "ContinueButton", question_id: "q_test", props: { label: "Next" },
+    design_overrides: { buttonBackground: "#aBcD" } } as const;
+  const saved = { button: { "box.fill.colour": "#EE1111" } };
+  const bp = defaultFunnelDesign.breakpoints;
+  expect(themeLookSheet(".root", { saved }, bp)).toContain("background-color:#EE1111!important");
+  for (const levels of [{}, { saved }]) {
+    const nodes = nodesWithOldLooks([node], levels);
+    expect(renderComponent(nodes[0]!, defaultFunnelDesign)).toContain("--lg-btn-bg:#aBcD");
+    expect(partLookSheet(".root", nodes, bp, { levels })).toBe("");
+  }
+});
+
+async function correctButtonOverride(code: string) {
+  const button = parts[1]!;
+  const a = await page(button, { ...button.node, question_id: "q_test", design_overrides: { buttonBackground: code } });
+  expect(a.read()).toEqual(own("#AABBCCDD"));
+  correct(a.row(), "#1234ab");
+  await a.settle();
+  expect(a.read()).toEqual(own(blue));
+  stored(button, await a.save(), blue);
+  a.pick("Theme");
+  await a.settle();
+  expect(a.read()).toEqual(empty);
+  stored(button, a.draft());
+  expect(a.row().querySelector("input[type=text]")?.readOnly).toBe(true);
+}
+
+it("opens stored Button override #aaBBccDD for correction and removal", () => correctButtonOverride("#aaBBccDD"));
+
+// Owner: look-panel/plan-route.ts:220-221,266-267. Opt both the editor value and
+// source reads into expanding #rgba to #rrggbbaa before look/shape.ts checks it.
+// Keep the default reader for look/precedence.ts:52-61 or the theme fill above loses.
+it.fails("opens stored Button override #aBcD for correction and removal", () => correctButtonOverride("#aBcD"));
+
 function typeContent(entry: MiniNode, field: string, text: string) {
   entry.querySelector('[data-insp-tab-btn="Content"]')!.click();
   const input = entry.querySelector(`[data-insp-control="part-email/content/${field}"] [data-insp-input]`)!;
@@ -517,6 +566,26 @@ describe("held plan", () => {
     const saved = await a.save();
     stored(email, saved, success);
     expect(saved.props.placeholder).toBe("Type here");
+  });
+
+  it.each(["correct", "remove"])("b) %s a stored border and correct a stored fill within 200 ms in one Save", async action => {
+    const fill = "box.fill.colour";
+    const a = await page(email, { ...email.node, question_id: "q_test",
+      look: { input: { [email.key]: "#112233", [fill]: "#445566" } } });
+    expect(a.read()).toEqual(own("#112233"));
+    const fillRow = () => a.entry.querySelector(`[data-look-key="${fill}"]`)!;
+    expect(state(fillRow())).toEqual(own("#445566"));
+    const start = performance.now();
+    const release = await a.held(() => correct(fillRow(), blue));
+    if (action === "remove") a.pick("Theme");
+    else correct(a.row(), pink);
+    expect(performance.now() - start).toBeLessThan(200);
+    release();
+    await a.settle();
+    for (const node of [a.draft(), await a.save()]) {
+      stored(email, node, action === "remove" ? undefined : pink);
+      expect(node.look.input[fill]).toBe(blue);
+    }
   });
 
   it("b) two rows within 200 ms keep both colours", async () => {

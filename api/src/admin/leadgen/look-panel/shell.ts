@@ -229,9 +229,9 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       option(roles, "", notSet);
       control.roles.forEach(function (role: string) { option(roles, role, words(role)); });
       var hex = el("input", { type: "text", placeholder: "#RRGGBB", "aria-label": "Hex colour" });
-      hex.value = typeof value === "string" && HEX.test(value) ? value : "";
+      hex.value = typeof value === "string" && HEX.test(value) ? value.toUpperCase() : "";
       // Layout shortens literal colour options to the code. Keep this display-only choice distinct from Theme.
-      if (hex.value) option(roles, "off-theme", "Off theme · " + hex.value.toUpperCase());
+      if (hex.value) option(roles, "off-theme", "Off theme · " + hex.value);
       roles.value = hex.value ? "off-theme" : typeof value === "string" ? value : "";
       if (studioPart) {
         box.setAttribute("data-inherited", typeof greyValue === "string" ? greyValue : "");

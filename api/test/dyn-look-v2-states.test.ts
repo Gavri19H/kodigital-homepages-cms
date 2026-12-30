@@ -120,7 +120,10 @@ describe("Normal in the theme States tab", () => {
     expect(field.value).toBe("accent");
     host.querySelector("[data-look-states] [data-look-chip=Hover]")!.click();
     expect(normal.hidden).toBe(true);
-    expect(host.querySelector("[data-look-state-group=hover]")!.hidden).toBe(false);
+    const hover = host.querySelector("[data-look-state-group=hover]")!;
+    expect(hover.hidden).toBe(false);
+    expect(hover.querySelector('[data-look-key="state.hover.time_ms"]')!.textContent).toMatch(/time|duration/i);
+    expect(hover.querySelector('[data-look-key="state.hover.curve"]')!.textContent).toMatch(/curve/i);
     host.querySelector("[data-look-states] [data-look-chip=Normal]")!.click();
     expect(normal.hidden).toBe(false);
     field.value = "brand_primary";

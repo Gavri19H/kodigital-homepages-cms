@@ -94,6 +94,11 @@ for(const [i,width] of [390,1280].entries()) describe(i===0?"piece 8":"piece 9",
         await field.selectOption("brand_primary");
         await tab.locator('[data-look-chip="Hover"]').click();
         check("Pick Hover",await field.isVisible(),"Normal fill hidden",await field.isHidden());
+        // Normal holds the base rows. The transition labels live on the destination state.
+        const hover=tab.locator('[data-look-state-group="hover"]');
+        const time=await hover.locator(key("state.hover.time_ms")+":visible").innerText();
+        const curve=await hover.locator(key("state.hover.curve")+":visible").innerText();
+        check("Leave Normal for Hover",[time,curve],"change time and curve",/time|duration/i.test(time)&&/curve/i.test(curve));
         await open(kind.locator('[data-look-tab-toggle="box"]'));
         const restored=kind.locator('[data-look-tab="box"] '+fill);
         check("Return to Box",await restored.inputValue(),"brand_primary",await restored.isVisible()&&await restored.inputValue()==="brand_primary");
