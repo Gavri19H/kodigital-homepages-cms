@@ -24,6 +24,7 @@
 // 03 §3.9 hard boundaries: no framework; no localStorage (sessionStorage
 // only); no non-/lg network calls; GA4 untouched; no Listicles state.
 
+import { attr, attrIf, isArray, isEl, isInput, isStr, near, qs, qsa, setAttr, txt } from "./short";
 import {
   flattenGridChildren,
   LgStateStore,
@@ -396,7 +397,7 @@ function parseAttemptCtx(raw: unknown): { state?: string; device?: string } {
   const out: { state?: string; device?: string } = {};
   for (const key of ["state", "device"] as const) {
     const value = r[key];
-    if (typeof value === "string" && value) out[key] = value;
+    if (isStr(value) && value) out[key] = value;
   }
   return out;
 }
@@ -424,16 +425,16 @@ async function fetchAttemptOnce(funnelVariantId: string, first = false): Promise
     if (!raw || typeof raw !== "object") return null;
     const { funnel_attempt_id, signed_config_token, session_id, expires_at, ctx, page_plan, cps, cc } =
       raw as Partial<LgAttempt>;
-    if (typeof funnel_attempt_id !== "string" || !funnel_attempt_id) return null;
+    if (!isStr(funnel_attempt_id) || !funnel_attempt_id) return null;
     return {
       funnel_attempt_id,
-      signed_config_token: typeof signed_config_token === "string" ? signed_config_token : "",
-      session_id: typeof session_id === "string" && session_id ? session_id : undefined,
+      signed_config_token: isStr(signed_config_token) ? signed_config_token : "",
+      session_id: isStr(session_id) && session_id ? session_id : undefined,
       expires_at: typeof expires_at === "number" ? expires_at : undefined,
       ctx: parseAttemptCtx(ctx),
-      page_plan: Array.isArray(page_plan) && page_plan.length ? page_plan : undefined,
-      cps: Array.isArray(cps) ? cps : undefined,
-      cc: Array.isArray(cc) ? cc : undefined,
+      page_plan: isArray(page_plan) && page_plan.length ? page_plan : undefined,
+      cps: isArray(cps) ? cps : undefined,
+      cc: isArray(cc) ? cc : undefined,
     };
   } catch {
     return null;
@@ -480,7 +481,7 @@ function phoneMask(component: LgComponentConfig | null): { scaffold: string; cou
   if (phone === null || typeof phone !== "object") return null;
   const scaffold = (phone as Record<string, unknown>)["scaffold"];
   const count = (phone as Record<string, unknown>)["digit_count"];
-  return typeof scaffold === "string" && scaffold !== "" && typeof count === "number"
+  return isStr(scaffold) && scaffold !== "" && typeof count === "number"
     ? { scaffold, count }
     : null;
 }
@@ -511,6 +512,43 @@ function fillMaskScaffold(scaffold: string, digits: string): { text: string; car
   return { text, caret: caret === -1 ? text.length : caret };
 }
 
+// What a typed text is stored as (a masked phone: applyPhoneMask instead).
+// m12: ZIP-format inputs STORE the trimmed value at capture (" 90210" →
+// "90210") so the client-passing answer also passes the server's strict
+// /^\d{5}$/ — validation semantics on either side stay unchanged.
+// PC-A4 (P4b): a VALID phone stores its normal form, only on pass — an invalid
+// entry keeps the raw text so the visitor sees what they typed alongside the
+// (now visible) error. Idempotent.
+// X09 (owner, 2026-10-20 + 2026-11-08): a valid US/Canada answer on the
+// default US check (no phone_format, or the 'nanp' preset — the only
+// 'digits' contract a US number can pass) is stored as its 10
+// national digits, never with "+1"; "+1" is added per Offer field by
+// the payload Output format "Phone with country code"
+// (formatPhoneE164). The 'e164_intl' preset and custom rules keep the
+// E.164 form exactly as before (owner decision 2026-11-08).
+function asStored(component: LgComponentConfig | null, value: unknown): unknown {
+  if (!component || !isStr(value)) return value;
+  const kind = formatKindFor(component);
+  if (kind === "zip") return value.trim();
+  const us = kind === "phone" ? normalizeUsPhone(value) : null;
+  if (us === null) return value;
+  const c = (component.client_validation || {})["phone"] as { normalize?: unknown } | undefined;
+  return c && c.normalize !== "digits" ? "+1" + us : us;
+}
+
+// X131: did the visitor change this field before the script ran, or did the
+// browser put the text back? A browser that can't tell (no such property or
+// selector: it throws) counts as put back. A tap alone also makes the box the
+// active one: without one `input` event on the page nothing was typed.
+function typedIn(input: Element): boolean {
+  try {
+    return navigator.userActivation.hasBeenActive &&
+      (input === document.activeElement && (performance.eventCounts as unknown as Map<string, number> | undefined)?.get("input") !== 0 || input.matches(":user-valid,:user-invalid"));
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // §6.8 sliders — the MOVING half (R2 P4 S4b)
 //
@@ -535,11 +573,14 @@ function fillMaskScaffold(scaffold: string, digits: string): { text: string; car
 // Every numeric slider attribute is server-rendered (presets.ts always emits
 // min/max/step); `|| fallback` covers a missing attr AND an empty one.
 function attrNum(el: Element, name: string, fallback: number): number {
-  return Number(el.getAttribute(name) || fallback);
+  return Number(attr(el, name) || fallback);
 }
 
 const ARIA_NOW = "aria-valuenow";
+const AUCTION = "data-lg-auction";
 const SEL_DIAL = ".lg-range-radial-outer";
+const SEL_OTHER = "[data-lg-other-panel]";
+type Press = { timeStamp: number; clientX?: number; clientY?: number };
 
 // R2 P4 FIX-FIRST-2 (N-1): true ONLY while the dispatch in flight is an `input`
 // event — the visitor is mid-keystroke. F-1 made syncDualRange mirror the
@@ -603,14 +644,14 @@ let typing = false;
 // pair agreed on, never a raw crossing value; null = not a two-handle slider
 // (caller falls back to updateRangeDisplay).
 export function syncDualRange(wrap: Element, moved: HTMLInputElement): string | null {
-  const rail = wrap.querySelectorAll(".lg-range-input-dual") as unknown as HTMLInputElement[];
+  const rail = qsa(wrap, ".lg-range-input-dual") as unknown as HTMLInputElement[];
   const hi = rail[1];
   // A cleared from_to number field is left alone (never re-filled mid-typing).
   if (hi === undefined || moved.value === "") return null;
   const lo = rail[0] as HTMLInputElement;
   // from_to's two labelled number fields (the ONLY .lg-input inside a two-handle
   // wrapper); dual_range is handles-only, so this list is empty there.
-  const num = wrap.querySelectorAll(".lg-input") as unknown as HTMLInputElement[];
+  const num = qsa(wrap, ".lg-input") as unknown as HTMLInputElement[];
   const min = attrNum(lo, "min", 0);
   const max = attrNum(lo, "max", 100);
   const step = attrNum(lo, "step", 1);
@@ -659,7 +700,7 @@ export function syncDualRange(wrap: Element, moved: HTMLInputElement): string | 
   const span = max - min || 1;
   const pa = Math.round(((a - min) / span) * 100);
   const pb = Math.round(((b - min) / span) * 100);
-  const fs = (wrap.querySelector(".lg-range-fill") as HTMLElement).style;
+  const fs = (qs(wrap, ".lg-range-fill") as HTMLElement).style;
   fs.left = pa + "%";
   fs.width = pb - pa + "%";
   // R2 P4 FIX-FIRST (F-2): publish the two handle POSITIONS the fill was just
@@ -688,13 +729,13 @@ export function syncDualRange(wrap: Element, moved: HTMLInputElement): string | 
   // at `change` instead (FIX-FIRST-2 / N-1, see `typing`). dual_range has no
   // such field, hence the undefined test. The handle's OWN pill carries its
   // readout, byte-identical to the server's formatRangeValue (presets.ts).
-  const pill = wrap.querySelectorAll(".lg-range-handle-value");
-  const cur = wrap.getAttribute("data-currency") || "";
+  const pill = qsa(wrap, ".lg-range-handle-value");
+  const cur = attr(wrap, "data-currency") || "";
   [a, b].forEach((v, i) => {
     const s = `${v}`;
     const rl = i ? hi : lo;
     rl.value = s;
-    rl.setAttribute(ARIA_NOW, s);
+    setAttr(rl, ARIA_NOW, s);
     const nu = num[i];
     if (nu !== undefined && !(typing && nu === moved)) nu.value = s;
     (pill[i] as Element).textContent = cur + v.toLocaleString("en-US");
@@ -713,9 +754,9 @@ export function syncDualRange(wrap: Element, moved: HTMLInputElement): string | 
 // syncDualRange, which finds no `.lg-range-input-dual` rails and returns null —
 // the same answer an explicit type test gives, for fewer bytes.
 function syncSlider(input: HTMLInputElement): string | null {
-  const wrap = input.closest(".lg-range");
+  const wrap = near(input, ".lg-range");
   if (wrap === null) return null;
-  const outer = wrap.querySelector(SEL_DIAL) as HTMLElement | null;
+  const outer = qs(wrap, SEL_DIAL) as HTMLElement | null;
   if (outer === null) return syncDualRange(wrap, input);
   const min = attrNum(input, "min", 0);
   const span = attrNum(input, "max", 100) - min || 1;
@@ -742,34 +783,37 @@ interface LgAssignmentGlobal {
 }
 
 export class LgEngine {
-  readonly preview: boolean;
-  private readonly root: HTMLElement;
-  private readonly config: LgPublicConfig;
-  private readonly store: LgStateStore;
-  private readonly beacons: LgBeaconClient;
-  private readonly firedImpressions = new Set<string>();
-  private readonly debounceTimers: Record<string, ReturnType<typeof setTimeout> | undefined> = {};
-  private finalized = false;
+  declare readonly preview: boolean;
+  declare private readonly root: HTMLElement;
+  declare private readonly config: LgPublicConfig;
+  declare private readonly store: LgStateStore;
+  declare private readonly beacons: LgBeaconClient;
+  declare private readonly firedImpressions: Set<string>;
+  declare private readonly debounceTimers: Record<string, ReturnType<typeof setTimeout> | undefined>;
+  declare private finalized: boolean;
+  /*LG_DYN*/ declare private ended?: "filled" | "unfilled" | "pending" | LgAuctionResponse; // The end the visitor went back from: shown, still loading, or come since. /*END_LG_DYN*/
+  // Whether the page has moved on since the last press that could answer or continue.
+  declare private went?: boolean;
   // Only during the one mint: hold attribution and one page action until the
   // shared await in init has installed the binding and authoritative page.
-  private earlyEvents: Array<() => void> | null = [];
-  private resume?: () => void;
+  declare private earlyEvents: Array<() => void> | null;
+  declare private resume?: () => void;
   /*LG_DYN*/ declare private paidNext?: { section: LgSectionConfig; destination: string; waiting?: boolean; checking?: boolean };
   declare private dynRecheck?: Array<() => void>;
   private paidNextPending(): boolean {
     return !!(this.paidNext?.checking || (this.earlyEvents && this.paidNext?.waiting));
   } /*END_LG_DYN*/
-  private drafts: Array<[string, LgAnswerEntry]> = [];
+  declare private drafts: Array<[string, LgAnswerEntry]>;
   // 10C ctx (geo/device) captured from the /lg/attempt echo — merged into the
   // evaluation map by evalAnswers(), never persisted, never sent to /lg/auction.
-  private ctx: { state?: string; device?: string } = {};
+  declare private ctx: { state?: string; device?: string };
   // Round-4 P3a: section_public_id -> [pageIndex, slotId, reason] (a tuple —
   // byte-lean, no object-literal keys). null when the attempt carried no
   // page_plan (legacy funnel — every section counts as its own page,
   // byte-identical to pre-P3a). pageIds[pageIndex] is the page's public_id
   // (analytics dim); its length is the progress denominator.
-  private planMeta: Map<string, [number, string, string]> | null = null;
-  private pageIds: string[] = [];
+  declare private planMeta: Map<string, [number, string, string]> | null;
+  declare private pageIds: string[];
   // Round-4 P4a (D-2): the server-computed checkpoint-page anchor section ids
   // to POST /lg/ck at. Short field name (`ckpts`) — private class
   // fields compile to a `__publicField` polyfill call per occurrence (esbuild
@@ -783,12 +827,12 @@ export class LgEngine {
   // the ≤1-hop invariant means no further checkpoint is ever evaluated once
   // one has fired, so an emptied `ckpts` is both the resume-navigation input
   // AND the switched signal.
-  private ckpts: string[] = [];
+  declare private ckpts: string[];
   /*LG_DYN*/ // After a switch: the first variant, its checkpoints, the pages passed and the answers they gave.
-  private route: { from: string; ckpts: string[]; passed: string[]; answers: string } | undefined;
+  declare private route: { from: string; ckpts: string[]; passed: string[]; answers: string } | undefined;
   // After a switch the target plan's order leads, not the page's (funnels can share screens).
-  private order: number[] | undefined;
-  private reloaded: number | undefined; // The screen a reload interrupted, until the rule is asked again.
+  declare private order: number[] | undefined;
+  declare private reloaded: number | undefined; // The screen a reload interrupted, until the rule is asked again.
   private inOrder(indices: number[]): number[] {
     const { order } = this;
     return order ? indices.sort((a, b) => order.indexOf(a) - order.indexOf(b)) : indices;
@@ -799,13 +843,22 @@ export class LgEngine {
   } /*END_LG_DYN*/
 
   constructor(root: HTMLElement, config: LgPublicConfig, preview: boolean) {
+    this.firedImpressions = new Set<string>();
+    this.debounceTimers = {};
+    this.finalized = false;
+    this.earlyEvents = [];
+    this.drafts = [];
+    this.ctx = {};
+    this.planMeta = null;
+    this.pageIds = [];
+    this.ckpts = [];
     this.root = root;
     this.config = config;
     // R2 P1 §① boot-time flatten (state.ts flattenGridChildren) — BEFORE
     // anything below reads a section's components, so every reader (this
     // class's own lookups + dependencies.ts/validation.ts) sees each grid
     // child as first-class with no further changes.
-    for (const section of this.config.sections) {
+    for (const section of this.secs) {
       /*LG_DYN*/ if (__LG_DYN__) {
         // A grid can carry its own decoration as well as decorated children.
         (section as LgDynSection).lgGrids = section.components.filter(comp => comp.children);
@@ -860,14 +913,15 @@ export class LgEngine {
     // visible, so a changed field in hidden markup was restored by the browser.
     // Changed = the value differs from a fresh copy of the field as drawn. An
     // empty phone pattern a reload brought back is no entry.
-    const early: Array<[HTMLInputElement, string]> = [];
+    // X131: over a stored answer only what the visitor typed counts (`kept` = it doesn't).
+    const early: Array<[input: HTMLInputElement, value: string, kept: boolean]> = [];
     const fresh = document.createElement("p");
-    root.querySelectorAll<HTMLInputElement>(INPUT_SEL).forEach((input) => {
+    qsa<HTMLInputElement>(root, INPUT_SEL).forEach((input) => {
       const { value } = input;
       fresh.innerHTML = input.outerHTML;
       const drawn = fresh.firstElementChild as HTMLInputElement | null;
-      if (drawn && value !== drawn.value && !/^\W*_[\W_]*$/.test(value) && !input.closest("[hidden]")) {
-        early.push([input, value]);
+      if (drawn && value !== drawn.value && !/^\W*_[\W_]*$/.test(value) && !near(input, "[hidden]")) {
+        early.push([input, value, !!store.getAnswer(this.questionAt(input).field) && !typedIn(input)]);
       }
     });
     /*LG_DYN*/ if (__LG_DYN__) {
@@ -877,7 +931,7 @@ export class LgEngine {
         const evalAnswers = this.evalAnswers.bind(this);
         this.evalAnswers = () => new Proxy(evalAnswers(), {
           get(target, key) {
-            if (typeof key === "string" && key.startsWith("answer:")) return dynamic.vars(key);
+            if (isStr(key) && key.startsWith("answer:")) return dynamic.vars(key);
             return Reflect.get(target, key);
           },
         });
@@ -885,7 +939,7 @@ export class LgEngine {
         // Keep each ruled button's own verdict when the latter permits Continue.
         const applyContinue = this.applyContinueVisibility.bind(this);
         this.applyContinueVisibility = (section, el, last) => {
-          const hidden = last ? el.querySelectorAll("[data-lg-continue][data-lg-node][hidden]") : [];
+          const hidden = last ? qsa(el, "[data-lg-continue][data-lg-node][hidden]") : [];
           applyContinue(section, el, last);
           hidden.forEach(button => render.toggleHidden(button, false));
         };
@@ -898,6 +952,7 @@ export class LgEngine {
       } = {
         config,
         answers: () => store.answerValues(),
+        entry: field => store.getAnswer(field),
         recordAnswer: (field, value, questionId, host) => {
           // Named answers share the question field namespace (content-schema.ts, reserved_internal_field).
           if (!field.trim() || field.startsWith("__")) return;
@@ -912,7 +967,7 @@ export class LgEngine {
           const all = [...picks] as HTMLInputElement[];
           for (const pick of all) {
             const { questionEl, component } = this.questionAt(pick);
-            const field = pick.closest("[data-lg-field]")?.getAttribute("data-lg-field") || component?.internal_field || "";
+            const field = attrIf(near(pick, "[data-lg-field]"), "data-lg-field") || component?.internal_field || "";
             // A Make also saved the list it was picked from (vAns).
             for (const name of config.vehicle ? [field, field + "_snapshot"] : [field]) {
               const entry = answers[name];
@@ -927,14 +982,14 @@ export class LgEngine {
               all.push(...vehicleQs(root, field) as HTMLInputElement[]);
             }
             if (questionEl) render.applySelectionClasses(questionEl, value ?? []);
-            const sectionEl = pick.closest(render.SECTION_SEL);
+            const sectionEl = near(pick, render.SECTION_SEL);
             if (value !== undefined && sectionEl) render.setFieldError(sectionEl, field, null);
             if (!pick.matches(INPUT_SEL)) continue;
-            pick.value = String(value ?? pick.getAttribute("value") ?? "");
+            pick.value = "" + txt(value ?? attr(pick, "value"));
             // An Other list can't show a main choice.
             if ((pick as unknown as HTMLSelectElement).selectedIndex < 0) pick.value = "";
             // Draw a slider once, when its last control stands: a rail alone would round a typed box.
-            const controls = pick.closest(".lg-range")?.querySelectorAll(INPUT_SEL);
+            const controls = near(pick, ".lg-range")?.querySelectorAll(INPUT_SEL);
             if (controls && controls[controls.length - 1] === pick && syncSlider(pick) === null) render.updateRangeDisplay(pick);
           }
           dynamic.c("takenBack", [...keys], !!saved);
@@ -944,26 +999,26 @@ export class LgEngine {
         current: () => this.si,
         sectionEl: i => render.sectionElementAt(root, i),
         sectionValid: index => {
-          const section = this.config.sections[index];
+          const section = this.secs[index];
           if (!section) return false;
           const deps = this.dependencyState(section);
           const failures = validateSection(section.components, this.evalAnswers(), deps.components);
           if (failures.length) {
-            const sectionEl = render.sectionElementAt(this.root, index);
+            const sectionEl = render.sectionElementAt(root, index);
             if (sectionEl) this.dynWaiveNoDate(sectionEl, failures);
           }
-          return failures.length === 0;
+          return !failures.length;
         },
-        pageValid: () => this.visiblePageIndices().every(i => this.config.sections[i] === undefined || api.sectionValid(i)),
+        pageValid: () => this.visiblePageIndices().every(i => !this.secs[i] || api.sectionValid(i)),
         onRecheck: cb => { this.dynRecheck?.push(cb); },
         next: destination => {
-          const section = this.currentSection();
+          const section = this.cur;
           if (destination && section && !this.paidNextPending()) this.paidNext = { section, destination };
           this.handleContinue(root);
         },
         order: () => this.order,
         goTo: i => {
-          if (this.finalized || i === this.si || !this.visibleIndexes().includes(i)) return;
+          if ((this.finalized && !this.ended) || i === this.si || !this.visibleIndexes().includes(i)) return;
           store.pushBack(this.si);
           store.setSectionIndex(i);
           this.enterPage(null);
@@ -977,22 +1032,25 @@ export class LgEngine {
     const normalizeSection = () => {
       const visible = this.visibleIndexes();
       const next = visible.find((i) => i >= this.si);
-      store.setSectionIndex(next === undefined ? visible[visible.length - 1] || 0 : next);
+      store.setSectionIndex(next ?? (visible[visible.length - 1] || 0));
     };
     // A saved section may depend on context still in flight. Keep its place
     // for the first paint, with its component visibility evaluated as usual.
-    const savedPage = hit && this.currentSection() ? [this.si] : undefined;
+    const savedPage = hit && this.cur ? [this.si] : undefined;
     if (!savedPage) normalizeSection();
     const start = this.si;
 
     this.bindListeners();
     /*LG_DYN*/ if (__LG_DYN__) {
       // Address autocomplete rides the l1-maps pack, served only to pages with an address or ZIP question.
-      (dynamic as LgDynRuntime & { maps?: typeof wireMapsFields }).maps?.(root, { emit: (type, fields) => this.enqueue(type, this.currentSection(), fields) });
+      (dynamic as LgDynRuntime & { maps?: typeof wireMapsFields }).maps?.(root, { emit: (type, fields) => this.enqueue(type, this.cur, fields) });
     } else /*END_LG_DYN*/
-    wireMapsFields(root, { emit: (type, fields) => this.enqueue(type, this.currentSection(), fields) });
+    wireMapsFields(root, { emit: (type, fields) => this.enqueue(type, this.cur, fields) });
     // The noted entries count like entries made now, on their own screen only.
-    if (this.visiblePageIndices().includes(0)) for (const [input, value] of early) {
+    // The stored answers go in first: a slider end reads its neighbour's box.
+    this.paint();
+    if (this.visiblePageIndices().includes(0)) for (const [input, value, kept] of early) {
+      if (kept) continue;
       input.value = value;
       /*LG_DYN*/ // A secret or replaced field lost its mark at boot: only its own pack may read it.
       if (!__LG_DYN__ || input.matches(INPUT_SEL)) /*END_LG_DYN*/
@@ -1003,12 +1061,43 @@ export class LgEngine {
       } /*END_LG_DYN*/
     }
     this.enterPage(null, false, true, savedPage);
-    root.setAttribute("data-lg-ready", "1");
+    setAttr(root, "data-lg-ready", "1");
     this.exposeEngine();
-    this.replayPrehydrateQueue();
+    // The last press that could answer or continue [0], and the last one on Back [1].
+    const presses: Press[] = [];
+    this.replayPrehydrateQueue(presses);
 
     // Final flush on page exit (sendBeacon path).
     try {
+      // One press moves one screen on. The one question: does this press answer or continue a screen the visitor
+      // hasn't seen yet? Unseen = the page moved on since a press at the same place within 400 ms. A pack's own
+      // answer parts have no common mark, so a press counts as an answer unless it is named below as none.
+      // Nothing else needs it: Back, links and closing a pop-up give no answer and move no screen on,
+      // and what is typed, or a key's or screen reader's click (no detail), is meant for the screen it is on.
+      // On the window, because serve.ts takes a Continue press at the document.
+      let hold: boolean | undefined;
+      for (const click of [0, 1]) addEventListener(click ? "click" : "pointerdown", ((ev: MouseEvent) => {
+        const target = ev.target as Element;
+        // No answer: links, lists (opening one gives none by itself), typing boxes (all but range, radio, checkbox),
+        // a pop-up's own close.
+        if (click && !ev.detail || near(target, "a,select,textarea,input:not([type^=r]):not([type^=c])"
+          /*LG_DYN*/ + (__LG_DYN__ ? ",[data-lg-dyn-popup-x],[data-lg-dyn-close],[class$=backdrop]" : "") /*END_LG_DYN*/
+        )) return;
+        // Back is never held up and never the press that counts. Only its place is kept: it brings a screen too.
+        const back = near(target, "[data-lg-back]");
+        // The click of a press held up at its pointerdown is held up too, however long the finger stayed.
+        hold = !back && (click && hold || this.went && presses.some((press) => ev.timeStamp - press.timeStamp < 400 &&
+          // An early press has no place (NaN).
+          !(Math.hypot(ev.clientX - press.clientX!, ev.clientY - press.clientY!) > 40))) as boolean;
+        if (hold) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          hold = !click;
+        } else if (click) {
+          if (!back) this.went = false;
+          presses[back ? 1 : 0] = ev;
+        }
+      }) as EventListener, true);
       addEventListener("pagehide", () => beacons.flush());
       addEventListener("visibilitychange", () => {
         if (document.visibilityState === "hidden") beacons.flush();
@@ -1042,7 +1131,7 @@ export class LgEngine {
       referer: document.referrer,
       language: typeof navigator !== "undefined" ? navigator.language || "" : "",
       ...acquisitionParams(search),
-      assignment_bucket: assignmentBucket === null ? "" : String(assignmentBucket),
+      assignment_bucket: txt(assignmentBucket) + "",
     });
     const restored = attempt && hit;
     /*LG_DYN*/ if (__LG_DYN__ && restored) {
@@ -1063,7 +1152,10 @@ export class LgEngine {
       state.back_stack = [];
       // Drop the saved choices painted before the failure. enterPage below
       // repaints the fallback page with this visit's edits and defaults.
-      if (hit) render.applySelectionClasses(root, []);
+      if (hit) {
+        render.applySelectionClasses(root, []);
+        this.paint(hit.snapshot.answers);
+      }
     }
 
     // adoptSnapshot shares the saved entries. A user write replaces its
@@ -1088,11 +1180,11 @@ export class LgEngine {
     this.applyDrafts(true);
 
     /*LG_DYN*/ // A reload on a screen of the funnel an answer led to: ask the rule again from its page.
-    const shown = this.currentSection() as PopupSection | null;
+    const shown = this.cur as PopupSection | null;
     // A screen both funnels hold does not tell them apart: the switch left a mark.
     const asked = config.sections.findIndex(s => s.section_public_id === this.ckpts[this.ckpts.length - 1]);
     const marked = this.routeMark() === config.funnel_variant_id && state.back_stack.includes(asked);
-    const routed = __LG_DYN__ && restored && this.planMeta && this.ckpts.length > 0 && shown &&
+    const routed = __LG_DYN__ && restored && this.planMeta && this.ckpts.length && shown &&
       (marked || !this.planMeta.has(shown.section_public_id)) && !shown.lgPopupOpened;
     if (!restored) this.routeMark("");
     this.reloaded = routed ? this.si : undefined;
@@ -1102,7 +1194,7 @@ export class LgEngine {
     this.enterPage(null, false, this.si !== start);
     /*LG_DYN*/ if (__LG_DYN__) this.dynRecheck?.forEach(cb => cb()); /*END_LG_DYN*/
     if (restored || edits.length) this.persist();
-    const section = this.currentSection();
+    const section = this.cur;
     this.enqueue("quote_view", section);
     this.enqueue("section_view", section);
     // The views precede early input events, which in turn precede navigation.
@@ -1129,7 +1221,8 @@ export class LgEngine {
   // Retain one navigation intent and revalidate it on its original section.
   private waitForPlan(section: LgSectionConfig | null, go: () => void): boolean {
     if (!this.earlyEvents) return false;
-    this.resume = () => { if (this.currentSection() === section) go(); };
+    this.went = true;
+    this.resume = () => { if (this.cur === section) go(); };
     return true;
   }
 
@@ -1145,7 +1238,7 @@ export class LgEngine {
       const [field, entry] = pair;
       /*LG_DYN*/ deferUnselectedSlot: /*END_LG_DYN*/
       if (this.planMeta && !this.planMeta.has(entry.section_public_id)) {
-        /*LG_DYN*/ if (__LG_DYN__ && this.config.sections.some((section: PopupSection) =>
+        /*LG_DYN*/ if (__LG_DYN__ && this.secs.some((section: PopupSection) =>
           section.lgPopupOpened && section.section_public_id === entry.section_public_id)) {
           // Attached pop-ups sit outside the plan. Replay their visitor edits with the selected slots.
           break deferUnselectedSlot;
@@ -1174,6 +1267,11 @@ export class LgEngine {
 
   // The current step pointer — one read-alias for the store's section index
   // (read in ~6 places; the writer stays store.setSectionIndex).
+  /** The sections of the page. */
+  private get secs(): LgSectionConfig[] {
+    return this.config.sections;
+  }
+
   private get si(): number {
     return this.store.state.section_index;
   }
@@ -1187,8 +1285,9 @@ export class LgEngine {
     return { question_id: questionId, section_public_id: (section && section.section_public_id) || "" };
   }
 
-  private currentSection(): LgSectionConfig | null {
-    return this.config.sections[this.si] || null;
+  /** The current section. */
+  private get cur(): LgSectionConfig | null {
+    return this.secs[this.si] || null;
   }
 
   private currentSectionEl(): HTMLElement | null {
@@ -1197,20 +1296,88 @@ export class LgEngine {
 
   private sectionConfigFor(el: Element | null): LgSectionConfig | null {
     if (el === null) return null;
-    const sectionEl = el.closest(render.SECTION_SEL);
-    if (sectionEl === null) return this.currentSection();
-    const id = sectionEl.getAttribute("data-lg-section-id") || "";
-    const byId = this.config.sections.find((s) => s.section_public_id === id);
+    const sectionEl = near(el, render.SECTION_SEL);
+    if (sectionEl === null) return this.cur;
+    const id = attr(sectionEl, "data-lg-section-id") || "";
+    const byId = this.secs.find((s) => s.section_public_id === id);
     if (byId !== undefined) return byId;
-    const index = Number(sectionEl.getAttribute("data-lg-index"));
-    return this.config.sections[Number.isNaN(index) ? -1 : index] || this.currentSection();
+    const index = Number(attr(sectionEl, "data-lg-index"));
+    return this.secs[Number.isNaN(index) ? -1 : index] || this.cur;
   }
 
   private questionAt(target: Element) {
-    const questionEl = target.closest(render.QUESTION_SEL);
-    const questionId = (questionEl && questionEl.getAttribute("data-lg-question")) || "";
+    const questionEl = near(target, render.QUESTION_SEL);
+    const questionId = (questionEl && attr(questionEl, "data-lg-question")) || "";
     const section = this.sectionConfigFor(target);
-    return { questionEl, questionId, section, component: this.componentByQuestionId(section, questionId) };
+    const component = this.componentByQuestionId(section, questionId);
+    let field: string = txt(attrIf(near(target, "[data-lg-field]"), "data-lg-field") ?? component?.internal_field);
+    // PC-A2 (P4b): NameFieldsGroup carries no single internal_field, so its two
+    // sub-inputs (data-name-field="first"/"last") were captured NOWHERE — the
+    // group's answers were silently lost and its `required` never enforceable.
+    // Map the sub-input's slot to the group's configured field (props.fields,
+    // default first/last), so each sub-answer is recorded under its real field
+    // (matching the server's answers.ts fieldsOf) and validateSection's
+    // group-required check can see it. Address parts already carry their own
+    // [data-lg-field] boxes (renderAddressFieldSet), so this generic capture
+    // records them without a bridge — only the name slots need one.
+    if (field === "") {
+      const slot = attr(target, "data-name-field");
+      if (slot && component?.type === "NameFieldsGroup") {
+        const fields = component.props?.["fields"];
+        const idx = slot === "first" ? 0 : 1;
+        field = isArray(fields) && isStr(fields[idx]) ? (fields[idx] as string) : slot;
+      }
+    }
+    return { questionEl, questionId, section, component, field };
+  }
+
+  // T455: the page's boxes, lists and sliders show the stored answers,
+  // defaults included. Silent: nothing is told or stored. A field without an
+  // answer stays as it is, and so does a text that is stored as the answer
+  // already (a phone as typed). `gone` = answers the visit just lost: their
+  // fields go back to how they were drawn.
+  private paint(gone?: LgEngine["store"]["state"]["answers"]): void {
+    const sliders = new Set<Element>();
+    qsa<HTMLInputElement>(this.root, INPUT_SEL).forEach((input) => {
+      const { questionEl, component, field } = this.questionAt(input);
+      const entry = this.store.getAnswer(field);
+      const mask = phoneMask(component);
+      const wrap = near(input, ".lg-range");
+      if (
+        /*LG_DYN*/ (__LG_DYN__ && /box|radio|file/.test(input.type)) || /*END_LG_DYN*/
+        // §6.9: a masked phone always shows the fill scaffold, the EMPTY
+        // template on first entry (the visitor sees "(215) ___-____").
+        (entry ? gone && gone[field] !== entry : !mask || gone || questionEl === input) ||
+        // vehicle.ts draws its own questions.
+        (this.config.vehicle && near(input, "[data-lg-vehicle]")) ||
+        // Mid-typing a slider's box differs from its clamped answer (`typing`).
+        (!gone && !this.earlyEvents && wrap?.contains(document.activeElement))
+      ) return;
+      const answer = "" + txt(gone ? attr(input, "value") : entry?.value);
+      const shown = mask ? fillMaskScaffold(mask.scaffold, answer.replace(/\D/g, "")).text : answer;
+      const differs = input.value !== shown && (mask || asStored(component, input.value) !== answer);
+      // An emptied From / To box leaves its rail where it is.
+      if (differs && (shown || input.type !== "range")) {
+        input.value = shown;
+        // An Other list can't show a main choice.
+        if ((input as unknown as HTMLSelectElement).selectedIndex < 0) input.value = "";
+      }
+      if (wrap && (differs || (attr(input, ARIA_NOW) || answer) !== answer)) sliders.add(wrap);
+      const trigger = input.value && near(input, SEL_OTHER) && qs(questionEl!, "[data-lg-other-trigger]");
+      if (trigger) render.openOtherPanel(trigger);
+    });
+    // Drawn once all its controls stand, from the last box that holds a number:
+    // a rail alone would round a typed one.
+    sliders.forEach((wrap) => {
+      const empty: HTMLInputElement[] = [];
+      let last: HTMLInputElement | undefined;
+      qsa<HTMLInputElement>(wrap, INPUT_SEL).forEach((input) => {
+        if (input.value) last = input;
+        else empty.push(input);
+      });
+      if (last && syncSlider(last) === null) render.updateRangeDisplay(last);
+      for (const input of empty) input.value = "";
+    });
   }
 
   private sectionDims(section: LgSectionConfig | null): Record<string, unknown> {
@@ -1241,7 +1408,7 @@ export class LgEngine {
       const hit = scan(section);
       if (hit !== null) return hit;
     }
-    for (const s of this.config.sections) {
+    for (const s of this.secs) {
       const hit = scan(s);
       if (hit !== null) return hit;
     }
@@ -1285,7 +1452,7 @@ export class LgEngine {
     // mirrors the server's produces-null answer-space model (answers.ts
     // fieldsOf). Consumers of this set: buildAuctionRequest → store.auctionAnswers,
     // and persist → store.serialize.
-    const sections = this.config.sections.map((s) => ({
+    const sections = this.secs.map((s) => ({
       ...s,
       components: s.components.filter((c) => !NON_ANSWER_PRODUCING_TYPES.includes(c.type)),
     }));
@@ -1300,7 +1467,7 @@ export class LgEngine {
       // A named Scratch reveal owns an answer even though its layout has no internal_field.
       // Give the existing hidden-field projection the same owner and condition as a question.
       // In an opened pop-up it takes its own condition back, like a question beside it (L7b-23).
-      (this.config.sections as PopupSection[]).forEach((section, i) => {
+      (this.secs as PopupSection[]).forEach((section, i) => {
         const opened = section.lgPopupOpened ? section.lgPopupConditions : undefined;
         for (const part of section.components) {
           const field = (part as { dyn?: { scratch?: { saved_as?: string } } }).dyn?.scratch?.saved_as;
@@ -1337,32 +1504,32 @@ export class LgEngine {
   private bindListeners(): void {
     this.root.addEventListener("click", (raw) => {
       const target = raw.target;
-      if (!(target instanceof Element)) return;
-      const choice = target.closest(render.CHOICE_SEL);
+      if (!isEl(target)) return;
+      const choice = near(target, render.CHOICE_SEL);
       // A customizable select exposes the tapped option. Its select records the change.
       if (choice && choice.localName !== "option" && this.root.contains(choice)) {
         this.handleChoiceActivation(choice);
         return;
       }
       // §6.8 stepper: a −/＋ button steps its sibling range input.
-      const step = target.closest("[data-lg-step]");
+      const step = near(target, "[data-lg-step]");
       if (step && this.root.contains(step)) {
         this.handleStepper(step);
         return;
       }
-      const other = target.closest("[data-lg-other-trigger]");
+      const other = near(target, "[data-lg-other-trigger]");
       if (other) {
         render.openOtherPanel(other);
         return;
       }
       // F18: [data-lg-vgo] = a vehicle typed-answer box's own Continue in a
       // "Go to next" Section (presets.ts vehicleTextInput) — same path.
-      const cont = target.closest("[data-lg-continue],[data-lg-vgo]");
+      const cont = near(target, "[data-lg-continue],[data-lg-vgo]");
       if (cont) {
         this.handleContinue(cont);
         return;
       }
-      const back = target.closest("[data-lg-back]");
+      const back = near(target, "[data-lg-back]");
       if (back) {
         this.handleBack();
       }
@@ -1370,10 +1537,10 @@ export class LgEngine {
 
     const onInput = (raw: Event): void => {
       const target = raw.target;
-      if (!(target instanceof Element)) return;
+      if (!isEl(target)) return;
       // Searchable dropdown: the search box narrows its list (vehicle.ts).
       if (target.hasAttribute("data-lg-dropdown-search")) return lgSearch(target as HTMLInputElement);
-      if (target.closest(INPUT_SEL) === null) return;
+      if (near(target, INPUT_SEL) === null) return;
       // FIX-FIRST-2 (N-1): the ONE place the two dispatches differ. `input` =
       // mid-keystroke (syncDualRange must not rewrite the box under the caret);
       // `change` = the commit (blur/Enter) where it must. Cleared straight after
@@ -1393,9 +1560,9 @@ export class LgEngine {
     // never match phoneMask → the browser's native Backspace is untouched.
     this.root.addEventListener("keydown", (raw) => {
       const ev = raw as { target?: unknown; key?: string; preventDefault?: () => void };
-      if (ev.key !== "Backspace" || !(ev.target instanceof Element)) return;
-      const input = ev.target.closest(INPUT_SEL);
-      if (input === null || !(input instanceof HTMLInputElement)) return;
+      if (ev.key !== "Backspace" || !isEl(ev.target)) return;
+      const input = near(ev.target, INPUT_SEL);
+      if (input === null || !isInput(input)) return;
       const mask = phoneMask(this.questionAt(input).component);
       if (mask === null) return;
       if (ev.preventDefault !== undefined) ev.preventDefault();
@@ -1449,15 +1616,13 @@ export class LgEngine {
     this.root.addEventListener("pointerdown", (raw) => {
       const ev = raw as { target?: unknown; clientX: number; clientY: number };
       const t = ev.target;
-      const outer = t instanceof Element ? t.closest(SEL_DIAL) : null;
+      const outer = isEl(t) ? near(t, SEL_DIAL) : null;
       // EVERY pointerdown re-decides what (if anything) is being dragged, so a
       // press anywhere else releases a stale grab — the drag can never resume
       // on a dial the visitor already let go of.
       dialDrag = null;
       if (outer === null) return;
-      const input = (outer.parentElement as Element).querySelector(
-        ".lg-range-radial-input",
-      ) as HTMLInputElement;
+      const input = qs((outer.parentElement as Element), ".lg-range-radial-input") as HTMLInputElement;
       dialDrag = [outer, input];
       // The (still focusable) input becomes the keyboard control for the dial
       // the visitor just grabbed, and paints :focus-within's ring (styles.ts).
@@ -1470,18 +1635,24 @@ export class LgEngine {
     document.addEventListener("pointermove", dialTo as unknown as EventListener);
   }
 
-  private replayPrehydrateQueue(): void {
-    const queue = (window as unknown as { __LG_PREHYDRATE_QUEUE__?: Array<Element & { el?: Element }> })
+  private replayPrehydrateQueue(presses: Press[]): void {
+    const queue = (window as unknown as { __LG_PREHYDRATE_QUEUE__?: Array<Element & { el?: Element; t?: number }> })
       .__LG_PREHYDRATE_QUEUE__;
-    if (!Array.isArray(queue)) return;
+    if (!isArray(queue)) return;
     for (const item of queue.splice(0)) {
       // The inline stub queues `{el, t}` (serve.ts LEADGEN_PREHYDRATE_JS);
       // a bare Element stays tolerated.
       const el = item.el || item;
-      const choice = el.closest(render.CHOICE_SEL);
-      if (choice !== null) this.handleChoiceActivation(choice);
-      else if (el.closest("[data-lg-continue]") !== null) this.handleContinue(el);
-      else if (el.closest("[data-lg-other-trigger]") !== null) render.openOtherPanel(el);
+      // The stub notes the wall clock, events carry the page's own: only the press's age crosses over. An age
+      // no press on this page can have means that the wall clock was set meanwhile: then it counts from now.
+      const now = performance.now();
+      const then = now - Date.now() + item.t!;
+      presses[0] = { timeStamp: then > 0 && then < now ? then : now };
+      this.went = false;
+      const choice = near(el, render.CHOICE_SEL);
+      if (choice) this.handleChoiceActivation(choice);
+      else if (near(el, "[data-lg-continue]")) this.handleContinue(el);
+      else if (near(el, "[data-lg-other-trigger]")) render.openOtherPanel(el);
     }
   }
 
@@ -1500,7 +1671,7 @@ export class LgEngine {
     let lastInPage: number | undefined;
     for (const i of pageIndices) if (visible.indexOf(i) !== -1) lastInPage = i;
     for (const i of pageIndices) {
-      const section = this.config.sections[i];
+      const section = this.secs[i];
       const sectionEl = section !== undefined ? render.sectionElementAt(this.root, i) : null;
       if (section === undefined || sectionEl === null) continue;
       render.applyComponentVisibility(sectionEl, this.dependencyState(section).components);
@@ -1551,7 +1722,7 @@ export class LgEngine {
     value: unknown,
     meta: { question_id: string; section_public_id: string },
   ): unknown {
-    const asks = q && q.getAttribute("data-lg-vehicle");
+    const asks = q && attr(q, "data-lg-vehicle");
     if (!asks) return value;
     const store = this.store;
     const v = this.config.vehicle;
@@ -1571,7 +1742,7 @@ export class LgEngine {
 
   private clearVehicleDependents(field: string): void {
     for (const question of vehicleQs(this.root, field)) {
-      delete this.store.state.answers[question.getAttribute("data-lg-field") || ""];
+      delete this.store.state.answers[attr(question, "data-lg-field") || ""];
     }
   }
 
@@ -1594,9 +1765,8 @@ export class LgEngine {
   private handleChoiceActivation(choiceEl: Element): void {
     const { questionEl, questionId, section, component } = this.questionAt(choiceEl);
     const internalField =
-      component?.internal_field ??
-      choiceEl.closest("[data-lg-field]")?.getAttribute("data-lg-field") ??
-      "";
+      txt(component?.internal_field ??
+      attrIf(near(choiceEl, "[data-lg-field]"), "data-lg-field"));
     if (internalField === "") return;
 
     // Typed value: the attribute is a string; the config round-trips the
@@ -1631,7 +1801,7 @@ export class LgEngine {
     // vs-string was never the broken case); leadgen-p4a-behavior.spec.ts /
     // the p4c-rules spec's leg 4 prove the previously-stuck boolean-picker-
     // vs-live-click case now reveals live.
-    const attrValue = choiceEl.getAttribute("data-lg-choice") || "";
+    const attrValue = attr(choiceEl, "data-lg-choice") || "";
     const choiceConfig = component?.choices?.find((c) => String(c.value) === attrValue);
     let value: unknown = choiceConfig !== undefined ? choiceConfig.value : attrValue;
 
@@ -1639,7 +1809,7 @@ export class LgEngine {
     const multi = component?.answer_type === "array" || component?.props?.["multiple"] === true;
     if (multi) {
       const existing = this.store.getAnswer(internalField)?.value;
-      const list = Array.isArray(existing) ? [...existing] : [];
+      const list = isArray(existing) ? [...existing] : [];
       const pos = list.findIndex((v) => v === value);
       if (pos === -1) list.push(value);
       else list.splice(pos, 1);
@@ -1652,7 +1822,7 @@ export class LgEngine {
     /*LG_DYN*/ if (__LG_DYN__) {
       // Clear a shown error only for a nonempty selection that meets the field's rules.
       if (multi && questionEl?.classList.contains(render.ERROR_CLASS) && validateValue(component, value, true).length === 0) {
-        const sectionEl = choiceEl.closest(render.SECTION_SEL);
+        const sectionEl = near(choiceEl, render.SECTION_SEL);
         if (sectionEl !== null) render.setFieldError(sectionEl, internalField, null);
       }
       dynamic.c("answer", (component && component.question_key) || internalField, value);
@@ -1667,17 +1837,17 @@ export class LgEngine {
       // selector "[data-lg-other-panel] [data-lg-input]" never matched it, so the
       // reset silently no-op'd on the live funnel). No-op for a question with no
       // [data-lg-other-panel].
-      const otherSel = questionEl.querySelector("[data-lg-other-panel]");
+      const otherSel = qs(questionEl, "[data-lg-other-panel]");
       if (otherSel !== null && "value" in otherSel) (otherSel as { value: string }).value = "";
     }
     this.afterAnswerMutation();
 
     this.enqueue("answer_click", section, {
       question_id: questionId,
-      question_key: component?.question_key ?? "",
+      question_key: txt(component?.question_key),
       internal_field: internalField,
-      answer_id: choiceConfig?.analytics_id ?? "",
-      answer_value_normalized: Array.isArray(value) ? value.map(String).join(",") : String(value),
+      answer_id: txt(choiceConfig?.analytics_id),
+      answer_value_normalized: isArray(value) ? value.map(String).join(",") : String(value),
       answer_source: write.entry.answer_source,
     });
 
@@ -1704,7 +1874,7 @@ export class LgEngine {
         (c, i) =>
           (c.internal_field || "") !== "" && deps.components[i]?.visible === true,
       );
-      if (interactive.length === 1 && this.sectionPassesAt(this.config.sections.indexOf(section), section)) {
+      if (interactive.length === 1 && this.sectionPassesAt(this.secs.indexOf(section), section)) {
         /*LG_DYN*/ if (__LG_DYN__) {
           if (this.paidNextPending()) return;
           if (!this.earlyEvents && dynamic.c("beforeNext", this.si) === false) return;
@@ -1740,16 +1910,16 @@ export class LgEngine {
   // path so the value records + the value text/fill + aria-valuenow update
   // exactly like a drag. data-lg-step = "dec" | "inc".
   private handleStepper(stepEl: Element): void {
-    const input = stepEl.closest(render.QUESTION_SEL)?.querySelector(INPUT_SEL);
-    if (!(input instanceof HTMLInputElement)) return;
+    const input = near(stepEl, render.QUESTION_SEL)?.querySelector(INPUT_SEL);
+    if (!isInput(input)) return;
     const step = attrNum(input, "step", 1) || 1;
     const min = attrNum(input, "min", 0);
     const max = attrNum(input, "max", 100);
     // A NaN/blank current value lands on min (`NaN >= min` is false), exactly
     // as the pre-S4b Number.isFinite ladder did.
-    const n = Number(input.value) + (stepEl.getAttribute("data-lg-step") === "dec" ? -step : step);
+    const n = Number(input.value) + (attr(stepEl, "data-lg-step") === "dec" ? -step : step);
     /*LG_DYN*/ if (__LG_DYN__) {
-      if (input.closest(render.QUESTION_SEL)?.hasAttribute("data-l1-number-stepper")) {
+      if (near(input, render.QUESTION_SEL)?.hasAttribute("data-l1-number-stepper")) {
         let next = min;
         if (input.value.trim() && Number.isFinite(Number(input.value))) {
           const [stepDigits, stepPower = "0"] = String(step).split("e");
@@ -1776,13 +1946,13 @@ export class LgEngine {
   private pageIndicesFor(sectionId: string): number[] {
     const meta = this.planMeta;
     if (meta === null) {
-      const i = this.config.sections.findIndex((s) => s.section_public_id === sectionId);
+      const i = this.secs.findIndex((s) => s.section_public_id === sectionId);
       return i === -1 ? [] : [i];
     }
     const anchor = meta.get(sectionId);
     if (!anchor) return [];
     const out: number[] = [];
-    this.config.sections.forEach((section, index) => {
+    this.secs.forEach((section, index) => {
       const slot = meta.get(section.section_public_id);
       if (slot && slot[0] === anchor[0]) out.push(index);
     });
@@ -1791,7 +1961,7 @@ export class LgEngine {
   }
 
   private currentPageIndices(): number[] {
-    const indices = this.pageIndicesFor(this.currentSection()?.section_public_id ?? "");
+    const indices = this.pageIndicesFor(txt(this.cur?.section_public_id));
     return indices.length > 0 ? indices : [this.si];
   }
 
@@ -1825,8 +1995,8 @@ export class LgEngine {
   private applyCtaVerdict(cc: string[]): void {
     render.applyComponentVisibility(
       this.root,
-      Array.from(this.root.querySelectorAll("[data-lg-cta-condition]"), (el) => {
-        const id = el.getAttribute("data-lg-node") || "";
+      Array.from(qsa(this.root, "[data-lg-cta-condition]"), (el) => {
+        const id = attr(el, "data-lg-node") || "";
         return { question_id: id, visible: cc.includes(id) };
       }),
     );
@@ -1859,10 +2029,11 @@ export class LgEngine {
     const store = this.store;
     const cfg = this.config;
     const ov = cfg.funnel_variant_id; // the ORIGIN variant — read once, reused below
-    const sec = this.currentSection();
+    const sec = this.cur;
     /*LG_DYN*/ const paid = __LG_DYN__ ? this.paidNext : undefined; /*END_LG_DYN*/
     const st = store.state;
     let out: LgCheckpointResult | null = null;
+    this.went = true;
     // `currentSection()` is always the page's ANCHOR when entered (P3a
     // same-screen-page model — store.setSectionIndex is set to the page's
     // FIRST visible section) — a direct section-id membership check, no
@@ -1906,6 +2077,9 @@ export class LgEngine {
     // becomes evaluable at all (v1 semantics, see runtime-routes.ts).
     if (out !== null && out.cc !== undefined) this.applyCtaVerdict(out.cc);
     if (out === null || out.sw !== true) {
+      // Another press has moved the page on, or back, in the meantime. A switch is
+      // carried out all the same: the server has recorded it.
+      if (this.cur !== sec) return;
       /*LG_DYN*/ if (paid && paid !== this.paidNext) return; /*END_LG_DYN*/
       this.advance();
       return;
@@ -1986,29 +2160,8 @@ export class LgEngine {
 
   // `early` = entered before the script ran: true when that is the stored answer already.
   private handleInputEvent(target: Element, early?: boolean): boolean | void {
-    const input = target.closest(INPUT_SEL) || target;
-    const fieldEl = input.closest("[data-lg-field]");
-    const { questionEl, questionId, section, component } = this.questionAt(input);
-    let internalField =
-      fieldEl?.getAttribute("data-lg-field") ?? component?.internal_field ?? "";
-    // PC-A2 (P4b): NameFieldsGroup carries no single internal_field, so its two
-    // sub-inputs (data-name-field="first"/"last") were captured NOWHERE — the
-    // group's answers were silently lost and its `required` never enforceable.
-    // Map the sub-input's slot to the group's configured field (props.fields,
-    // default first/last), so each sub-answer is recorded under its real field
-    // (matching the server's answers.ts fieldsOf) and validateSection's
-    // group-required check can see it. Address parts already carry their own
-    // [data-lg-field] boxes (renderAddressFieldSet), so this generic capture
-    // records them without a bridge — only the name slots need one.
-    if (internalField === "") {
-      const slot = input.getAttribute("data-name-field");
-      if ((slot === "first" || slot === "last") && component?.type === "NameFieldsGroup") {
-        const fields = component.props?.["fields"];
-        const idx = slot === "first" ? 0 : 1;
-        const mapped = Array.isArray(fields) && typeof fields[idx] === "string" ? (fields[idx] as string) : slot;
-        internalField = mapped;
-      }
-    }
+    const input = near(target, INPUT_SEL) || target;
+    const { questionEl, questionId, section, component, field: internalField } = this.questionAt(input);
     if (internalField === "") return;
 
     const { type, checked, value: text } = input as HTMLInputElement;
@@ -2022,45 +2175,19 @@ export class LgEngine {
     // render.updateRangeDisplay below MUST be skipped — it would rewrite the
     // fill's width from one handle and collapse the span.
     let dual: string | null = null;
-    if (input instanceof HTMLInputElement) {
+    if (isInput(input)) {
       dual = syncSlider(input);
       if (dual !== null) value = dual;
     }
 
-    // m12: ZIP-format inputs STORE the trimmed value at capture (" 90210" →
-    // "90210") so the client-passing answer also passes the server's strict
-    // /^\d{5}$/ — validation semantics on either side stay unchanged.
-    if (component !== null && typeof value === "string" && formatKindFor(component) === "zip") {
-      value = value.trim();
-    }
-    // PC-A4 (P4b): a VALID phone stores its E.164 normal form ("(415) 555-1234"
-    // → "+14155551234") so the recorded/submitted answer is canonical. Only on
-    // pass — an invalid entry keeps the raw text so the visitor sees what they
-    // typed alongside the (now visible) error. Idempotent (E.164 re-normalizes
-    // to itself); prior stored answers are untouched (never re-captured).
-    if (component !== null && typeof value === "string" && formatKindFor(component) === "phone") {
-      const mask = phoneMask(component);
-      if (mask !== null && input instanceof HTMLInputElement) {
-        // §6.9: an authored mask drives the FILL UX — reformat the scaffold,
-        // park the caret at the first empty slot, and RECORD THE RAW DIGITS
-        // (never the scaffold display, never E.164): the compiled ^\d{n}$
-        // contract gates completeness on exactly this raw digit string.
-        value = this.applyPhoneMask(input, mask, value);
-      } else {
-        // X09 (owner, 2026-10-20 + 2026-11-08): a valid US/Canada answer on the
-        // default US check (no phone_format, or the 'nanp' preset — the only
-        // 'digits' contract a US number can pass) is stored as its 10
-        // national digits, never with "+1"; "+1" is added per Offer field by
-        // the payload Output format "Phone with country code"
-        // (formatPhoneE164). The 'e164_intl' preset and custom rules keep the
-        // E.164 form exactly as before (owner decision 2026-11-08).
-        const us = normalizeUsPhone(value);
-        if (us !== null) {
-          const c = (component.client_validation || {})["phone"] as { normalize?: unknown } | undefined;
-          value = c && c.normalize !== "digits" ? "+1" + us : us;
-        }
-      }
-    }
+    const mask = phoneMask(component);
+    // §6.9: an authored mask drives the FILL UX — reformat the scaffold,
+    // park the caret at the first empty slot, and RECORD THE RAW DIGITS
+    // (never the scaffold display, never E.164): the compiled ^\d{n}$
+    // contract gates completeness on exactly this raw digit string.
+    value = mask && isInput(input)
+      ? this.applyPhoneMask(input, mask, text)
+      : asStored(component, value);
 
     if (early && "" + this.store.answerValues()[internalField] === "" + value) return true;
     const meta = this.answerMeta(questionId, section);
@@ -2071,7 +2198,7 @@ export class LgEngine {
     } /*END_LG_DYN*/
     // S2-3 (register §C): a range slider moves its own visible value text +
     // filled track live as it is dragged (input fires continuously).
-    if (input instanceof HTMLInputElement && input.type === "range" && dual === null) {
+    if (isInput(input) && input.type === "range" && dual === null) {
       render.updateRangeDisplay(input);
     }
     // §6.8: keep aria-valuenow live on EVERY slider handle — updateRangeDisplay
@@ -2079,32 +2206,35 @@ export class LgEngine {
     // a number input outside a .lg-range) is stamped here so assistive tech
     // always reads the current value (role=slider + aria-valuemin/max are
     // server-static; aria-valuenow is the one dynamic axis the engine owns).
-    if (input.getAttribute("role") === "slider") {
-      input.setAttribute(ARIA_NOW, String(value));
+    if (attr(input, "role") === "slider") {
+      setAttr(input, ARIA_NOW, String(value));
     }
     // §6.5: an authored "Other" select records like a base choice; picking it
     // must DESELECT every base choice. The other value is unique vs the base
     // values (save-gate), so applySelectionClasses(value) clears them all.
     // Scoped to the panel's own question; no-op for any non-Other input.
-    const other = questionEl !== null && input.closest("[data-lg-other-panel]") !== null;
+    const other = questionEl !== null && near(input, SEL_OTHER) !== null;
     if (other) render.applySelectionClasses(questionEl as Element, value);
     // Editing clears the field's stale error immediately — the INPUT's own
     // section (same-screen pages: not necessarily this.si's anchor section).
-    const sectionEl = input.closest(render.SECTION_SEL);
+    const sectionEl = near(input, render.SECTION_SEL);
     if (sectionEl !== null) render.setFieldError(sectionEl, internalField, null);
     this.afterAnswerMutation();
 
-    // Debounced answer_change (§3.5.3).
-    clearTimeout(this.debounceTimers[internalField]);
-    this.debounceTimers[internalField] = setTimeout(() => {
-      this.enqueue("answer_change", section, {
-        question_id: questionId,
-        question_key: component?.question_key ?? "",
-        internal_field: internalField,
-        answer_value_normalized: String(this.store.getAnswer(internalField)?.value ?? ""),
-        answer_source: write.entry.answer_source,
-      });
-    }, ANSWER_CHANGE_DEBOUNCE_MS);
+    // Debounced answer_change (§3.5.3). One change, one event: leaving the
+    // box reports the value once more, which is no change (T455).
+    if (write.transition !== "unchanged") {
+      clearTimeout(this.debounceTimers[internalField]);
+      this.debounceTimers[internalField] = setTimeout(() => {
+        this.enqueue("answer_change", section, {
+          question_id: questionId,
+          question_key: txt(component?.question_key),
+          internal_field: internalField,
+          answer_value_normalized: String(txt(this.store.getAnswer(internalField)?.value)),
+          answer_source: write.entry.answer_source,
+        });
+      }, ANSWER_CHANGE_DEBOUNCE_MS);
+    }
 
     // F18: a pick from an "Other" list advances a "Go to next" Section exactly
     // like a card tap — on the select's `change` only (a <select> also fires
@@ -2115,8 +2245,8 @@ export class LgEngine {
   // ----- validation + navigation (§3.5.4–5) --------------------------------
   /*LG_DYN*/ private dynWaiveNoDate(sectionEl: Element, failures: LgSectionValidationFailure[]): void {
     // The pack marks only an explicitly checked No specific date row for this visit.
-    sectionEl.querySelectorAll("[data-l1-no-date]").forEach(choice => {
-      const id = choice.querySelector('input[type="date"]')?.getAttribute("data-lg-question");
+    qsa(sectionEl, "[data-l1-no-date]").forEach(choice => {
+      const id = attrIf(qs(choice, 'input[type="date"]'), "data-lg-question");
       const required = failures.findIndex(failure => failure.question_id === id && failure.code === "required");
       if (required !== -1) failures.splice(required, 1);
     });
@@ -2162,27 +2292,27 @@ export class LgEngine {
   // field across the page in one pass, not one section at a time.
   private handleContinue(button: Element, replay = false): void {
     /*LG_DYN*/ if (__LG_DYN__ && this.paidNextPending()) return; /*END_LG_DYN*/
-    const section = this.currentSection();
+    const section = this.cur;
     if (!replay) this.enqueue("continue_click", section);
     let allPass = true;
     for (const i of this.visiblePageIndices()) {
-      const section = this.config.sections[i];
+      const section = this.secs[i];
       if (section === undefined) continue;
       if (!this.sectionPassesAt(i, section)) allPass = false;
     }
     /*LG_DYN*/ if (__LG_DYN__ && allPass && this.earlyEvents && this.paidNext) this.paidNext.waiting = true; /*END_LG_DYN*/
     if (!allPass || this.waitForPlan(section, () => {
       // A newly revealed sibling can own Continue now, or ctx can hide it.
-      if (!button.closest("[hidden]")) this.handleContinue(button, true);
+      if (!near(button, "[hidden]")) this.handleContinue(button, true);
     })) return;
     /*LG_DYN*/ if (__LG_DYN__) {
       if (dynamic.c("beforeNext", this.si) === false) return;
       // Walk controller.ts:3245–3256 starts the password save on a valid form submit.
       const quote = (this.config as LgPublicConfig & { dyn?: { quote?: { connectors?: PublicConnectorsPlan } } }).dyn?.quote;
       const taps = quote?.connectors?.m.button_tapped;
-      const submit = taps && button.closest("[data-lg-continue]");
-      const part = submit?.getAttribute("data-question-id");
-      const screen = submit?.closest(render.SECTION_SEL)?.getAttribute("data-lg-section-id") ?? section?.section_public_id;
+      const submit = taps && near(button, "[data-lg-continue]");
+      const part = attrIf(submit, "data-question-id");
+      const screen = attrIf(submit?.closest(render.SECTION_SEL), "data-lg-section-id") ?? section?.section_public_id;
       if (submit && part && screen && taps?.some(cell => {
         if (cell.op !== "set_password" || (cell.r?.screens?.length && !cell.r.screens.includes(screen)) ||
           (cell.r?.parts?.length && !cell.r.parts.includes(part))) return false;
@@ -2191,11 +2321,11 @@ export class LgEngine {
         if (!source || !("template" in source)) return false;
         const picked = Object.values(source.spans).map(span => span.var);
         const namesFor = (dynamic as LgDynRuntime & { answerRefNames?: (input: LgComponentConfig) => string[] }).answerRefNames;
-        return this.visiblePageIndices().some(i => flattenGridChildren(this.config.sections[i]!.components)
+        return this.visiblePageIndices().some(i => flattenGridChildren(this.secs[i]!.components)
           .some(input => namesFor?.(input).some(name => picked.includes("answer:" + name))));
       })) {
         dynamic.emit("button_tapped", { section: screen, part, action: "continue",
-          label: (submit.querySelector(".lg-btn-label") ?? submit).textContent ?? "" });
+          label: txt((qs(submit, ".lg-btn-label") ?? submit).textContent) });
       }
     } /*END_LG_DYN*/
     // Round-4 P4a (D-2): a routing-enabled funnel (checkpoint pages present)
@@ -2213,14 +2343,24 @@ export class LgEngine {
   // referrer is same-origin AND this is not the Studio preview iframe.
   private historyFallbackArmed(): boolean {
     if (this.preview) return false;
-    if (this.root.querySelector('[data-history-fallback="true"]') === null) return false;
+    if (qs(this.root, '[data-history-fallback="true"]') === null) return false;
     return sameOriginReferrer();
   }
 
   private handleBack(): void {
-    if (this.waitForPlan(this.currentSection(), () => this.handleBack())) return;
+    if (this.waitForPlan(this.cur, () => this.handleBack())) return;
     /*LG_DYN*/ if (__LG_DYN__) {
       if (dynamic.c("back")) return;
+      const { root } = this;
+      // From the end: the last screen is still the current one.
+      const end = attr(root, AUCTION);
+      if (this.finalized && end && end !== "error") {
+        this.ended = end as "filled";
+        for (const name of ["data-lg-complete", AUCTION]) root.removeAttribute(name);
+        this.enterPage("back");
+        this.persist();
+        return;
+      }
     } /*END_LG_DYN*/
     const previous = this.store.popBack();
     if (previous === undefined) {
@@ -2246,7 +2386,7 @@ export class LgEngine {
   // page. A single-section/legacy page's "structural last index" is just
   // itself, so this is byte-identical to the pre-amendment per-section walk.
   private advance(): void {
-    const section = this.currentSection();
+    const section = this.cur;
     const current = this.si;
     this.enqueue("section_continue", section, {
       continued_to_next_section: true,
@@ -2257,7 +2397,9 @@ export class LgEngine {
     const pageIndices = this.currentPageIndices();
     const lastOfPage = pageIndices[pageIndices.length - 1] ?? current;
     /*LG_DYN*/ const { order } = this; /*END_LG_DYN*/
-    const nextIndex = this.visibleIndexes().find((i) => /*LG_DYN*/ __LG_DYN__ && order ? order.indexOf(i) > order.indexOf(lastOfPage) : /*END_LG_DYN*/ i > lastOfPage);
+    const nextIndex = this.visibleIndexes().find((i) =>
+      /*LG_DYN*/ __LG_DYN__ && order ? order.indexOf(i) > order.indexOf(lastOfPage) : /*END_LG_DYN*/
+      i > lastOfPage);
 
     if (nextIndex === undefined) {
       // §3.5.6: advancing past the LAST visible PAGE — and never before —
@@ -2269,7 +2411,7 @@ export class LgEngine {
     /*LG_DYN*/ if (destination) {
       const visible = this.visibleIndexes();
       const target = visible.find(i => {
-        const section = this.config.sections[i]!;
+        const section = this.secs[i]!;
         return section.section_public_id === destination && !("display_mode" in section && section.display_mode === "popup");
       });
       // A named section can be a sibling on a same-screen page. Enter at its
@@ -2297,11 +2439,13 @@ export class LgEngine {
     focus = true,
     visibleInPage = this.visiblePageIndices(),
   ): void {
-    /*LG_DYN*/ if (__LG_DYN__ && this.paidNext && this.currentSection() !== this.paidNext.section) this.paidNext = undefined; /*END_LG_DYN*/
+    /*LG_DYN*/ if (__LG_DYN__ && this.paidNext && this.cur !== this.paidNext.section) this.paidNext = undefined; /*END_LG_DYN*/
     for (const i of visibleInPage) {
-      const section = this.config.sections[i];
+      const section = this.secs[i];
       if (section !== undefined) this.applySectionDefaults(section);
     }
+    // Before the sections show: the packs read their fields then.
+    this.paint();
 
 /*LG_DYN*/ if (__LG_DYN__) {
       // Boot paints twice. A goTo can also target a sibling already on this screen.
@@ -2311,7 +2455,7 @@ export class LgEngine {
     const [first] = shownEls;
     for (let k = 0; k < visibleInPage.length; k++) {
       const i = visibleInPage[k];
-      const section = i !== undefined ? this.config.sections[i] : undefined;
+      const section = i !== undefined ? this.secs[i] : undefined;
       const sectionEl = shownEls[k];
       if (section === undefined || sectionEl === undefined) continue;
       render.applyComponentVisibility(sectionEl, this.dependencyState(section).components);
@@ -2326,25 +2470,8 @@ export class LgEngine {
         const field = component.internal_field;
         if (field === undefined || field === "") continue;
         const entry = this.store.getAnswer(field);
-        const questionEl = sectionEl.querySelector(
-          `[data-lg-question="${component.question_id.replace(/["\\\]]/g, "\\$&")}"]`,
-        );
+        const questionEl = qs(sectionEl, `[data-lg-question="${component.question_id.replace(/["\\\]]/g, "\\$&")}"]`);
         if (questionEl === null) continue;
-        // §6.9: a masked phone always shows the fill scaffold — the EMPTY
-        // template on first entry, or the recorded raw digits re-filled on
-        // restore/back-nav (the visitor sees "(215) ___-____", never a bare
-        // "215"). Legacy phones (no mask) fall through unchanged (L-192).
-        const mask = phoneMask(component);
-        if (mask !== null) {
-          const inputEl = questionEl.querySelector(INPUT_SEL);
-          if (inputEl instanceof HTMLInputElement) {
-            const filled = fillMaskScaffold(
-              mask.scaffold,
-              String(entry?.value ?? "").replace(/\D/g, ""),
-            ).text;
-            if (inputEl.value !== filled) inputEl.value = filled;
-          }
-        }
         // E1-NEW-4 (register §E.2): paint the selected state for ANY answered
         // question on entry (restored OR default_applied). The old `component
         // .choices !== undefined` guard skipped TwoButtonYesNo — config-dto
@@ -2370,6 +2497,7 @@ export class LgEngine {
       this.root,
       this.store.state.back_stack.length > 0 || this.historyFallbackArmed(),
     );
+    if (focus) this.went = true;
     if (focus && first && first.isConnected) render.focusSection(first);
 /*LG_DYN*/ if (__LG_DYN__) {
       if (openingScreen) window.scrollTo?.({ top: 0, behavior: "instant" });
@@ -2379,7 +2507,7 @@ export class LgEngine {
     this.updateProgressUi();
     if (fireView) {
       for (const i of visibleInPage) {
-        this.enqueue("section_view", this.config.sections[i] || null, nav ? { nav } : undefined);
+        this.enqueue("section_view", this.secs[i] || null, nav ? { nav } : undefined);
       }
     }
   }
@@ -2400,7 +2528,7 @@ export class LgEngine {
       if (write !== null && !this.earlyEvents) {
         this.enqueue("answer_default_applied", section, {
           question_id: component.question_id,
-          question_key: component.question_key ?? "",
+          question_key: txt(component.question_key),
           internal_field: field,
           answer_value_normalized: String(write.entry.value),
           answer_source: "default_applied",
@@ -2418,7 +2546,7 @@ export class LgEngine {
   private updateProgressUi(): void {
     const visible = this.visibleIndexes();
     const pos = visible.indexOf(this.si);
-    const section = this.currentSection();
+    const section = this.cur;
     // `||`/explicit checks not `?.`/`??` (this file's es2019 build target
     // transpiles chained `?.`/`??` into far costlier ternary chains; this is
     // a 3-link chain).
@@ -2440,7 +2568,7 @@ export class LgEngine {
   private buildAuctionRequest(): LgAuctionRequest {
     const hidden = this.hiddenFields();
     const versions: Record<string, string> = {};
-    for (const section of this.config.sections) {
+    for (const section of this.secs) {
       versions[section.section_public_id] = section.answer_mapping_version;
     }
     // P4a (D-2): a checkpoint SWITCH already overwrote config's binding fields
@@ -2461,7 +2589,21 @@ export class LgEngine {
   }
 
   private async finalize(): Promise<void> {
-    if (this.finalized) return; // §3.6 the auction call happens exactly once
+    this.went = true;
+    if (this.finalized) { // §3.6 the auction call happens exactly once
+      /*LG_DYN*/ const { ended } = this;
+      if (__LG_DYN__ && ended) {
+        // Back from the end and on again: the same end, nothing is sent. The packs know the end by "pending".
+        this.ended = undefined;
+        setAttr(this.root, AUCTION, "pending");
+        if (!isStr(ended)) this.completeWithAuction(ended, true);
+        else if (ended !== "pending") {
+          render.showCompletionState(this.root, ended);
+          this.store.clearPersisted();
+        }
+      } /*END_LG_DYN*/
+      return;
+    }
     this.finalized = true;
     this.store.setAuction({ status: "pending" });
     // OWNER 2026-09-16 — the buffering screen. `pending` was a STORE-ONLY state:
@@ -2475,7 +2617,7 @@ export class LgEngine {
     // the §3.5.8 retries. Both exits below overwrite this attribute, which is
     // what takes the screen back down — on the error exit that also restores
     // the visitor's own page, with no DOM work and no re-fired section_view.
-    this.root.setAttribute("data-lg-auction", "pending");
+    setAttr(this.root, AUCTION, "pending");
 
     if (this.preview) {
       // 09 §9.1: the auction call is DISABLED in preview; the would-fire
@@ -2506,8 +2648,9 @@ export class LgEngine {
       // and puts the visitor's own page back, so the notice lands in a VISIBLE
       // section (a blank page is exactly what §3.5.8 exists to prevent).
       this.store.setAuction({ status: "error" });
-      this.root.setAttribute("data-lg-auction", "error");
+      setAttr(this.root, AUCTION, "error");
       render.showRuntimeNotice(this.currentSectionEl() || this.root, FRIENDLY_ERROR);
+      /*LG_DYN*/ this.ended = undefined; /*END_LG_DYN*/
       this.finalized = outcome.kind === "tampered"; // network errors may retry via Continue
       return;
     }
@@ -2515,7 +2658,10 @@ export class LgEngine {
     this.completeWithAuction(outcome.response);
   }
 
-  private completeWithAuction(response: LgAuctionResponse): void {
+  private completeWithAuction(
+    response: LgAuctionResponse,
+    /*LG_DYN*/ told?: boolean, /*END_LG_DYN*/
+  ): void {
     const filled = response.unfilled !== true && response.banners_html !== "";
     this.store.setAuction({
       status: filled ? "filled" : "unfilled",
@@ -2523,18 +2669,26 @@ export class LgEngine {
       ...(response.banner_render_id !== "" ? { banner_render_id: response.banner_render_id } : {}),
     });
 
+    /*LG_DYN*/ // The visitor went back meanwhile: the end waits for the next Continue, only its event goes now.
+    const away = __LG_DYN__ && this.ended;
+    if (away) this.ended = response;
+    else /*END_LG_DYN*/
     // A funnel redirect rule matched (`go`): no banners by design, so the
     // buffering screen stays up until the navigation below — this used to show
     // an empty results page and never leave it.
     if (!response.go) render.showCompletionState(this.root, filled ? "filled" : "unfilled");
-    const mount = filled ? render.injectBanners(this.root, response.banners_html) : null;
+    const mount = filled
+      /*LG_DYN*/ && !away /*END_LG_DYN*/
+      ? render.injectBanners(this.root, response.banners_html) : null;
 
     // §3.5.6: quote_complete fires when the auction response is received —
     // filled or unfilled. State is cleared on quote_complete (§3.2 state row).
+    /*LG_DYN*/ if (!told) /*END_LG_DYN*/
     this.beacons.enqueue("quote_complete", {
       auction_result_id: response.auction_result_id,
       banner_render_id: response.banner_render_id,
     });
+    /*LG_DYN*/ if (away) return; /*END_LG_DYN*/
     this.store.clearPersisted();
     // The queued beacons flush on pagehide (sendBeacon), so leaving now keeps
     // the quote_complete above. replace(), not assign(): the redirect stands
@@ -2595,7 +2749,7 @@ export class LgEngine {
 
 export async function bootLeadgenRuntime(): Promise<void> {
   const byId = document.getElementById("lg-funnel-root");
-  const mount = document.querySelector("[data-lg-mount]");
+  const mount = qs(document, "[data-lg-mount]");
   const root =
     byId ??
     (mount !== null && mount.parentElement instanceof HTMLElement ? mount.parentElement : null) ??
@@ -2613,14 +2767,14 @@ export async function bootLeadgenRuntime(): Promise<void> {
       config = null;
     }
   }
-  if (config === null || !Array.isArray(config.sections)) {
+  if (config === null || !isArray(config.sections)) {
     render.showRuntimeNotice(root, FRIENDLY_ERROR);
     return;
   }
 
   const preview =
-    root.getAttribute("data-lg-preview") === "1" ||
-    document.querySelector('[data-lg-preview="1"]') !== null;
+    attr(root, "data-lg-preview") === "1" ||
+    qs(document, '[data-lg-preview="1"]') !== null;
 
   const engine = new LgEngine(root, config, preview);
   try {
