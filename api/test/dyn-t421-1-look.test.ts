@@ -86,9 +86,20 @@ for(const [i,width] of [390,1280].entries()) describe(i===0?"piece 8":"piece 9",
     for(const state of states){
       const selector=state==="Normal"?'[data-look-key^="state."]':'[data-look-key^="state.'+state.toLowerCase()+'."]';
       const {tab,root}=await reveal(selector);
-      const choice=tab.getByText(state,{exact:true}).filter({visible:true}).first();
-      check("Open States",await tab.innerText(),state+" switch",await choice.count()===1);
-      await choice.click();await settle(p);
+      // Up to five states are buttons in one row, six and more a list.
+      const list=tab.getByLabel("State",{exact:true}).filter({visible:true});
+      if(await list.count()){
+        const offered=await list.locator("option").allInnerTexts();
+        check("Open States",offered,state+" in a list of six or more",offered.length>5&&offered.filter(o=>o===state).length===1);
+        await list.selectOption({label:state});await settle(p);
+        const shown=await list.evaluate((e:any)=>e.selectedOptions[0].text);
+        check("Read the list",shown,state,shown===state);
+      }else{
+        const buttons=await tab.locator("[data-look-states] button:visible").count();
+        const choice=tab.getByText(state,{exact:true}).filter({visible:true}).first();
+        check("Open States",await tab.innerText(),state+" switch of up to five",await choice.count()===1&&buttons<=5);
+        await choice.click();await settle(p);
+      }
       const keys=await tab.locator('[data-look-key^="state."]:visible').evaluateAll((es:any[])=>es.map(e=>String(e.dataset.lookKey)));
       const words=await tab.innerText();
       check("Pick "+state,[keys,words],"only this state, change time and curve", (state==="Normal"||keys.length>0)&&keys.every(k=>k.startsWith("state."+state.toLowerCase()+"."))&&/time|duration/i.test(words)&&/curve/i.test(words));
