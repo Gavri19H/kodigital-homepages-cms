@@ -764,6 +764,20 @@ export const module = {
         }
       }, true);
       if (window.requestAnimationFrame && window.addEventListener) trackCanvasNames(doc);
+      // Slides, fonts and pictures change a part's size after the drawing was measured. The sizes are told after the
+      // next picture's layout and before it is painted, so the page is measured again at its final size.
+      var partSizes = window.ResizeObserver && new window.ResizeObserver(function () {
+        if (editor.hidden || editorFrame.contentDocument !== doc) return;
+        fitFrame(editorFrame);
+        var drawn = doc.getElementById('lg-studio-canvas-render');
+        if (drawn && drawn.studioScheduleNames) drawn.studioScheduleNames();
+      });
+      function watchParts() {
+        if (!partSizes) return;
+        partSizes.disconnect();
+        doc.querySelectorAll('#lg-studio-canvas-render [data-question-id]').forEach(function (part) { partSizes.observe(part); });
+      }
+      watchParts();
       if (window.MutationObserver) {
         new window.MutationObserver(function (records) {
           // Moving only the overlay must not restart the page's layout scripts.
@@ -772,6 +786,7 @@ export const module = {
               (record.addedNodes[0] || record.removedNodes[0]).studioTarget;
           })) return;
           if (!editor.hidden) { editImages(doc); fitFrame(editorFrame); }
+          watchParts();
         }).observe(doc.getElementById('lg-studio-canvas-render'), { childList: true });
       }
       if (doc.fonts) doc.fonts.addEventListener('loadingdone', fitCanvas);
