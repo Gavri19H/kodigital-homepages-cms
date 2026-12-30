@@ -6,7 +6,7 @@ import { row as longRow, text, world as longWorld } from "./helpers/dyn-t304-row
 import { judge, labels } from "./helpers/cms-design";
 import { pairOf, screen, type as typeHeight } from "./helpers/dyn-t320-2-size";
 import { openTab, settle } from "./helpers/dyn-t304-pieces";
-import { js, N, panel, phone, quiet, style, visit, world, type Ed, type One, type Tab, type World } from "./helpers/dyn-t308-page";
+import { expandStyle, js, N, panel, phone, quiet, style, visit, world, type Ed, type One, type Tab, type World } from "./helpers/dyn-t308-page";
 import { again, begin, byId, colourPlace, delta, drop, leaves, onCanvas, onPage, openEditor, part, places,
   press, px, read, resetChoice, row, rows, saved, turn, type Obj, type Pair } from "./helpers/dyn-t320-picks";
 import { chooseRole, roleNames, rolePicker } from "./helpers/dyn-t320-visible";
@@ -22,18 +22,18 @@ type Trial = {
 function reason(e: unknown) {
   const message = String(e);
   return { error: e instanceof Error ? e.name : "error",
-    detail: message.match(/no part|no Reset|no row|no box for an own colour|no number box|no place for an exact number|px picked, but no box|missing control|unfinished folds|missing or ambiguous role|Save stayed disabled|Timeout \d+ms exceeded|budget expired|no join control|no join choice/i)?.[0],
+    detail: message.match(/no part|no Reset|no row|no plan reply|no box for an own colour|no number box|no place for an exact number|px picked, but no box|missing control|unfinished folds|missing or ambiguous role|Save stayed disabled|Timeout \d+ms exceeded|budget expired|no join control|no join choice/i)?.[0],
     line: (e as Error)?.stack?.match(/dyn-t\d+[\w.-]*\.ts:\d+/)?.[0] };
 }
-function trial(letter: string, r: number, run: (t: Trial) => Promise<void>) {
+function trial(letter: string, r: number, run: (t: Trial) => Promise<void>, variant = "") {
   remaining++;
-  it.sequential(`TRY ${letter} R${r}`, { timeout: 90_000 }, async () => {
+  it.sequential(`TRY ${letter} R${r}${variant && " " + variant}`, { timeout: 90_000 }, async () => {
     const start = Date.now();
-    end ||= start + 885_000;
-    const ms = Math.min(84_000, end - start - 4000 - 40_000 * --remaining);
+    end ||= start + 1_060_000;
+    const ms = Math.min(84_000, end - start - 4000 - 25_000 * --remaining);
     const close: (() => Promise<void>)[] = [];
     let stopped = false, timer: ReturnType<typeof setTimeout>;
-    const log = (fact: Obj) => process.stdout.write(`TRY ${letter} R${r} | ${N({ ms: Date.now() - start, ...fact })}\n`);
+    const log = (fact: Obj) => process.stdout.write(`TRY ${letter} R${r} | ${N({ ms: Date.now() - start, ...(variant && { variant }), ...fact })}\n`);
     const t: Trial = { r, at: "start", log(fact) { if (!stopped) log(fact); },
       async use(stage) {
         const w = await stage;
@@ -735,4 +735,338 @@ for (const [r, width, id] of [
   const after = part(w, one);
   t.log({ phase: "saved", before: places(before, c), after: places(after, c) });
   changes(t, "saved", before, after);
+});
+
+// The frame can draw two different overlays. The visitor's scratch cover is
+// paint inside a canvas, whose CSS background alone is usually transparent.
+function surface(one: One, canvas: boolean) {
+  return `const d=${canvas ? `document.querySelector("${phone}").contentDocument` : "document"},
+    css=e=>d.defaultView.getComputedStyle(e), rect=e=>{
+      const {x,y,width,height}=e.getBoundingClientRect();return {x,y,width,height};
+    },
+    shown=e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&rect(e).width>0&&rect(e).height>0,
+    name=e=>e.localName+[...e.classList].map(k=>"."+k).join(""),
+    part=[...d.querySelectorAll('[data-question-id="${one.q}"],[data-lg-dyn-id="${one.q}"]')].find(shown);`;
+}
+async function colourSurface(t: Trial, p: Tab, one: One, phase: string) {
+  const canvas = phase.startsWith("canvas");
+  if (canvas) await onCanvas(p as Ed, one, 390);
+  const reading = await js<Obj>(p, `(()=>{${surface(one, canvas)}
+    const popup=${one.entry === "part-popup"}, host=popup
+      ? ${canvas ? 'part?.closest("[data-lg-section],section,.lg-content")' :
+        `d.querySelector('.lg-dyn-popup-host>[data-lg-section-id="${one.id}"]')`} : part;
+    if(!host)return {host:null};
+    const layers=popup?[...new Set([host,part?.closest("[data-lg-section],section"),
+      part?.closest(".lg-content")].filter(Boolean))]:
+      [...host.querySelectorAll("[data-studio-layout-cover],[data-lg-scratch-preview],[data-lg-scratch-cover]")];
+    return {host:name(host),box:rect(host),content:!!host.innerText.trim(),
+      layers:layers.map(e=>{
+        const kind=["data-studio-layout-cover","data-lg-scratch-preview","data-lg-scratch-cover",
+          "data-lg-dyn-panel","data-lg-section"].find(k=>e.hasAttribute(k));
+        const s=css(e), pixel=e.localName==="canvas"&&e.width&&e.height
+          ? Array.from(e.getContext("2d").getImageData(2,2,1,1).data) : null;
+        return {element:name(e),kind,visible:shown(e),box:rect(e),z:s.zIndex,background:s.backgroundColor,
+          pixel,colour:pixel?"rgb("+pixel.slice(0,3).join(", ")+")":s.backgroundColor};
+      })};
+  })()`);
+  t.log({ phase, ...reading });
+}
+
+for (const [r, id] of [
+  [173, "part-scratch/style/cover-colour"], [174, "part-popup/style/panel-colour"],
+] as const) trial("L", r, async t => {
+  const c = byId(id), { w, one } = await fresh(t, c.entry);
+  t.log({ id, width: 390, own: OWN });
+  if (r === 173) await t.step("prepare covered text and height", () => begin(w, one, x => {
+    x.design_overrides = { size: { height: { custom_px: 180, exact: true } } };
+    x.props.dyn.scratch = { cover: "accent", cover_pattern: "plain", text: "Reveal your gift" };
+    x.children = [text("gift", "Your gift is ready")];
+  }));
+  else await t.step("clear sample panel colour", async () => {
+    // The sample popup already has a headline, subheadline, body and button.
+    const url = "/dyn/l7/settings?quote=" + new URL(one.edit).searchParams.get("quote_id");
+    const settings = await w.s.send("GET", url), rules = settings.rules ?? settings.settings.rules;
+    for (const rule of rules) if (rule.popup === one.id) delete rule.panel;
+    await w.s.send("PUT", url, { rules });
+  });
+  const p = await t.step("open editor", () => openEditor(w.s, one, 390));
+  await t.step("find " + id, async () => {
+    if (r === 174) {
+      await style(p, "part-popup");
+      const colours = p.locator(panel + ' [data-insp-tab-btn="Colours"]').filter({ visible: true }).first();
+      if (await colours.count()) { await colours.click(); await quiet(p); }
+      t.log({ coloursTab: !!await colours.count() });
+    }
+    await row(p, one, c);
+    t.log(await js<Obj>(p, `(()=>{${face}const e=find(${N(c)});
+      return {...selected(),matched:e&&id(e),fold:e?.closest("details")?.querySelector("summary")?.innerText??null}
+    })()`));
+  });
+  await t.step("press " + OWN, () => press(p, c, OWN));
+  t.log({ phase: "own", hex: (await read(p, c))?.hex, stored: places(part(w, one), c) });
+  const canvas = (phase: string) => t.step(phase, () => colourSurface(t, p, one, phase))
+    .catch(e => t.log({ stopped: phase, ...reason(e) }));
+  await canvas("canvas before Save");
+  await t.step("Save", () => saved(p, one));
+  t.log({ phase: "saved", stored: places(part(w, one), c) });
+  await canvas("canvas after Save");
+  await t.step("visitor after Save", async () => {
+    const v = await w.s.open(390, 844);
+    try { await visit(v, one, 390); await colourSurface(t, v, one, "visitor after Save"); }
+    finally { await v.context().close(); }
+  });
+});
+
+// Compare CSS pixels in each viewport and offsets within the container.
+// A border across a slot and a freestanding connector are separate facts.
+async function stepLines(p: Tab, one: One, canvas: boolean, children: string[]) {
+  return js<Obj>(p, `(()=>{${surface(one, canvas)}
+    if(!part)return {host:null};
+    const host=rect(part), position=e=>{
+      const b=rect(e);return {...b,left:b.x-host.x,top:b.y-host.y};
+    };
+    const slots=${N(children)}.map(q=>{
+      const e=part.querySelector('[data-question-id="'+q+'"],[data-lg-dyn-id="'+q+'"]');
+      if(!e)return {q,element:null};
+      let slot=e;
+      while(slot.parentElement!==part)slot=slot.parentElement;
+      const b=position(slot),s=css(slot),h=parseFloat(s.borderTopWidth);
+      return {q,element:name(e),box:position(e),slot:name(slot),slotBox:b,
+        border:h?{...b,height:h,colour:s.borderTopColor,style:s.borderTopStyle}:null};
+    });
+    const lines=[...part.querySelectorAll("[data-lg-step-line]")].map(e=>({
+      element:name(e),visible:shown(e),box:position(e),colour:css(e).backgroundColor
+    }));
+    return {width:d.defaultView.innerWidth,host,tracks:css(part).gridTemplateColumns,
+      slots,lineElement:lines.length>0,lines};
+  })()`);
+}
+for (const [r, width, layout] of [
+  [168, 390, "side by side"], [265, 1280, "side by side"],
+  [168, 390, "below"], [265, 1280, "below"], [264, 1280, "vertical Group"],
+] as const) trial("M", r, async t => {
+  const entry = r === 264 ? "part-group" : "part-columns";
+  const c = byId(entry + "/content/settings-for-the-chosen-way/steps-line-between-the-steps");
+  const { w, one } = await fresh(t, entry);
+  // Columns only honours mobile=stack on phones. On desktop positions
+  // one and three are in the left track. Also run a plain two-item Stack
+  // so the spacer cannot be mistaken for one of the two steps.
+  const spacer = width === 1280 && layout === "below";
+  await t.step("prepare steps", () => begin(w, one, x => {
+    delete x.look; delete x.design_overrides;
+    x.props = { dyn: { steps: {} }, gap: "xl", align: "start",
+      ...(entry === "part-group" ? { direction: "vertical" } :
+        { ratio: "50/50", mobile: layout === "below" ? "stack" : "keep" }) };
+    x.children = [text("step_one", "First step"), text("step_two", "Second step")];
+    if (spacer) x.children.splice(1, 0, { type: "Spacer", question_id: "empty_right", props: { size: "xs" } });
+  }));
+  const p = await t.step("open editor", () => openEditor(w.s, one, width));
+  await t.step("find line colour", () => row(p, one, c));
+  await t.step("press " + OWN, () => press(p, c, OWN));
+  await t.step("Save", () => saved(p, one));
+  const node = part(w, one), children = node.children.map((x: Obj) => x.question_id);
+  t.log({ phase: "saved", width, entry, spacer, children, stored: places(node, c) });
+  const canvas = await t.step("canvas after Save", async () => {
+    await onCanvas(p, one, width);
+    return stepLines(p, one, true, children);
+  }).catch(e => ({ stopped: t.at, ...reason(e) }));
+  const visitor = await t.step("visitor after Save", async () => {
+    const v = await w.s.open(width, width === 390 ? 844 : 900);
+    try { await visit(v, one, width); return await stepLines(v, one, false, children); }
+    finally { await v.context().close(); }
+  }).catch(e => ({ stopped: t.at, ...reason(e) }));
+  t.log({ width, layout, canvas, visitor });
+}, layout);
+
+// Wait for the selected part's plan to be applied. A 200 for the timing
+// panel or another question can precede the Style panel's own redraw.
+const picker = (one: One) => `document.querySelector('${panel} [data-insp-entry="${one.entry}"]:not([hidden]) select[data-here-role]')`;
+async function loaded(t: Trial, p: Ed, one: One, role?: string) {
+  await t.step("apply looks/plan", async () => {
+    await p.waitForFunction(`(()=>{const s=${picker(one)};
+      return s&&!s.disabled&&!s.parentElement.hidden&&(!${N(role ?? "")}||s.value===${N(role ?? "")})&&
+        window.__LG_INSPECTOR__.studio.selected()?.question_id===${N(one.q)};
+    })()`, undefined, { timeout: 9500 });
+    await quiet(p); await expandStyle(p); await settle(p);
+  });
+  const current = await js<string>(p, `${picker(one)}.value`);
+  const replies = p.sent.filter(x => x.path.endsWith("/looks/plan") && x.method === "POST").filter(x => {
+    const body = JSON.parse(x.body);
+    return body.part?.questionId === one.q && body.role === current && !body.changes;
+  });
+  t.log({ plan: "applied", role: current, status: replies.at(-1)?.status ?? null });
+  return current;
+}
+
+const heightFace = String.raw`${face}
+  const controls="[data-insp-control],[data-look-preset],[data-look-key]",
+    all=(el,selector)=>[...(el?.querySelectorAll(selector)??[])].filter(visible),
+    fields=all(root,controls).filter(e=>e.closest('[data-insp-tab="Style"]')&&
+      (/height/i.test([e.dataset.inspControl,e.dataset.lookPreset,e.dataset.lookKey,head(e)].join(" "))&&
+        !/line[_ -]height/i.test([head(e),e.dataset.lookKey].join(" ")))),
+    boxes=e=>all(e,'input[type=number],input[inputmode=numeric],input[inputmode=decimal]').filter(b=>b.closest(controls)===e),
+    enabled=e=>!e.readOnly&&!e.closest(':disabled,[aria-disabled=true],[inert]'),
+    info=b=>({enabled:enabled(b),value:b.value,placeholder:b.placeholder,label:b.getAttribute("aria-label")}),
+    describe=e=>({...id(e),fold:e.closest("details")?.querySelector("summary")?.innerText??null,
+      editing:e.dataset.lookEditing,boxes:boxes(e).map(info),lists:all(e,"select").map(s=>s.selectedOptions[0]?.label),
+      marked:all(e,'[aria-pressed=true],[aria-checked=true]').map(b=>b.innerText.trim())}),
+    named=(suffix,label)=>fields.find(e=>e.dataset.inspControl?.endsWith("/"+suffix)||head(e)===label);
+`;
+const heights = [
+  ["minimum-answer-height", "Minimum answer height", "size.min_height"],
+  ["exact-card-height", "Exact card height", "size.height"],
+] as const;
+
+// A typed value in one field must never be the starting value in the other.
+// Hold the real fixture reply until after Save for the pre-plan writers.
+// For the other writers take both inventories on the same untouched editor.
+for (const [entry, minimum, exact] of [
+  ["part-picture-answers", 290, 287], ["part-multi-select", 297, 294],
+] as const) for (const [suffix, label, key] of heights) for (const hold of [true, false]) {
+  trial("N", key === "size.height" ? exact : minimum, async t => {
+    const c = byId(entry + "/style/answer-height"), { w, one } = await fresh(t, entry, c);
+    const before = part(w, one);
+    t.log({ width: 390, entry, label, requested: 120 });
+    let release!: () => void, arrived!: () => void;
+    const gate = new Promise<void>(done => { release = done; });
+    const ready = new Promise<void>(done => { arrived = done; });
+    const resume = () => { delete w.s.hook.beforeReply; release(); };
+    w.s.hook.beforeReply = async request => {
+      // Once the fixture has stored the edit, the delayed read can finish
+      // without keeping the Save helper waiting for a quiet network.
+      if (request.method === "PATCH" && request.path.endsWith("/sections/" + one.id)) return resume();
+      if (!request.path.endsWith("/looks/plan") || request.method !== "POST") return;
+      const body = JSON.parse(request.body);
+      if (body.part?.questionId !== one.q || body.changes) return;
+      t.log({ plan: "held", role: body.role, status: request.status });
+      arrived();
+      await gate;
+    };
+    try {
+      const p = await t.step("open editor", () => openEditor(w.s, one, 390));
+      p.once("close", resume);
+      await t.step("open Style", () => style(p, one.q));
+      await t.step("hold looks/plan", () => Promise.race([ready, sleep(9000, null, { ref: false }).then(() => { throw Error("no plan reply"); })]));
+      const list = async (phase: string) => {
+        await expandStyle(p); await settle(p);
+        const { rows, namedRows, ...selection } = await js<Obj>(p, `(()=>{${heightFace}
+          const namedRows=${N(heights)}.map(([suffix,label])=>{
+            const e=named(suffix,label),b=e&&boxes(e)[0];
+            return {label,visible:!!e,boxVisible:!!b,enabled:b?enabled(b):false,value:b?.value??null};
+          });
+          return {...selected(),loading:${picker(one)}?.disabled,rows:fields.map(describe),namedRows};
+        })()`);
+        t.log({ phase, ...selection, rows: rows.length });
+        for (const row of rows) t.log({ phase, row });
+        for (const field of namedRows) t.log({ phase, ...field });
+      };
+      await list("before plan");
+      if (!hold) {
+        resume();
+        const current = await loaded(t, p, one);
+        if (current !== "answer_card") {
+          await list("after plan opening role");
+          await chooseRole(p, "Answer card"); await loaded(t, p, one, "answer_card");
+        }
+        await list("after plan");
+      }
+      // A shared row editing two keys may have only ONE exact field.
+      // Do not type into size.height on behalf of size.min_height.
+      const target = `${heightFace}
+        const original=named(${N(suffix)},${N(label)}),
+          e=original??fields.find(r=>r.dataset.lookKey===${N(key)}),
+          box=e&&boxes(e)[0], unit=all(e,"select").find(s=>[...s.options].some(o=>o.label.trim()==="px"));`;
+      const locate = () => js<Obj>(p, `(()=>{${target}
+        return {matched:e?describe(e):null,named:!!original,box:!!box,px:!!unit};
+      })()`);
+      let match = await locate();
+      t.log({ phase: "target", label, ...match });
+      // The original number control can reappear under Answer text.
+      // Only use the named field there, never that role's own height.
+      if (!hold && !match.matched && (await roleNames(p)).includes("Answer text")) {
+        await chooseRole(p, "Answer text"); await loaded(t, p, one, "answer_text");
+        await list("after plan Answer text");
+        match = await locate();
+        t.log({ phase: "Answer text target", label, ...match });
+        if (!match.named) { t.log({ label, typed: false, reason: "no named row" }); return; }
+      }
+      if (!match.matched) { t.log({ label, typed: false, reason: "no visible row" }); return; }
+      if (!match.box && match.px) await t.step("choose px", async () => {
+        const unit = (await p.evaluateHandle(`(()=>{${target}return unit})()`)).asElement()!;
+        await unit.selectOption({ label: "px" }); await quiet(p); await expandStyle(p);
+      });
+      const box = (await p.evaluateHandle(`(()=>{${target}return box})()`)).asElement();
+      if (!box || !await box.isEditable()) { t.log({ label, typed: false, reason: "no enabled number box" }); return; }
+      await t.step("type 120 in " + label, async () => {
+        await box.fill("120"); await p.keyboard.press("Tab");
+        if (!hold) await quiet(p);
+        await settle(p);
+      });
+      const { node, ...state } = await js<Obj>(p, `(()=>{${target}
+        const q=${N(one.q)};return {node:draft(q),pending:pending(q),row:e?describe(e):null};
+      })()`);
+      t.log({ phase: "typed 120", ...state });
+      if (node) changes(t, "typed draft", before, node);
+      await t.step("Save 120", () => saved(p, one));
+      const after = part(w, one);
+      t.log({ phase: "saved 120", label, written: delta(before, after).come.filter(v => /=(120|"120(px)?")$/.test(v)) });
+      changes(t, "saved 120", before, after);
+    } finally { resume(); }
+  }, hold ? "type before plan" : "type after plan");
+}
+
+// Read the row itself. read() normalises Table's pressed default and
+// discards placeholders such as "Not set", both useful evidence here.
+for (const [r, control] of [
+  [16, "part-in-page-progress/style/size"], [21, "part-card/style/inner-space"],
+  [24, "part-number/style/box-height"], [7, "part-table/style/text-size"],
+] as const) trial("O", r, async t => {
+  const c = byId(control), { w, one } = await fresh(t, c.entry, c);
+  t.log({ width: 390, control, stored: places(part(w, one), c) });
+  const p = await t.step("open editor", () => openEditor(w.s, one, 390));
+  await t.step("open Style", () => style(p, one.q));
+  await loaded(t, p, one);
+  // Match the entire preset by id. One of Card's four padding fields
+  // would have its own Reset and would give a different answer.
+  const exact = { id: control, look: [] };
+  const sample = async (phase: string, click = false) => {
+    t.at = phase;
+    const { node, ...info } = await js<Obj>(p, `(()=>{${face}
+      const q=${N(one.q)}, current=()=>find(${N(exact)})${r === 24 ? '??find({id:"part-number/style/more-style/height",look:[]})' : ""},
+        all=(e,s)=>[...(e?.querySelectorAll(s)??[])].filter(visible),
+        words=e=>(e.innerText||e.getAttribute("aria-label")||"").trim(),
+        resetOf=e=>all(e,"button").find(b=>b.hasAttribute("data-look-reset")||words(b)==="Reset"),
+        button=resetOf(current()), clicked=${click}&&!!button&&!button.disabled;
+      if(clicked)button.click();
+      const e=current(), reset=resetOf(e), lists=all(e,"select").map(s=>s.selectedOptions[0]?.label??null);
+      const marked=all(e,'[aria-pressed=true],[aria-checked=true],input:checked')
+        .filter(b=>!b.hasAttribute("data-look-desktop")).map(words);
+      const hints=[...new Set([e,...all(e,"[placeholder],[title],[data-inherited],[aria-label],[aria-description],[aria-describedby],[data-look-note]")]
+        .filter(Boolean).flatMap(b=>[b.placeholder,b.title,b.dataset.inherited,b.getAttribute("aria-label"),
+          b.getAttribute("aria-description"),b.hasAttribute("data-look-note")&&words(b),
+          ...(b.getAttribute("aria-describedby")||"").split(" ").map(k=>k&&document.getElementById(k)?.innerText)]).filter(Boolean))];
+      const fold=e?.closest("details")?.querySelector("summary")?.innerText.trim()??null,
+        caption=e?.querySelector(":scope > [data-part-caption],:scope > .form-label"),
+        text=[];
+      if(e){
+        const walker=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);
+        for(let n;n=walker.nextNode();)if(n.data.trim()&&!n.parentElement.closest("select,svg,style,script")&&visible(n.parentElement))text.push(n.data.trim());
+      }
+      return {...selected(),matched:e?id(e):null,fold,caption:caption&&visible(caption)?words(caption):caption?.hasAttribute("data-fold-repeat")?fold:e?head(e)??null:null,
+        marked,lists,dot:!!all(e,"[data-here-dot]").length,reset:!!reset,resetEnabled:!!reset&&!reset.disabled,clicked,
+        words:text,hints,inputs:all(e,"input").map(b=>({value:b.value,placeholder:b.placeholder})),
+        pending:structuredClone(pending(q)),node:draft(q)};
+    })()`);
+    t.log({ phase, ...info, draft: node ? places(node, c) : null });
+    return info;
+  };
+  await sample("opened");
+  await t.step("press Small", () => press(p, exact, "Small"));
+  await expandStyle(p); await settle(p);
+  const small = await sample("Small");
+  if (!small.resetEnabled) return;
+  if ((await sample("Reset click", true)).clicked) {
+    await quiet(p); await expandStyle(p); await settle(p);
+    await sample("Reset settled");
+  }
 });
