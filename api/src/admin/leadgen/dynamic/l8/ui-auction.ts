@@ -49,26 +49,40 @@ function ruleItem(id = "", description = ""): string {
 }
 
 // Shared with the inline ES5 script that refreshes the table after a save.
-function priceListWarning(gap: PriceListGap, builder = false): string {
+function priceListWarning(gap: PriceListGap): string {
   var names = gap.missing.map(function (member) { return member.name; });
   var plural = names.length > 1;
   var offers = plural ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
-  if (builder) return offers + " missing " + gap.list_name + ".";
   return offers + (plural ? " have" : " has") + " no price list " + gap.list_name +
     ". Visitors sent to " + (plural ? "those offers" : offers) + " will not get that price.";
+}
+
+// The newer editor's wording, a function of its own: the old script prints the one above.
+function builderPriceListWarning(gap: PriceListGap): string {
+  var names = gap.missing.map(function (member) { return member.name; });
+  var plural = names.length > 1;
+  var offers = plural ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
+  return offers + " missing " + gap.list_name + ".";
 }
 
 type Auction = NonNullable<Awaited<ReturnType<typeof readAuction>>>;
 type OfferChoice = { id: string; name: string };
 
 // Used for the initial HTML and by the ES5 editor while shares are being typed.
-function shareSegments(members: Pick<AuctionMember, "name" | "share">[], builder = false) {
+function shareSegments(members: Pick<AuctionMember, "name" | "share">[]) {
   var weights = members.map(function (member) { return isFinite(member.share) && member.share > 0 ? member.share : 0; });
   var total = weights.reduce(function (sum, weight) { return sum + weight; }, 0);
   return members.map(function (member, i) {
     var percent = total ? weights[i]! / total * 100 : 0;
-    if (builder) return { width: weights[i]! / Math.max(total, 100) * 100 + "%", label: member.share + "% · " + member.name };
     return { width: percent + "%", label: member.name + " · " + Number(percent.toFixed(2)) + " %" };
+  });
+}
+
+function builderShareSegments(members: Pick<AuctionMember, "name" | "share">[]) {
+  var weights = members.map(function (member) { return isFinite(member.share) && member.share > 0 ? member.share : 0; });
+  var total = weights.reduce(function (sum, weight) { return sum + weight; }, 0);
+  return members.map(function (member, i) {
+    return { width: weights[i]! / Math.max(total, 100) * 100 + "%", label: member.share + "% · " + member.name };
   });
 }
 
@@ -77,7 +91,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
   const choices = activeOffers.map(({ id, name }) => ({ id, label: builder ? name : `${name} · lgpo_…${id.slice(-6)}` }));
   const available = choices.filter(o => !names.has(o.id));
   const sum = Number(auction.members.reduce((total, m) => total + m.share, 0).toPrecision(15));
-  const segments = shareSegments(auction.members, builder).map(segment => {
+  const segments = (builder ? builderShareSegments : shareSegments)(auction.members).map(segment => {
     const label = escapeHtml(segment.label);
     return `<span style="width:${segment.width}" title="${label}">${label}</span>`;
   });
@@ -92,7 +106,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
         <select class="form-select" aria-label="Product offer" id="l8-product-offer">${available.map(o => option(o.id, o.label)).join("")}</select>
       </label><button type="button" class="btn btn-secondary" id="l8-add"${available.length ? "" : " disabled"}>Add</button></div>
       <div id="l8-price-list-gaps" class="${builder ? "studio-note is-warning" : "alert alert-warning"}" role="status"${auction.price_list_gaps.length ? "" : " hidden"}>${auction.price_list_gaps.map(
-        gap => `<div>${escapeHtml(priceListWarning(gap, builder))}</div>`,
+        gap => `<div>${escapeHtml((builder ? builderPriceListWarning : priceListWarning)(gap))}</div>`,
       ).join("")}</div>
       <div class="table-wrapper"><table class="table"><thead><tr><th>Product offer</th><th>Provider</th><th>Mode</th><th>Share %</th><th></th></tr></thead>
       <tbody id="l8-members">${auction.members.map(memberRow).join("")}</tbody></table></div>
@@ -117,8 +131,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
       <span class="form-label">Visitors who match</span><div id="l8-r-cond-mount"></div><input type="hidden" id="l8-r-conditions" value='{"groups":[]}'>
       <script type="application/json" id="l8-r-cond-fields">${jsonForScriptTag(AUCTION_RULE_FIELDS)}</script>
       <button type="submit" class="btn btn-primary" id="l8-add-rule"${names.size ? "" : " disabled"}>Add rule</button>
-      <span id="l8-rule-error" role="alert" style="color:#C0392B"></span>
-    </fieldset></form>
+${builder ? `      <span id="l8-rule-error" role="alert" style="color:#C0392B"></span>\n` : ""}    </fieldset></form>
     <form class="card" id="l8-try-form"><fieldset data-l8-controls>
       <h2>Try a visitor</h2>
       <p class="form-help">Device and OS come from this browser. Leave the visitor key blank to try a new visitor.</p>
@@ -157,8 +170,8 @@ const auctionScriptFor = (asks: boolean) => (RULES_BUILDER_SCRIPT + `(function (
   var providers = ${JSON.stringify(providers)};
   var modes = ${JSON.stringify(modes)};
   var actions = ${JSON.stringify(actions)};
-  var priceListWarning = ${embedFn(priceListWarning)};
-  var shareSegments = ${embedFn(shareSegments)};
+  var priceListWarning = ${embedFn(asks ? builderPriceListWarning : priceListWarning)};
+  var shareSegments = ${embedFn(asks ? builderShareSegments : shareSegments)};
   var confirmStep = ${confirmEs5};
   var pending = false;
 
@@ -203,7 +216,7 @@ const auctionScriptFor = (asks: boolean) => (RULES_BUILDER_SCRIPT + `(function (
     });
     var bar = byId('l8-share-bar');
     bar.textContent = '';
-    shareSegments(offers${asks ? ", true" : ""}).forEach(function (segment) {
+    shareSegments(offers).forEach(function (segment) {
       var span = document.createElement('span');
       span.style.width = segment.width;
       span.setAttribute('title', segment.label);
@@ -234,7 +247,7 @@ const auctionScriptFor = (asks: boolean) => (RULES_BUILDER_SCRIPT + `(function (
     warnings.textContent = '';
     data.price_list_gaps.forEach(function (gap) {
       var line = document.createElement('div');
-      line.textContent = priceListWarning(gap${asks ? ", true" : ""});
+      line.textContent = priceListWarning(gap);
       warnings.appendChild(line);
     });
     warnings.hidden = data.price_list_gaps.length === 0;
@@ -325,14 +338,13 @@ ${asks ? "    savedShares = shares();\n" : ""}    message.textContent = 'Saved';
   });
   byId('l8-rule-form').addEventListener('submit', function (e) {
     e.preventDefault();
-    byId('l8-rule-error').textContent = '';
-    if (!ruleOffer.value) { return; }
+${asks ? "    byId('l8-rule-error').textContent = '';\n" : ""}    if (!ruleOffer.value) { return; }
     var hiddenInput = byId('l8-r-conditions');
     var conditions = JSON.parse(hiddenInput.value);
     if (conditions.groups.some(function (group) {
       return (group.op === 'in' || group.op === 'not_in') && (!Array.isArray(group.values) || !group.values.length);
     })) {
-      byId('l8-rule-error').textContent = ${JSON.stringify(EMPTY_RULE_LIST_MESSAGE)};
+      ${asks ? "byId('l8-rule-error')" : "message"}.textContent = ${JSON.stringify(EMPTY_RULE_LIST_MESSAGE)};
       return;
     }
     var name = ruleOffer.options[ruleOffer.selectedIndex].textContent;
@@ -348,14 +360,19 @@ ${asks ? "    savedShares = shares();\n" : ""}    message.textContent = 'Saved';
   rules.addEventListener('click', function (e) {
     if (!e.target.hasAttribute('data-l8-remove-rule')) { return; }
     var row = e.target.closest('[data-l8-rule]');
-    return confirmStep({ title: 'Delete this rule for good?', body: row.querySelector('span').textContent, confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+${asks ? `    return confirmStep({ title: 'Delete this rule for good?', body: row.querySelector('span').textContent, confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
       if (!yes) { return; }
       request('/rules/' + encodeURIComponent(row.getAttribute('data-l8-rule')), 'DELETE', undefined, function () {
         rules.removeChild(row);
         byId('l8-no-rules').hidden = !!rules.querySelector('[data-l8-rule]');
         message.textContent = 'Rule removed.';
       });
-    });
+    });` : `    if (!window.confirm('Remove this rule for good?\\n\\n' + row.querySelector('span').textContent)) { return; }
+    request('/rules/' + encodeURIComponent(row.getAttribute('data-l8-rule')), 'DELETE', undefined, function () {
+      rules.removeChild(row);
+      byId('l8-no-rules').hidden = !!rules.querySelector('[data-l8-rule]');
+      message.textContent = 'Rule removed.';
+    });`}
   });
   byId('l8-try-form').addEventListener('submit', function (e) {
     e.preventDefault();
