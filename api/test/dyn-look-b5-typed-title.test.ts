@@ -319,12 +319,14 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const act = (name: string) => page.locator(`[data-studio-act="${name}"]`).first().evaluate((el: any) => el.click());
     /** Holds back what `mine` names until let go. The page gives a call up after 15 s; that clock stands still from here on:
      *  the answer waits for the test, however slow the machine, and an answer that never comes is another case. */
-    const hold = async (url: string, mine: (method: string, body: Obj) => boolean) => {
+    const hold = async (url: string, mine: (method: string, body: Obj) => boolean, status?: number) => {
       await page.evaluate("AbortSignal.timeout = () => new AbortController().signal");
       let go = () => {}, held = 0; const gate = new Promise<void>(done => { go = done; });
       await page.route(url, async route => {
-        if (mine(route.request().method(), JSON.parse(route.request().postData() || "{}"))) { held++; await gate; }
-        return route.fallback();
+        if (!mine(route.request().method(), JSON.parse(route.request().postData() || "{}"))) return route.fallback();
+        held++;
+        await gate;
+        return status ? route.fulfill({ status }) : route.fallback();
       });
       return { go, held: () => held };
     };
@@ -380,6 +382,38 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       answer.go();
       await save();
       await expect.poll(stored).toEqual({ labels: ["Orange juice", "Two"], size: 27 });
+    }, 120_000);
+
+    it("Content stays open when a value is refused and through Undo and Redo", async () => {
+      const answer = await hold("**/looks/plan", (_method, body) =>
+        body?.part?.questionId === "q_pick" && body.role === ROLE && body.changes?.[KEY] === 27, 500);
+      const failure = here().locator(`[data-look-key="${KEY}"] [data-look-status]`).filter({ hasText: "Not changed. Try again." });
+      const content = page.locator('[data-insp-entry="part-choice"]:visible [data-insp-tab="Content"]');
+      await value("27");
+      await expect.poll(answer.held).toBe(1);
+      await tab("Content");
+      expect(await content.isVisible()).toBe(true);
+      answer.go();
+      await failure.waitFor({ state: "attached" });
+      expect(await content.isVisible(), "Content after refusal").toBe(true);
+      expect(await size().inputValue()).toBe("27");
+      expect(await shown()).toEqual(["One", "Two"]);
+      await label(0, "Orange juice");
+      expect(await content.isVisible()).toBe(true);
+      expect(await shown()).toEqual(["Orange juice", "Two"]);
+      for (const [action, first] of [["undo", "One"], ["redo", "Orange juice"]] as const) {
+        await act(action);
+        // The labels can appear before the panel has finished loading the same refusal.
+        await failure.waitFor({ state: "attached" });
+        expect(await content.isVisible(), "Content after " + action).toBe(true);
+        expect(await shown()).toEqual([first, "Two"]);
+      }
+      await pick("q_text");
+      await page.locator('[data-insp-entry="part-text"]').waitFor();
+      await pick("q_pick");
+      await failure.waitFor();
+      expect(await size().isVisible()).toBe(true);
+      expect(await size().inputValue()).toBe("27");
     }, 120_000);
 
     it("labels typed while a Save runs stay and belong to the next Save", async () => {

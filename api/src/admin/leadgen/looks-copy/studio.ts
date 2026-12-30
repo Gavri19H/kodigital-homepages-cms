@@ -70,6 +70,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const api = "/api/admin/leadgen";
   let generation = 0, editing: any;
   let typing = false, own = false, running = false, tried = false, showing = "", reload = () => {};
+  let lastLoad: { qid: string; role: string } | undefined;
   /** What was typed here and is not in the section yet, per part and element. The list lives in the page's own history
    *  (studio.hold: a step the moment it is typed; studio.settle: the server's answer completes that step). So Undo, Redo
    *  and a part that is deleted and brought back need no rule of their own. */
@@ -628,6 +629,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     while (root.firstChild) root.removeChild(root.firstChild);
     root.hidden = true;
     const selected = studio.selected();
+    if (!home || selected?.question_id !== lastLoad?.qid) lastLoad = undefined;
     if (!selected || (!home && root.closest?.("[data-builder-studio]"))) return;
     const open = studio.state();
     const targetId = open.public_id;
@@ -866,7 +868,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       }
       for (const key of twins) home.querySelector('[data-look-key="' + key + '"] [data-look-desktop]')?.click();
       report(still && reasons[id(still)] || "");
-      if (still && status.textContent) panel.reveal(editedKey(still));
+      if (lastLoad?.qid !== qid || lastLoad?.role !== role) {
+        lastLoad = { qid, role };
+        if (still && status.textContent) panel.reveal(editedKey(still));
+      }
     }
     async function fail(error: Error) {
       await idlePanel();
