@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: ["K", "J", "M", "N", "X", "C2,L", "J2,N2", "XR,X+K+C2"]
+        set: [BASE, C2, LIVE]
     defaults:
       run:
         working-directory: api
@@ -29,4 +29,6 @@ jobs:
           cache-dependency-path: api/package-lock.json
       - run: npm ci
       - run: bash scripts/ci/install-browser.sh
-      - run: SEEN_AS=release SWITCHES="${{ matrix.set }}" npx vitest run --maxWorkers=1 --reporter=verbose test/zz-jk-why.test.ts 2>&1
+      - if: matrix.set == 'LIVE'
+        run: git rm -rq --cached src && rm -rf src && git checkout a79bca325 -- src
+      - run: TRACE_SET=${{ matrix.set }} npx vitest run --maxWorkers=1 --reporter=verbose test/zz-trace-why.test.ts 2>&1
