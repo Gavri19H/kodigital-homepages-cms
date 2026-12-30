@@ -10,6 +10,7 @@ import admin from "../src/admin/router";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { ctxCapture, stubLeadgenFetch, type FetchStub } from "./helpers/leadgen-analytics-harness";
 import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { readsFirst } from "./helpers/reads-first";
 
 type Obj = Record<string, any>;
 const HOST = "visitor.localhost", END = "We will call you", GOAL = "GOAL";
@@ -109,6 +110,7 @@ async function visit(slug: string) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: UA }), page = await ctx.newPage(), errors: string[] = [];
   page.setDefaultTimeout(8000);
   page.on("pageerror", e => errors.push(String(e)));
+  const reads = await readsFirst(page);
   const given: Record<string, string> = {}, lost: string[] = [];
   const res = await page.goto(`${origin}/lg/${slug}`);
   if (res?.status() !== 200) throw new Error("visitor page: " + res?.status());
@@ -124,6 +126,7 @@ async function visit(slug: string) {
     /** Answers the open screen (or leaves the answer as it stands) and presses Continue; the screen that comes. */
     async on(choice?: string) {
       const from = at;
+      await reads();
       if (choice) { await tap(choice); given[GOAL] = choice; }
       else if (from in TYPED && !(from in given)) { await page.locator("input:visible").first().fill(TYPED[from]!); given[from] = TYPED[from]!; }
       await tap("Continue");
