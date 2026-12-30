@@ -6700,7 +6700,12 @@ ${ENGINE_WAY_SCRIPT}
   function redrawCanvasDraft() {
     if (!drawingCanvasDraft && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
   }
-  inspectorApi.studio.canvasStands = function () { return canvasShownKey !== undefined; };
+  inspectorApi.studio.typingOnCanvas = function () { return inlineEditing; };
+  inspectorApi.studio.canvasStands = function (funnel) {
+    if (funnel === undefined) { return canvasShownKey !== undefined; }
+    var frame = canvasShownKey && JSON.parse(canvasShownKey);
+    return !!frame && frame.funnel_public_id === funnel;
+  };
   inspectorApi.studio.previewContextChanged = function (ready, frameless, again) {
     // Until the next choice is known the canvas stays in the frame it stands in, and draws edits there.
     var key = ready ? JSON.stringify(frameless ? null : canvasFrameContext()) : canvasShownKey;
@@ -10450,7 +10455,7 @@ ${inspector ? `  function renderBindBanner() {
       }
       var paintNow = function () {
 ${inspector ? `        // Words being typed on the canvas are never drawn over: it is drawn again when they are done.
-        if (inlineEditing) { emitStudioEvent('canvasSettled'); scheduleCanvasRender(); return; }
+        if (inlineEditing) { scheduleCanvasRender(); return; }
 ` : ""}        if (typeof acceptCanvasPaint !== 'undefined' && !acceptCanvasPaint(renderingRev)) { return; }
 ${inspector ? "        region.drawnParts = res.body.preview.drawn_parts;\n        canvasShownKey = canvasFrameKey;\n" : ""}        region.innerHTML = '<style>' + res.body.preview.css + '</style>' + (res.body.preview.html || res.body.preview.desktop || '');
         if (typeof canvasPaintedJson !== 'undefined') { canvasPaintedJson = canvasBody.content_json; }

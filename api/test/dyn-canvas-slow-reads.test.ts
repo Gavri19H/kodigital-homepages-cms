@@ -181,6 +181,10 @@ for (const width of WIDTHS) it(`reads that hang after the canvas stands: the err
 
 // What takes the place of a canvas that stands: only the finished drawing of the newest choice.
 const PREVIEW = /\/sections\/preview$/;
+function visitorFrame(page: Tab, funnel: string) {
+  return page.frameLocator("iframe.studio-preview-canvas")
+    .locator(`#lg-funnel-root[data-funnel-id="${funnel}"] .lg-frame-slot .lg-card-panel`).waitFor({ state: "attached" });
+}
 function gate() {
   let open!: () => void;
   const shut = new Promise<void>(resolve => { open = resolve; });
@@ -219,6 +223,77 @@ for (const width of WIDTHS) {
       await canvas.locator(".lg-frame-slot .lg-card-panel").filter({ hasText: "Details" }).waitFor();
       expect(await frame.isVisible()).toBe(true);
     } finally { reads.open(); await stage.close(); }
+  }, 60_000);
+
+  it(`words typed for longer than the limit bring no false line ${width}`, async () => {
+    const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
+    try {
+      const quote = await framed(stage, "Long edit");
+      const page = await editor(stage, width);
+      await page.clock.install();
+      await page.addInitScript(countDrawings);
+      const catalogue = await hold(page, r => /\/quotes\?page_size=100&page=1$/.test(r.url()));
+      await page.goto(quote.url);
+      await isHeld(catalogue, "the opening catalogue");
+      await page.clock.fastForward(3000);
+      await expect.poll(() => page.evaluate("window.drawingsRead")).toBeGreaterThan(0);
+      const frame = page.locator("#lg-studio-canvas-frame"), canvas = page.frameLocator("#lg-studio-canvas-frame");
+      const box = canvas.locator('[contenteditable="true"]'), words = "Still writing";
+      expect(await canvas.locator(".lg-frame-slot").count(), "SET-UP: the section has no frame yet").toBe(0);
+      await type(page, words);
+      expect(await box.innerText(), "SET-UP: typing before the reads finish").toBe(words);
+      await catalogue.letGo();
+      await visitorFrame(page, quote.funnel);
+      expect(await box.innerText(), "SET-UP: the edit is still open").toBe(words);
+      expect(await canvas.locator(".lg-frame-slot").count(), "SET-UP: the frame is waiting for the edit").toBe(0);
+      const position = await frame.boundingBox();
+      expect(position).not.toBeNull();
+      for (const elapsed of [20_000, 20_000, 5000]) {
+        await page.clock.fastForward(elapsed);
+        expect(await page.locator("[data-preview-status]").getAttribute("role")).toBe("status");
+        expect(await page.locator("[data-preview-retry]").isHidden()).toBe(true);
+        expect(await frame.boundingBox()).toEqual(position);
+        expect(await box.innerText()).toBe(words);
+      }
+      await page.keyboard.press("Enter");
+      await canvas.locator(".lg-frame-slot .lg-card-panel").filter({ hasText: words }).waitFor();
+      await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
+    } finally { await stage.close(); }
+  }, 60_000);
+
+  it(`another funnel whose screens are refused is never shown in the first one's frame ${width}`, async () => {
+    const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
+    try {
+      const a = await framed(stage, "First"), b = await framed(stage, "Second", "full-background");
+      const page = await editor(stage, width);
+      await page.goto(a.url);
+      const canvas = page.frameLocator("#lg-studio-canvas-frame"), picker = page.locator("[data-preview-in]");
+      const root = canvas.locator("#lg-funnel-root");
+      await canvas.locator(".lg-frame-slot .lg-card-panel").waitFor();
+      expect(await ready(page)).toBe(true);
+      expect(await picker.inputValue()).toBe(a.funnel);
+      expect(await root.getAttribute("data-funnel-id"), "SET-UP: A's frame stands").toBe(a.funnel);
+      const screens = `**/quotes/${b.id}/structure`;
+      await page.route(screens, route => route.fulfill({ status: 503, json: { error: "Unavailable" } }));
+      const refused = page.waitForResponse(screens), branding = page.waitForResponse(`**/quotes/${b.id}/activation`);
+      await picker.selectOption(b.funnel, { force: true });
+      expect(await picker.inputValue()).toBe(b.funnel);
+      expect((await refused).status(), "SET-UP: B's screens were refused").toBe(503);
+      expect((await branding).ok(), "SET-UP: B's branding arrived").toBe(true);
+      await visitorFrame(page, b.funnel);
+      const check = async () => {
+        expect(await ready(page)).toBe(true);
+        if (await root.count()) expect(await root.getAttribute("data-funnel-id")).toBe(b.funnel);
+        else expect(await canvas.locator(".lg-preview .lg-card-panel").isVisible()).toBe(true);
+        expect(await page.locator('[data-preview-status][role="alert"]').innerText()).toMatch(/could not load screens/i);
+        expect(await page.locator("[data-preview-retry]").isVisible()).toBe(true);
+      };
+      await check();
+      await type(page, "Edited after refusal");
+      await page.keyboard.press("Enter");
+      await canvas.locator(".lg-card-panel").filter({ hasText: "Edited after refusal" }).waitFor();
+      await check();
+    } finally { await stage.close(); }
   }, 60_000);
 
   for (const fault of ["site branding", "screens", "funnels", "version"]) it(`a refused ${fault} leaves the frame that stands ${width}`, async () => {

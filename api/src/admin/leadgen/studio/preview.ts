@@ -1031,13 +1031,16 @@ export const module = {
       canvasWarning = reason;
       refresh(0);
     }
-    // A choice that could not be read: a canvas that stands stays as it is. Only one that never stood is drawn without a frame.
+    // Keep only the chosen funnel's frame. A failed catalogue can leave the picker empty.
     function withoutChoice(failed) {
-      var stands = !!studio.canvasStands && studio.canvasStands();
-      frameless = failed && !stands;
-      keeps = failed && stands;
+      keeps = failed && !!studio.canvasStands && studio.canvasStands(picker.value || pick.funnel || '');
+      frameless = failed && !keeps;
     }
     function timedOut() {
+      if (studio.typingOnCanvas && studio.typingOnCanvas()) {
+        choiceTimer = setTimeout(timedOut, HANGS);
+        return;
+      }
       var reason = 'Could not load the page frame in time.';
       if (editorFrame) editorFrame.style.visibility = '';
       if (!ready) return failedChoices(reason);
