@@ -942,8 +942,7 @@ ${inline ? String.raw`      shapeField(editor.row);
       shown = problem;
 ${inline ? String.raw`      var line = find('[data-l11-cell-status]');
       if (problem && problem.kind === 'server') {
-        var field = form.querySelectorAll('[data-l11-cell-field]')[problem.index];
-        var box = field || (problem.code === 'invalid_frequency' ? find('[name=how_often]').closest('label') :
+        var box = (problem.code === 'invalid_frequency' ? find('[name=how_often]').closest('label') :
           problem.code === 'invalid_action' ? find('[data-l11-action]:not([hidden]),[data-l11-amplitude]:not([hidden])') :
           find('[data-l11-cell-fields]').closest('fieldset'));
         if (box) {
@@ -966,7 +965,45 @@ ${inline ? String.raw`      var line = find('[data-l11-cell-status]');
       else if (line.parentNode !== form) form.querySelector('.table-actions').before(line);
 ` : ""}      find('[data-l11-cell-status]').textContent = problem ? problem.message : '';
     }
-    // R7-336: a shown reason goes away once it no longer holds. A new one waits for Save cell.
+${inline ? String.raw`    // Each refused field has its own note, until that field is changed. Gives the first place to look at.
+    function showRefused(refused) {
+      var first;
+      refused.forEach(function (problem) {
+        var row = form.querySelectorAll('[data-l11-cell-field]')[problem.index];
+        if (!row) {
+          if (shown) return;
+          showProblem(problem);
+          first = first || find('[data-l11-cell-status]');
+          return;
+        }
+        var box = problem.named && named(row, 'field_name');
+        var line = document.createElement('p');
+        line.id = 'l11-field-line-' + problem.index;
+        line.setAttribute('role', 'alert');
+        line.textContent = problem.message;
+        line.style.cssText = 'grid-column:1/-1;margin:4px 0 0';
+        if (box) {
+          var place = document.createElement('div');
+          box.closest('label').before(place);
+          place.append(box.closest('label'), line);
+          box.style.borderColor = '#C0392B';
+          box.setAttribute('aria-invalid', 'true');
+          box.setAttribute('aria-describedby', line.id);
+        } else row.appendChild(line);
+        (box ? ['input', 'change'] : ['input', 'change', 'click']).forEach(function (type) {
+          (box || row).addEventListener(type, function () {
+            line.remove();
+            if (!box) return;
+            box.style.borderColor = '';
+            box.removeAttribute('aria-invalid');
+            box.removeAttribute('aria-describedby');
+          });
+        });
+        first = first || box || line;
+      });
+      return first;
+    }
+` : ""}    // R7-336: a shown reason goes away once it no longer holds. A new one waits for Save cell.
     ['input', 'change', 'click'].forEach(function (type) {
       form.addEventListener(type, function () {
         if (!shown) return;
@@ -1016,9 +1053,13 @@ ${inline ? String.raw`    shapeForm(form);
     opened = { connectorId: connector.id, moment: moment, start: snapshot(form) };
     dialog.setAttribute('open', '');
     placeEditor();
-    if (refusal) showProblem(refusal);
+    var refused = refusal && showRefused(refusal);
     revealEditor();
-    if (refusal) find('[data-l11-cell-status]').scrollIntoView({ block: refusal.code === 'invalid_frequency' ? 'center' : 'nearest' });
+    if (refused) {
+      if (refused.matches('input,select')) refused.focus({ preventScroll: true });
+      // The variables' names are drawn after this and make the rows higher.
+      requestAnimationFrame(function () { refused.scrollIntoView({ block: 'center' }); });
+    }
     return true;
 ` : `    if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');`}
@@ -1259,11 +1300,11 @@ ${inline ? "    // The second press of a double-click on Copy lands here once th
     if (connector) openCell(moment, connector, cellsAt(area, moment).find(function (cell) { return cell.key === key; }));
   });
   var save = panel.querySelector('[data-l11-save]');${inline ? String.raw`
-  save.refusedCell = function (moment, sent, index, code, message) {
+  save.refusedCell = function (moment, sent, refused) {
     var area = access.get();
     var connector = area.connectors.find(function (item) { return item.id === sent.connector_id; });
     var cell = cellsAt(area, moment, true).find(function (item) { return item.key === sent.key && item.connector_id === sent.connector_id; });
-    return connector && cell && openCell(moment, connector, cell, { kind: 'server', index: index, code: code, message: message });
+    return connector && cell && openCell(moment, connector, cell, refused);
   };` : ""}
 ${inline ? String.raw`  var observedStores = save.storedCount;
   save.cellUnsaved = function () {
