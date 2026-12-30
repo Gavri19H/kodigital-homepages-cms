@@ -129,8 +129,9 @@ export const VALUE_LOAD_FAILED = `    function valueLoadFailed(field) {
     }
 `;
 
-/** shortNames: the names of value-names.ts in list and search, short examples and short words. */
-export function varPickerScript(searchIds = false, v2 = true, shortNames = false): string {
+/** shortNames: the names of value-names.ts in list and search, short examples and short words.
+ *  release2: what release 2 added. Off by default: the old pages (?inspector=1) keep release 1's text letter for letter. */
+export function varPickerScript(searchIds = false, v2 = true, shortNames = false, release2 = shortNames): string {
   const name = shortNames ? "nameOf(item)" : "item.label";
   const heading = `active.context.sectionId && group.group === 'Answers'
           ? ${v2 ? answersHeading : classicAnswersHeading} : group.group`;
@@ -248,10 +249,10 @@ ${shortNames ? shortNameHelpers : ""}    function studioApi() {
       field.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-${v2 ? VALUE_LOAD_FAILED : ""}    function sampleFor(field, button) {
+${release2 ? VALUE_LOAD_FAILED : ""}    function sampleFor(field, button) {
 ${shortNames ? "      if (!contextFor(button).sectionId) return;\n" : ""}      if (classicStudio || field.lgDynVarSample) return field.lgDynVarSample;
       var home = document.createElement('div');
-      field.insertAdjacentElement('afterend', home);${v2 ? `
+      field.insertAdjacentElement('afterend', home);${release2 ? `
       var studioField = panel && (field.hasAttribute('data-l1-variable-field') || button.hasAttribute('data-l1-value-button'));
       if (studioField) home.hidden = true;` : ""}
       var row = document.createElement('div');
@@ -308,7 +309,7 @@ ${shortNames ? "      if (!contextFor(button).sectionId) return;\n" : ""}      i
           if (current !== requestId) return;
           pending = false;
           output.parentNode.hidden = true;
-${v2 ? `          if (studioField) {
+${release2 ? `          if (studioField) {
             valueLoadFailed(field);
             error.textContent = 'Not loaded. Reload the page.';
           }
@@ -337,7 +338,7 @@ ${v2 ? `          if (studioField) {
       if (labels) preview.labels = labels;
       var spans = readSpans(field);
       preview.row.textContent = '';
-      if (isPickOnly(field) && field.closest('[data-builder]') && /^l8-/.test(field.id)) {
+${release2 ? `      if (isPickOnly(field) && field.closest('[data-builder]') && /^l8-/.test(field.id)) {
         field.hidden = true;
         preview.row.className = 'form-input';
         preview.row.style.cssText = 'display:flex;align-items:center;gap:6px;height:auto;min-height:32px';
@@ -346,7 +347,7 @@ ${v2 ? `          if (studioField) {
         picked.textContent = field.value ? (preview.labels && preview.labels[field.value] || 'Selected value') : '';
         preview.row.appendChild(picked);
       }
-      if (!field.hidden) eachSpanKey(field.value, function (key) {
+      if (!field.hidden) ` : "      "}eachSpanKey(field.value, function (key) {
         var ref = spans && spans[key];
         var label = ref && preview.labels && preview.labels[ref.var];
 ${shortNames ? `        if (!label && preview.labels && field.closest('[data-l11-plan]')) label = 'Unavailable variable';
@@ -429,7 +430,7 @@ ${shortNames ? `        if (!label && preview.labels && field.closest('[data-l11
       var pickOnly = isPickOnly(field);
       var spans = pickOnly ? {} : readSpans(field);
       if (!spans) {
-${v2 ? `        if (field.lgDynVarSample && field.lgDynVarSample.home.hidden) { valueLoadFailed(field); return; }
+${release2 ? `        if (field.lgDynVarSample && field.lgDynVarSample.home.hidden) { valueLoadFailed(field); return; }
 ` : ""}        status.textContent = 'The saved variable references could not be read.';
         return;
       }
@@ -449,8 +450,7 @@ ${v2 ? `        if (field.lgDynVarSample && field.lgDynVarSample.home.hidden) { 
       field.setAttribute('data-dyn-spans', JSON.stringify(spans));
       closePicker();
       notifyEdit(field);
-      if (pickOnly && field.hidden) renderChips(field);
-      if (field.lgDynVarSample) field.lgDynVarSample.refresh(key);
+${release2 ? "      if (pickOnly && field.hidden) renderChips(field);\n" : ""}      if (field.lgDynVarSample) field.lgDynVarSample.refresh(key);
     }
 
     function renderList() {
@@ -506,7 +506,7 @@ ${shortNames ? SAVE_FETCH + "\n" : ""}    function loadGroups(url) {
         if (sample) sample.refresh();
       }
       if (isPickOnly(field)) renderChips(field);
-      if (!saved && !(isPickOnly(field) && field.value && field.hidden)) return;
+      if (!saved${release2 ? " && !(isPickOnly(field) && field.value && field.hidden)" : ""}) return;
       var context = contextFor(button);
       if (!initialLoads[context.url]) initialLoads[context.url] = loadGroups(context.url);
       initialLoads[context.url].then(function (groups) {
@@ -567,7 +567,7 @@ ${shortNames ? "        state.loaded = true;\n" : ""}        updatePreview(field
           var button = Array.prototype.find.call(document.querySelectorAll('[data-dyn-var-target]'), function (item) {
             return !item.hidden && item.getAttribute('data-dyn-var-target') === field.id;
           });
-          if (button) sampleFor(field, button)?.refresh();
+          if (button) sampleFor(field, button)${release2 ? "?" : ""}.refresh();
         });
       }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-dyn-spans'] });
     }
@@ -591,7 +591,7 @@ ${shortNames ? "        state.loaded = true;\n" : ""}        updatePreview(field
 })();`;
 }
 
-export const VAR_PICKER_SCRIPT = varPickerScript();
+export const VAR_PICKER_SCRIPT = varPickerScript(false, true, false, true);
 export const CLASSIC_VAR_PICKER_SCRIPT = varPickerScript(false, false);
 /** The section editor's window (dynInspectorGroupsFor). ASCII, like the script it stands in for. */
 export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true);

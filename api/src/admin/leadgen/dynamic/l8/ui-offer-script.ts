@@ -76,7 +76,7 @@ const newOfferCheck = String.raw`
 function offerEditorScript(searchIds: boolean, newOffer = false): string {
   const builder = searchIds || newOffer;
   const idMenuHost = searchIds ? "row.querySelector('details.builder-more')" : "row";
-  const pickerScript = varPickerScript(searchIds, true, searchIds).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+  const pickerScript = varPickerScript(searchIds, true, searchIds, builder).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
   // The newer editors send it inside confirmStep's answer, two spaces deeper.
   const keyRequest = String.raw`    var ownerUrl = '/api/admin/leadgen/dyn/vault/product_offer/' + encodeURIComponent(offerId);
     var options = { method: save ? 'PUT' : 'DELETE', credentials: 'same-origin' };
