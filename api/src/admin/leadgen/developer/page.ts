@@ -19,6 +19,7 @@ ${developerMark} [data-builder-studio] [data-studio-module="play"]{order:-1;flex
 ${developerMark} [data-builder-studio] [data-studio-module="play"] .developer-tools{flex-basis:100%;min-width:0}
 ${developerMark} [data-builder-studio] [data-studio-module="play"] .builder-pop{position:static;width:auto;max-height:none;box-shadow:none;border:0;padding:8px 0 0}
 ${developerMark} .studio-topbar{flex-wrap:wrap}
+@media(max-width:900px){${developerMark} [data-builder-studio] .studio-topbar{flex-wrap:wrap}}
 ${developerMark} .developer-settings>summary{display:none}
 ${developerMark} .developer-settings .builder-pop{position:static;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-height:none;box-shadow:none;border:0;padding:0}
 ${developerMark} .developer-settings .builder-pop :is(label,select){width:auto}
