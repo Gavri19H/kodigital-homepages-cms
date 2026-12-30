@@ -18,9 +18,14 @@ export type Step = {
 
 // One fixed plan per walk. The two editors put some of the same fields in
 // different folds and turn selects into bars depending on the space available.
-export function plan(page: Page, walk: Walk) {
+export function plan(page: Page, walk: Walk, beforePress: (action: string) => Promise<void>) {
   const steps: Step[] = [];
   let current: Step, deadline: number;
+  async function press() {
+    if (current.pressed !== undefined) return;
+    await beforePress(current.action);
+    current.pressed = performance.now();
+  }
   function left(cap = 15000) {
     const ms = Math.ceil(deadline - performance.now());
     if (ms <= 0) throw Error("15 s timeout");
@@ -35,6 +40,7 @@ export function plan(page: Page, walk: Walk) {
     const item: Step = { action, part, rows, quick, pauses: [], run: async () => {
       current = item;
       deadline = performance.now() + 15000;
+      if (/^(Open |Reload |Read checks)/.test(action)) await press();
       await run();
       if (!quick && item.painted === undefined) {
         // The preview waits 200 ms before asking for a new drawing. Leave the
@@ -59,7 +65,7 @@ export function plan(page: Page, walk: Walk) {
   const click = async (loc: Locator, measure = true) => {
     await show(loc, 4500);
     if (await loc.first().isDisabled({ timeout: left() })) throw Error("Disabled control");
-    if (measure) current.pressed ??= performance.now();
+    if (measure) await press();
     await loc.first().click({ timeout: left() });
   };
   const inspector = page.locator(".studio-cell-inspector");
@@ -99,7 +105,7 @@ export function plan(page: Page, walk: Walk) {
     } else {
       const label = await list.locator("option").filter({ hasText: name }).first().evaluate((o: HTMLOptionElement) => o.label, undefined, { timeout: left() });
       await list.scrollIntoViewIfNeeded({ timeout: left() });
-      if (measure) current.pressed ??= performance.now();
+      if (measure) await press();
       await list.selectOption({ label }, { timeout: left() });
     }
   }
