@@ -1,0 +1,171 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+index 86c8ed64ba..0e099e34d4 100644
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -69,11 +69,11 @@ const choiceBarScript = `    function fits(words, room) {
+         var caption = select.closest('[data-insp-control],[data-look-key]');
+         var title = caption && caption.querySelector('.form-label,[data-part-caption]');
+         bar.setAttribute('aria-label', select.getAttribute('aria-label') || (title && title.textContent) || 'Choose');
+-        select.after(bar);
+       }
+-      if (bar.children.length !== words.length) {
+-        bar.replaceChildren();
+-        words.forEach(function (_, i) {
++      var rebuild = bar.children.length !== words.length;
++      var buttons = Array.from(bar.children);
++      if (rebuild) {
++        buttons = words.map(function (_, i) {
+           var button = document.createElement('button');
+           button.type = 'button';
+           button.addEventListener('click', function (event) {
+@@ -84,17 +84,19 @@ const choiceBarScript = `    function fits(words, room) {
+             select.dispatchEvent(new Event('change', { bubbles:true }));
+             tidy();
+           });
+-          bar.appendChild(button);
++          return button;
+         });
+       }
+-      Array.from(bar.children).forEach(function (b, i) {
++      buttons.forEach(function (b, i) {
+         var pressed = String(select.selectedIndex === i);
+         if (b.textContent !== words[i]) b.textContent = words[i];
+         if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
+         var disabled = select.disabled || options[i].disabled;
+         if (b.disabled !== disabled) b.disabled = disabled;
+       });
+-      if (bar.clientWidth && Array.from(bar.children).some(function (b) { return b.scrollWidth > b.clientWidth; })) {
++      if (rebuild) bar.replaceChildren(...buttons);
++      if (!bar.parentNode) select.after(bar);
++      if (bar.clientWidth && buttons.some(function (b) { return b.scrollWidth > b.clientWidth; })) {
+         select.inspTooWide = measure;
+         bar.remove();
+       }
+diff --git a/api/src/admin/leadgen/look-panel/shell.ts b/api/src/admin/leadgen/look-panel/shell.ts
+index a72c30e60a..4c331b3dd3 100644
+--- a/api/src/admin/leadgen/look-panel/shell.ts
++++ b/api/src/admin/leadgen/look-panel/shell.ts
+@@ -32,6 +32,8 @@ export interface LookTabsOptions {
+   shadowEdit?: typeof shadowEdit;
+   /** The object kindsSource() writes into the page script. */
+   kinds?: any;
++  /** Studio opts in for this plan only. Keep rebuilding fields with other writers. */
++  alwaysDraw?: string[];
+   /** Which level is edited; a kind reads it as ctx.scope. Default "part". */
+   scope?: "theme" | "part" | "section";
+ }
+@@ -178,7 +180,11 @@ export function lookTabs(host: any, o: LookTabsOptions) {
+     var at = row ? fieldsOf(row).indexOf(field) : -1;
+     redraw();
+     var next = at >= 0 && doc.activeElement !== field ? fieldsOf(row)[at] : null;
+-    if (!next) return;
++    if (!next) {
++      // An unchanged number may still have focus after the previous field committed.
++      if (o.alwaysDraw && at >= 0 && doc.activeElement === field && tracked.has(field) && field.select) field.select();
++      return;
++    }
+     next.focus();
+     if (next.select) next.select(); // a number filled in meanwhile is replaced by what is typed, not joined to it
+   }
+@@ -341,7 +347,14 @@ export function lookTabs(host: any, o: LookTabsOptions) {
+       chip.addEventListener("click", function () { pick(i); });
+       return chip;
+     });
+-    function refresh(): void { nodes.forEach(function (chip, i) { chip.setAttribute("aria-pressed", String(isOn(i))); }); }
++    var pressed: boolean[] = [];
++    function refresh(): void {
++      nodes.forEach(function (chip, i) {
++        var next = isOn(i);
++        if (!o.alwaysDraw || pressed[i] !== next) chip.setAttribute("aria-pressed", String(next));
++        pressed[i] = next;
++      });
++    }
+     refresh();
+     return { nodes: nodes, refresh: refresh };
+   }
+@@ -563,13 +576,31 @@ export function lookTabs(host: any, o: LookTabsOptions) {
+       function held(): string[] {
+         return [key()].concat(line ? line.own() : []).filter(function (name, i, all) { return values[name] !== undefined && all.indexOf(name) === i; });
+       }
++      // Only the stock Studio renderers use this path. Each plan, role or host gets fresh closures.
++      var reuse = o.alwaysDraw && !o.alwaysDraw.includes(k.key) && !hooks.length;
++      var previous: string | undefined;
++      function invalidate(): void { previous = undefined; }
++      if (reuse) {
++        // A partial hex, unfinished group or unit change may never reach set().
++        holder.addEventListener("input", invalidate, true);
++        holder.addEventListener("change", invalidate, true);
++      }
+       function draw(): void {
++        var names = held();
++        var least: any = hiddenKey ? values[hiddenKey + line!.end] : undefined;
++        var minimum = least && values[key()] === undefined && !line!.on() ? least : undefined;
++        var note = names.find(function (name) { return o.notes && o.notes[name] && same(values[name], o.values[name]); });
++        var message = note && o.notes![note];
++        var signature = reuse ? JSON.stringify({ key: key(), role: o.role, scope: o.scope, field: k,
++          value: values[key()], theme: inherited(key()), names, minimum, message }) : undefined;
++        if (signature !== undefined && previous === signature) return;
+         // A kind that placed the desktop switch in its field gives it back before each drawing.
+         function empty(): void {
+           if (desktop.parentNode !== row) row.insertBefore(desktop, reset);
+           clear(holder);
+         }
+         function builtIn(): void {
++          if (o.kinds) signature = undefined; // Retry a failed renderer on the next pass.
+           empty();
+           holder.appendChild(input(k.control, values[key()], inherited(key()), function (v) { set(key(), v); }));
+         }
+@@ -586,14 +617,13 @@ export function lookTabs(host: any, o: LookTabsOptions) {
+           if (kind) guarded(function () { kind.render(context(k.key, k.control, holder, onDesktop, desktop)); }, builtIn);
+         } else builtIn();
+         // A minimum that no chip means and no exact value replaces would else be stored and not seen.
+-        var least: any = hiddenKey ? values[hiddenKey + line!.end] : undefined;
+-        if (least && values[key()] === undefined && !line!.on()) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(least, { kind: "number", unit: "px" })));
+-        var note = held().filter(function (name) { return o.notes && o.notes[name] && same(values[name], o.values[name]); })[0];
+-        if (note) holder.appendChild(el("span", { "data-look-note": "" }, o.notes![note]));
++        if (minimum) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(minimum, { kind: "number", unit: "px" })));
++        if (message) holder.appendChild(el("span", { "data-look-note": "" }, message));
+         if (studioPart) holder.querySelectorAll("input,select").forEach(function (field: any) {
+           if (!field.hasAttribute("aria-label")) field.setAttribute("aria-label", k.label);
+         });
+-        reset.hidden = !held().length;
++        reset.hidden = !names.length;
++        previous = signature;
+         row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
+       }
+       desktop.addEventListener("click", function () {
+diff --git a/api/src/admin/leadgen/looks-copy/here-panel.ts b/api/src/admin/leadgen/looks-copy/here-panel.ts
+index 779a700d39..ea0603a267 100644
+--- a/api/src/admin/leadgen/looks-copy/here-panel.ts
++++ b/api/src/admin/leadgen/looks-copy/here-panel.ts
+@@ -11,6 +11,7 @@ export function hereTabs(host: any, o: {
+   onTyping?(active: boolean): void;
+   onRedraw?(): void;
+   kinds?: unknown;
++  alwaysDraw?: string[];
+ }, lookTabs: Function): void {
+   var values: Record<string, unknown> = {};
+   Object.keys(o.view.values || {}).forEach(function (k) { values[k] = o.view.values[k]; });
+@@ -63,7 +64,7 @@ export function hereTabs(host: any, o: {
+   }
+ 
+   lookTabs(host, {
+-    role: o.role, model: o.model, values: o.view.values, grey: o.view.grey, kinds: o.kinds,
++    role: o.role, model: o.model, values: o.view.values, grey: o.view.grey, kinds: o.kinds, alwaysDraw: o.alwaysDraw,
+     onTyping: o.onTyping,
+     onRedraw: function () { mark(); o.onRedraw?.(); },
+     onChange: function (key: string, value: unknown) {
+diff --git a/api/src/admin/leadgen/looks-copy/studio.ts b/api/src/admin/leadgen/looks-copy/studio.ts
+index 2dc6d69246..8e89e0d5d2 100644
+--- a/api/src/admin/leadgen/looks-copy/studio.ts
++++ b/api/src/admin/leadgen/looks-copy/studio.ts
+@@ -832,6 +832,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
+       }
+       draw(tabs, {
+         role, model, kinds,
++        // partPanel also draws these from the older widgets, outside the look plan.
++        alwaysDraw: home ? ["place.align", "motion.in.type", "motion.loop.effect"].concat(entry === "part-text" ?
++          ["text.size", "text.weight", "text.font", "text.line_height", "size.min_height", "size.max_width"] : []) : undefined,
+         view: { values: display, grey, dots: Object.keys(values) },
+         onRedraw: panel.sync,
+         onTyping(active) { typing = active; unsettled(); },

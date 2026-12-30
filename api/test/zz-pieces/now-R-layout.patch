@@ -1,0 +1,494 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+index 86c8ed6..64e73b5 100644
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -176,7 +176,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
+         select = group.inspList = document.createElement('select');
+         select.setAttribute('data-insp-list', '');
+         var row = group.closest('[data-insp-control],[data-look-key]');
+-        var label = row && (row.querySelector('[data-part-caption]') || row.querySelector('.form-label,legend,span'));
++        var label = row && row.querySelector('.form-label,legend,span');
+         select.setAttribute('aria-label', group.getAttribute('aria-label') || (label && label.textContent.trim()) || 'Choose');
+         select.addEventListener('input', function (event) { event.stopPropagation(); });
+         select.addEventListener('change', function (event) {
+@@ -190,10 +190,6 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
+       select.inspButtons = buttons;
+       var labels = buttons.map(choiceText);
+       var words = labels.map(function (label, i) { return shortChoice(buttons[i], label); });
+-      // A second press clears Picture cards' tile style. A select cannot
+-      // reselect its current option, so expose that same action explicitly.
+-      var tile = group.closest('[data-insp-control="part-picture-answers/style/look"]');
+-      if (tile) words.push('Plain tile');
+       var key = JSON.stringify(words);
+       if (key !== select.inspWords) {
+         select.inspWords = key;
+@@ -202,25 +198,21 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
+       }
+       var picked = -1;
+       buttons.forEach(function (b, i) {
+-        if (labels[i] === customChoice && words[i] !== labels[i]) select.options[i].title = b.title;
++        if (labels[i] === customChoice && words[i] !== labels[i] && select.options[i].title !== b.title) select.options[i].title = b.title;
+         if (select.options[i].disabled !== b.disabled) select.options[i].disabled = b.disabled;
+-        if (b.checked || b.getAttribute('aria-pressed') === 'true' && (picked < 0 || !group.storyControl)) picked = i;
++        if (b.checked || b.getAttribute('aria-pressed') === 'true') picked = i;
+       });
+-      if (tile) {
+-        select.inspButtons = buttons.concat(buttons[picked]);
+-        if (picked < 0) picked = buttons.length;
+-      }
+       // A partial preset has no selected shortcut. Show that explicitly
+       // without adding a choice that could write to the underlying widget.
+       var own = select.options[buttons.length];
+-      if (!tile && picked < 0) {
++      if (picked < 0) {
+         if (!own) {
+           own = new Option('Own', '');
+           own.disabled = true;
+           select.add(own);
+         }
+         picked = buttons.length;
+-      } else if (!tile && own) own.remove();
++      } else if (own) own.remove();
+       if (select.selectedIndex !== picked) select.selectedIndex = picked;
+     }
+     var listNames = {
+@@ -234,12 +226,12 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
+       'Stuck to the top':'Stuck on top', 'Stuck to the bottom':'Stuck below',
+       'No default — the visitor picks':'No default',
+       'Bold, in a theme colour':'Bold, coloured', 'Bold, accent colour':'Bold, coloured', 'Bold, in colour':'Bold, coloured',
+-      'Shuffled for each visitor': 'Shuffle per visitor', 'Story bars at the top': 'Story bars',
++      'Shuffled for each visitor': 'Shuffle per visitor', 'Soft box in a theme colour': 'Soft theme box',
+       'Ring starts full, only the number counts':'Ring starts full',
+       'An exit price list applies':'Use exit prices', 'A discount code applies':'Discount code',
+-      'By the visitor’s country':'By country', 'Bold in a theme colour':'Bold colour', 'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
++      'By the visitor’s country':'By country', 'Bold in a theme colour':'Bold colour',
+       'Custom (drag the edge)': 'Custom', 'Yes (up to 3 in a row)': 'Yes',
+-      'Keep side by side on phones': 'Keep on phones', 'Keep side by side': 'Side by side',
++      'Keep side by side on phones': 'Also on phones', 'Keep side by side': 'Side by side',
+       'When the answers on this screen are valid': 'Answers are valid', 'When a part finishes': 'A part finishes',
+       'Hide on this screen': 'Hide',
+       'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
+@@ -269,7 +261,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
+       if (!group.querySelector('input[type=radio]')) return;
+       if (radios.length < 2) {
+         mirror(group, radios, false);
+-        group.removeAttribute('data-insp-form');
++        if (group.hasAttribute('data-insp-form')) group.removeAttribute('data-insp-form');
+         return;
+       }
+       var captions = { tap: 'Tap', last_answer: 'After answer', timer: 'After time', visual: 'Chart ends', slides: 'Slides end' };
+@@ -297,15 +289,12 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
+           return false;
+         });
+       }
+-      var several = owner && ['part-story/style/shows-progress-with','part-story/action/visitor-can','part-timer/content/show',
+-        'part-reviews/content/each-review-also-has/fields','part-loading-steps/style/while-filling-when-done'].includes(owner.dataset.inspControl);
++      var several = group.matches('[data-insp-widget-slot="r6-p12-2"],[data-insp-covers="part-story/style/shows-progress-with"],[data-insp-covers="part-story/action/visitor-can"]');
+       if (group.matches('[data-insp-several],:has(>[data-m06-answer])') || several || owner && owner.matches('[data-insp-control$="/hide-the-line-while"]') || list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
+         mirror(group, list, false);
+-        group.removeAttribute('data-insp-form');
++        if (group.hasAttribute('data-insp-form')) group.removeAttribute('data-insp-form');
+         if (!group.hasAttribute('data-studio-switches')) group.setAttribute('data-studio-switches', '');
+         list.forEach(function (b) {
+-          var word = choiceText(b);
+-          if (!b.matches('[data-m06-answer]') && Object.hasOwn(listNames,word) && !b.children.length && b.textContent !== listNames[word]) b.textContent = listNames[word];
+           if (b.getAttribute('role') !== 'switch') b.setAttribute('role', 'switch');
+           if (b.getAttribute('aria-checked') !== b.getAttribute('aria-pressed')) b.setAttribute('aria-checked', b.getAttribute('aria-pressed'));
+         });
+@@ -313,7 +302,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
+       }
+       if (list.length < 2) {
+         mirror(group, list, false);
+-        group.removeAttribute('data-insp-form');
++        if (group.hasAttribute('data-insp-form')) group.removeAttribute('data-insp-form');
+         return;
+       }
+       // Only the alternatives belong in the bar, never tools or fields alongside them.
+@@ -336,14 +325,14 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
+         var short = shortChoice(item, label);
+         if (short === label) return;
+         // Dispatch the original option even when the bar shows a shorter caption.
+-        if (item.hasAttribute('data-insp-action')) item.setAttribute('data-studio-caption', label);
++        if (item.hasAttribute('data-insp-action') && item.getAttribute('data-studio-caption') !== label) item.setAttribute('data-studio-caption', label);
+         if (label === 'Keep side by side on phones' && item.getAttribute('aria-label') === label) item.setAttribute('aria-label', short);
+         if (label === customChoice) {
+           item.inspChoiceName = label;
+-          if (!item.disabled || !item.title) item.title = label;
++          if ((!item.disabled || !item.title) && item.title !== label) item.title = label;
+         } else if (!item.dataset.inspOption && !item.hasAttribute('data-account-choice')) return;
+         if (item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) {
+-          if (item.matches('button[data-insp-action]')) item.setAttribute('data-studio-caption', label);
++          if (item.matches('button[data-insp-action]') && item.getAttribute('data-studio-caption') !== label) item.setAttribute('data-studio-caption', label);
+           item.lastChild.data = short;
+         }
+       });
+@@ -353,7 +342,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
+         return cell.clientWidth && cell.scrollWidth > cell.clientWidth;
+       })) {
+         form = 'list';
+-        group.setAttribute('data-insp-form', form);
++        if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
+       }
+       mirror(group, list, form === 'list');
+     }
+@@ -431,20 +420,6 @@ ${choiceBarScript}    function shape(group) {
+         });
+         title.appendChild(details);
+       });
+-      entry.querySelectorAll('[data-plan-key]').forEach(function (row) {
+-        if (!row.cells || row.cells.length < 3 || row.querySelector('[data-plan-copy]')) return;
+-        var details = document.createElement('details');
+-        details.setAttribute('data-plan-copy', '');
+-        details.appendChild(document.createElement('summary')).textContent = 'Plan text';
+-        row.cells[1].appendChild(details);
+-        var headings = row.closest('table').querySelectorAll('th');
+-        Array.from(row.cells).slice(2).forEach(function (cell, i) {
+-          var label = document.createElement('span');
+-          label.className = 'form-label';
+-          label.textContent = headings[i + 2].textContent;
+-          cell.prepend(label);
+-        });
+-      });
+       entry.querySelectorAll('[data-address-row],[data-grid-question-row],[data-r6-review]').forEach(function (row) {
+         var box = row.querySelector(':scope > details[data-entry-fields]');
+         if (!box) {
+@@ -463,74 +438,10 @@ ${choiceBarScript}    function shape(group) {
+         if (box.firstChild.textContent !== title) box.firstChild.textContent = title;
+       });
+     }
+-    var roles = {
+-      brand_primary:'Brand', brand_secondary:'Second brand', accent:'Accent', success:'Success', error:'Error',
+-      page_background:'Page', card_background:'Card', surface_wash:'Soft fill', border:'Border', text_primary:'Text',
+-      text_muted:'Muted text', button_primary_bg:'Button', button_primary_text:'Button text', button_secondary_bg:'Second button'
+-    };
+-    var theme;
+     function colourBox(box, palette) {
+       var select = box.querySelector('select'), code = box.querySelector('input[type=text]');
+       if (!select || !code) return;
+       if (box.matches('[data-look-control=colour]') && !select.inspectorColours) window.__LG_INSPECTOR__?.colourTools?.(select);
+-      if (root.inspectorPalette) theme = root.inspectorPalette;
+-      if (!theme) {
+-        var meta = document.getElementById('lg-studio-meta');
+-        try {
+-          var seed = JSON.parse(meta && meta.textContent || '{}');
+-          theme = seed.canvasRoles || seed.roles || {};
+-        } catch (_) { theme = {}; }
+-      }
+-      var screen = select.dataset.screenRole;
+-      var head = screen && select.closest('tr').querySelector('th');
+-      var heading = roles[screen];
+-      if (head && heading && head.textContent !== heading) head.textContent = heading;
+-      var key = select.value || box.dataset.inherited || screen || select.dataset.inspInheritedColour;
+-      var option = select.options[select.selectedIndex];
+-      if (option && option.dataset.inspColour) key = option.dataset.inspColour;
+-      // Legacy palette options can store the literal in data-insp-colour.
+-      // Sync only when the selection changes, never while typing a new code.
+-      var literal = String(key || '').replace(/^own_/, '#');
+-      if (select.value && code.lastPick !== key && document.activeElement !== code &&
+-          /^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(literal)) code.value = literal.toUpperCase();
+-      code.lastPick = key;
+-      var role = Object.hasOwn(roles, key) ? key : select.dataset.inspInheritedColour;
+-      if (!role && option && Object.hasOwn(roles, option.value)) role = option.value;
+-      if (!role && key === 'Theme card') role = 'card_background';
+-      var name = screen && !select.value ? 'Theme' : roles[role] || 'Theme';
+-      if (option && !role && /^(None|Transparent|Follow the line|Automatic)$/.test(option.textContent)) name = option.textContent;
+-      if (code.placeholder !== name) code.placeholder = name;
+-      Array.from(select.options).forEach(function (opt) {
+-        var hex = opt.value.replace(/^own_/, '#');
+-        var label = (Object.hasOwn(roles, opt.value) && roles[opt.value]) || (/^#[0-9a-f]{6,8}$/i.test(hex) ? hex.toUpperCase() :
+-          !opt.value || /^Theme:|^Follows the theme/.test(opt.textContent) ? 'Theme' : opt.textContent);
+-        if (opt.textContent !== label) {
+-          if (!opt.hasAttribute('value')) opt.value = opt.value;
+-          opt.textContent = label;
+-        }
+-      });
+-      var row = box.closest('[data-look-key]');
+-      var editing = row && (row.dataset.lookEditing || row.dataset.lookKey).split(' ')[0];
+-      var oldColours = row && row.closest('[data-insp-entry]').oldColours;
+-      var sectionRole = !row || (oldColours && oldColours.has(editing));
+-      var value = code.value || (screen ? key : (sectionRole && palette[role]) || role || key);
+-      var colour = Object.hasOwn(theme,value) ? theme[value] : value || theme[role];
+-      var spot = box.querySelector('input[type=color],[data-look-spot]');
+-      if (!spot) {
+-        spot = document.createElement('i');
+-        spot.setAttribute('data-look-spot', '');
+-        box.prepend(spot);
+-      }
+-      if (!/^#[0-9a-f]{3,8}$/i.test(colour || '')) {
+-        colour = theme[role] || (box.closest('[data-look-key*="shadow"]') ? '#FFFFFF' : theme.text_primary || '#1A1F36');
+-      }
+-      colour = colour.replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, '#$1$1$2$2$3$3');
+-      if (spot.type === 'color') {
+-        if (spot.value !== colour.slice(0,7).toLowerCase()) spot.value = colour.slice(0,7);
+-      } else if (spot.lastColour !== colour) {
+-        spot.style.backgroundColor = colour;
+-        spot.lastColour = colour;
+-      }
+     }
+     var wordsFor = {
+       'No pop-ups yet. Add one in the funnel’s Pop-ups tab.':'None yet. Add one in the funnel’s Logic tab.',
+@@ -540,8 +451,6 @@ ${choiceBarScript}    function shape(group) {
+       'Could not load the screens. The saved choice is kept.':'Not loaded, choice kept. Reload the page.',
+       'Only on funnels that run on the newer page engine. A funnel using this screen runs on the older one.':'Off while an older funnel uses this screen.',
+       'Could not check which page engine this screen’s funnels run on, so this setting is hidden.':'Could not check funnels. Reload the page.',
+-      'Look for the whole funnel':'Funnel look', 'Count up when shown':'Count up', 'Ask for':'Asks for',
+-      'Show up to':'Show at most', 'Minimum bars':'Show at least', 'Gap between the items':'Gap',
+       'Gap between items (seconds)':'Gap', 'Show at most (items)':'Show at most',
+       'Show at least (fill with the first hidden items)':'Show at least',
+       'Follow the unit chosen on':'Follow unit from', 'Follow units':'Follow unit from',
+@@ -553,21 +462,6 @@ ${choiceBarScript}    function shape(group) {
+       'Bold, in colour':'Bold, coloured', 'All bars take':'Total time',
+       'total time ms':'Total time', 'Total time ms':'Total time',
+       '-sm':'Minus small', '-md':'Minus medium', '-lg':'Minus large',
+-      'Make answer comes from':'Make source', 'Year answer comes from':'Year source',
+-      'Tap to skip ahead':'Tap to skip', 'Story bars at the top':'Story bars',
+-      'Show above the answers':'Show', 'Hide on the page (screen readers still read it)':'Hide',
+-      "Show each answer's subtitle under its label":'Small lines',
+-      '+ Show another plan from this offer':'+ Show plan',
+-      'rem':'× page text', 'em':'× text', 'number':'Plain number', 'custom':'Own value', 'x':'×', 'Xxl':'Huge',
+-      '-xs':'Overlap extra small', '-s':'Overlap small', '-m':'Overlap medium', '-l':'Overlap large',
+-      '-xl':'Overlap extra large', '-xxl':'Overlap huge', '—':'None', '— none —':'None', '— always shown —':'Always',
+-      'lower case':'Lower case', 'This question asks for':'Asks for', 'Look up a make':'Find make',
+-      'Add a message for an answer':'Message', 'Site for the monthly AI quota':'AI quota site',
+-      'Label in the second unit':'Second label', 'First unit, the one saved':'Saved unit',
+-      'Hide what the visitor types':'Hide typing', 'Answer whose taps set the order':'Order from',
+-      'First letter of a value':'First letter', 'Question name (the question’s Analytics label)':'Saved as',
+-      'Choices come from the vehicle database. Names and years update when the yearly refresh goes live.':'Vehicle choices update yearly',
+-      'Numbers count one after another':'One by one', 'Space above after':'Gap after page'
+     };
+     var messageNames = {
+       'Secure line':'Checkout label', 'Pay button with amount':'Pay with amount', 'Checkout not showing? link':'Missing checkout link',
+@@ -649,11 +543,6 @@ ${choiceBarScript}    function shape(group) {
+           if (node.nodeType !== 3) return;
+           var text = node.data.trim();
+           if (!text) return;
+-          if (el.matches('label,legend,.form-label,.studio-panel-eyebrow') && /^(Google Maps|Vehicle database)$/.test(text)) el.toggleAttribute('data-studio-heading',true);
+-          if (text === 'Remove') el.toggleAttribute('data-studio-remove',true);
+-          if (text.startsWith('Choices come from the vehicle database') || text === 'Vehicle choices update yearly') el.toggleAttribute('data-studio-note',true);
+-          if (text === 'Source' && el.closest('[data-insp-control$="/answers-come-from"]') && !el.children.length) el.toggleAttribute('data-studio-explanation',true);
+-          if (/^(em|rem|x|number|custom)$/.test(text) && !el.closest('[data-look-control]')) return;
+           var short = Object.hasOwn(wordsFor,text) ? wordsFor[text] : text;
+           if (text === 'disabled' && el.querySelector('[data-choice-disabled]')) short = 'Disabled';
+           if (entry.dataset.inspEntry === 'part-trust' && (text === 'Box colour' || el.closest('[data-look-key="box.fill.colour"]') && text === 'Fill colour')) short = 'Background colour';
+@@ -672,17 +561,6 @@ ${choiceBarScript}    function shape(group) {
+           if (text.startsWith('One plan, more settings')) short = text.replace(/^One plan, more settings(?: [(](.*)[)])?$/, function (_, plan) {
+             return plan ? 'More in ' + plan.replace(/^Option /, '') : 'Plan details';
+           });
+-          if (el.tagName === 'OPTION') {
+-            if (Object.hasOwn(listNames,text)) short = listNames[text];
+-            short = short.replace(/^ButtonAnswerGroup /,'Choice ');
+-            if (/^q_/.test(text) && state && state.content) {
+-              var part = (state.content.components || []).find(function (part) {
+-                return [part.question_id, part.question_key, 'q_' + part.question_id].includes(text);
+-              });
+-              var props = part && part.props || {};
+-              short = props.label || props.title || props.question || props.dyn && props.dyn.name || state.headline_text || 'Question';
+-            }
+-          }
+           if (short === text) return;
+           if (el.tagName === 'OPTION') {
+             // Legacy widgets still use option text when matching a stored choice.
+@@ -798,17 +676,6 @@ ${choiceBarScript}    function shape(group) {
+       entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
+         if (group.firstSetting && !group.firstSetting.hasAttribute('data-first-setting')) group.firstSetting.setAttribute('data-first-setting', '');
+       });
+-      entry.querySelectorAll('[data-choice-bar]').forEach(function (bar) {
+-        if (!bar.choiceOwner || bar.choiceOwner.multiple || bar.previousElementSibling !== bar.choiceOwner) bar.remove();
+-      });
+-      entry.querySelectorAll('.studio-segmented > button:not([data-insp-action])').forEach(function (button) {
+-        if (!button.hasAttribute('aria-pressed')) button.fromClass = true;
+-        else if (button.className === button.previousClass) return;
+-        button.previousClass = button.className;
+-        if (!button.fromClass) return;
+-        var pressed = String(button.classList.contains('active') || button.classList.contains('selected'));
+-        if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+-      });
+       var head = entry.querySelector(':scope > .builder-group');
+       if (head && !head.children.length && entry.dataset.inspEntry !== 'section-settings') {
+         var title = document.createElement('b'), icon = document.createElement('span');
+@@ -830,7 +697,7 @@ ${choiceBarScript}    function shape(group) {
+         if (line.textContent.startsWith('No app account sign-up in ')) line.replaceChildren('No sign-up connected. ', line.querySelector('a'));
+       });
+       entry.querySelectorAll('[data-insp-widget-slot]:not(:has(*)),' +
+-        'p[role=status],[data-insp-widget-slot] small,[data-m03-note],[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
++        'p[role=status],[data-insp-widget-slot] small,[data-m03-note],[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
+         var words = note.textContent.trim();
+         if (words === 'No app account sign-up in Funnel connections.') note.textContent = 'No sign-up connected.';
+         if (words === '% of text size (80–300)') note.textContent = '% (80-300)';
+@@ -850,7 +717,7 @@ ${choiceBarScript}    function shape(group) {
+         var omit = words === 'same person and style' || words === 'fills with the first hidden items' ||
+           words.startsWith('Turn on Picture changes with an answer to add pictures') ||
+           words.startsWith('· read-only · set on that part') || words.includes('position is set in the Quote Builder');
+-        var prose = note.matches('.form-hint,.form-help:not([role=alert],[role=status],[data-reqcond-sentence],[data-insp-rule-summary])') &&
++        var prose = note.matches('.form-help:not([role=alert],[role=status],[data-reqcond-sentence],[data-insp-rule-summary])') &&
+           note.textContent.trim().split(/\\s+/).length > 6;
+         // A row locked because its settings could not be read keeps its reason in sight.
+         if (note.matches('[data-insp-unavailable-reason]') && words.includes('could not be loaded')) prose = false;
+@@ -861,7 +728,7 @@ ${choiceBarScript}    function shape(group) {
+         if (!row || input.closest('label,td,.studio-row-between') || !row.querySelector(':scope > .form-label')) return;
+         row.toggleAttribute('data-switch-row', row.querySelectorAll('input,select,textarea').length === 1);
+       });
+-      entry.querySelectorAll('button:not([aria-pressed]),a').forEach(function (el) {
++      entry.querySelectorAll('button:not([aria-pressed]),a,[data-studio-colour] option').forEach(function (el) {
+         var words = el.textContent.trim();
+         if (words.endsWith('›')) el.toggleAttribute('data-studio-jump', true);
+         if (el.children.length || (el.hasAttribute('data-insp-option') && !/^[←→↑↓] 4 px$/.test(words)
+@@ -872,6 +739,7 @@ ${choiceBarScript}    function shape(group) {
+           'Follows the theme':'Theme' };
+         var short = /^[←→↑↓] 4 px$/.test(words) ? words[0] : Object.hasOwn(names, words) && names[words];
+         if (!short) return;
++        if (el.tagName === 'OPTION' && !el.hasAttribute('value')) el.setAttribute('value', el.value);
+         if (el.hasAttribute('data-insp-action')) el.setAttribute('data-studio-caption', words);
+         if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', words);
+         el.textContent = short;
+@@ -967,9 +835,6 @@ ${choiceBarScript}    function shape(group) {
+           row.appendChild(group);
+         });
+         Array.prototype.forEach.call(entry.querySelectorAll('[role=radiogroup]'), shapeRadios);
+-        entry.querySelectorAll('select:not([multiple],[data-insp-list],[data-insp-colour-pick],[data-screen-role])').forEach(function (select) {
+-          if (!select.closest('[data-studio-colour],[data-look-control=colour],[data-insp-type=color],[data-insp-form=list],dialog,[role=dialog]')) listBar(select);
+-        });
+         // The unit already stands outside a compact numeric field.
+         entry.querySelectorAll('input[type=number][placeholder]').forEach(function (field) {
+           var number = field.placeholder.match(/-?(?:[0-9]+(?:[.][0-9]+)?|[.][0-9]+)/);
+@@ -1004,11 +869,10 @@ ${choiceBarScript}    function shape(group) {
+       }
+     }
+     // Both run before the page is painted, so nothing is seen moving.
+-    new MutationObserver(tidy).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open', 'style', 'aria-pressed', 'disabled', 'class'] });
++    new MutationObserver(tidy).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open', 'style', 'aria-pressed', 'disabled'] });
+     new ResizeObserver(tidy).observe(root);
+     var frame = document.getElementById('lg-studio-canvas-frame');
+     if (frame) frame.addEventListener('load', tidy);
+-    if (document.fonts) document.fonts.ready.then(tidy);
+     root.addEventListener('change', tidy);
+     var inspector = window.__LG_INSPECTOR__;
+     if (inspector && inspector.on) inspector.on('populate', tidy);
+diff --git a/api/src/admin/leadgen/look-panel/shell.ts b/api/src/admin/leadgen/look-panel/shell.ts
+index a72c30e..4c331b3 100644
+--- a/api/src/admin/leadgen/look-panel/shell.ts
++++ b/api/src/admin/leadgen/look-panel/shell.ts
+@@ -32,6 +32,8 @@ export interface LookTabsOptions {
+   shadowEdit?: typeof shadowEdit;
+   /** The object kindsSource() writes into the page script. */
+   kinds?: any;
++  /** Studio opts in for this plan only. Keep rebuilding fields with other writers. */
++  alwaysDraw?: string[];
+   /** Which level is edited; a kind reads it as ctx.scope. Default "part". */
+   scope?: "theme" | "part" | "section";
+ }
+@@ -178,7 +180,11 @@ export function lookTabs(host: any, o: LookTabsOptions) {
+     var at = row ? fieldsOf(row).indexOf(field) : -1;
+     redraw();
+     var next = at >= 0 && doc.activeElement !== field ? fieldsOf(row)[at] : null;
+-    if (!next) return;
++    if (!next) {
++      // An unchanged number may still have focus after the previous field committed.
++      if (o.alwaysDraw && at >= 0 && doc.activeElement === field && tracked.has(field) && field.select) field.select();
++      return;
++    }
+     next.focus();
+     if (next.select) next.select(); // a number filled in meanwhile is replaced by what is typed, not joined to it
+   }
+@@ -341,7 +347,14 @@ export function lookTabs(host: any, o: LookTabsOptions) {
+       chip.addEventListener("click", function () { pick(i); });
+       return chip;
+     });
+-    function refresh(): void { nodes.forEach(function (chip, i) { chip.setAttribute("aria-pressed", String(isOn(i))); }); }
++    var pressed: boolean[] = [];
++    function refresh(): void {
++      nodes.forEach(function (chip, i) {
++        var next = isOn(i);
++        if (!o.alwaysDraw || pressed[i] !== next) chip.setAttribute("aria-pressed", String(next));
++        pressed[i] = next;
++      });
++    }
+     refresh();
+     return { nodes: nodes, refresh: refresh };
+   }
+@@ -563,13 +576,31 @@ export function lookTabs(host: any, o: LookTabsOptions) {
+       function held(): string[] {
+         return [key()].concat(line ? line.own() : []).filter(function (name, i, all) { return values[name] !== undefined && all.indexOf(name) === i; });
+       }
++      // Only the stock Studio renderers use this path. Each plan, role or host gets fresh closures.
++      var reuse = o.alwaysDraw && !o.alwaysDraw.includes(k.key) && !hooks.length;
++      var previous: string | undefined;
++      function invalidate(): void { previous = undefined; }
++      if (reuse) {
++        // A partial hex, unfinished group or unit change may never reach set().
++        holder.addEventListener("input", invalidate, true);
++        holder.addEventListener("change", invalidate, true);
++      }
+       function draw(): void {
++        var names = held();
++        var least: any = hiddenKey ? values[hiddenKey + line!.end] : undefined;
++        var minimum = least && values[key()] === undefined && !line!.on() ? least : undefined;
++        var note = names.find(function (name) { return o.notes && o.notes[name] && same(values[name], o.values[name]); });
++        var message = note && o.notes![note];
++        var signature = reuse ? JSON.stringify({ key: key(), role: o.role, scope: o.scope, field: k,
++          value: values[key()], theme: inherited(key()), names, minimum, message }) : undefined;
++        if (signature !== undefined && previous === signature) return;
+         // A kind that placed the desktop switch in its field gives it back before each drawing.
+         function empty(): void {
+           if (desktop.parentNode !== row) row.insertBefore(desktop, reset);
+           clear(holder);
+         }
+         function builtIn(): void {
++          if (o.kinds) signature = undefined; // Retry a failed renderer on the next pass.
+           empty();
+           holder.appendChild(input(k.control, values[key()], inherited(key()), function (v) { set(key(), v); }));
+         }
+@@ -586,14 +617,13 @@ export function lookTabs(host: any, o: LookTabsOptions) {
+           if (kind) guarded(function () { kind.render(context(k.key, k.control, holder, onDesktop, desktop)); }, builtIn);
+         } else builtIn();
+         // A minimum that no chip means and no exact value replaces would else be stored and not seen.
+-        var least: any = hiddenKey ? values[hiddenKey + line!.end] : undefined;
+-        if (least && values[key()] === undefined && !line!.on()) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(least, { kind: "number", unit: "px" })));
+-        var note = held().filter(function (name) { return o.notes && o.notes[name] && same(values[name], o.values[name]); })[0];
+-        if (note) holder.appendChild(el("span", { "data-look-note": "" }, o.notes![note]));
++        if (minimum) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(minimum, { kind: "number", unit: "px" })));
++        if (message) holder.appendChild(el("span", { "data-look-note": "" }, message));
+         if (studioPart) holder.querySelectorAll("input,select").forEach(function (field: any) {
+           if (!field.hasAttribute("aria-label")) field.setAttribute("aria-label", k.label);
+         });
+-        reset.hidden = !held().length;
++        reset.hidden = !names.length;
++        previous = signature;
+         row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
+       }
+       desktop.addEventListener("click", function () {
+diff --git a/api/src/admin/leadgen/looks-copy/here-panel.ts b/api/src/admin/leadgen/looks-copy/here-panel.ts
+index 779a700..ea0603a 100644
+--- a/api/src/admin/leadgen/looks-copy/here-panel.ts
++++ b/api/src/admin/leadgen/looks-copy/here-panel.ts
+@@ -11,6 +11,7 @@ export function hereTabs(host: any, o: {
+   onTyping?(active: boolean): void;
+   onRedraw?(): void;
+   kinds?: unknown;
++  alwaysDraw?: string[];
+ }, lookTabs: Function): void {
+   var values: Record<string, unknown> = {};
+   Object.keys(o.view.values || {}).forEach(function (k) { values[k] = o.view.values[k]; });
+@@ -63,7 +64,7 @@ export function hereTabs(host: any, o: {
+   }
+ 
+   lookTabs(host, {
+-    role: o.role, model: o.model, values: o.view.values, grey: o.view.grey, kinds: o.kinds,
++    role: o.role, model: o.model, values: o.view.values, grey: o.view.grey, kinds: o.kinds, alwaysDraw: o.alwaysDraw,
+     onTyping: o.onTyping,
+     onRedraw: function () { mark(); o.onRedraw?.(); },
+     onChange: function (key: string, value: unknown) {
+diff --git a/api/src/admin/leadgen/looks-copy/studio.ts b/api/src/admin/leadgen/looks-copy/studio.ts
+index 2dc6d69..8e89e0d 100644
+--- a/api/src/admin/leadgen/looks-copy/studio.ts
++++ b/api/src/admin/leadgen/looks-copy/studio.ts
+@@ -832,6 +832,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
+       }
+       draw(tabs, {
+         role, model, kinds,
++        // partPanel also draws these from the older widgets, outside the look plan.
++        alwaysDraw: home ? ["place.align", "motion.in.type", "motion.loop.effect"].concat(entry === "part-text" ?
++          ["text.size", "text.weight", "text.font", "text.line_height", "size.min_height", "size.max_width"] : []) : undefined,
+         view: { values: display, grey, dots: Object.keys(values) },
+         onRedraw: panel.sync,
+         onTyping(active) { typing = active; unsettled(); },

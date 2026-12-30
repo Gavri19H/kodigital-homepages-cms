@@ -10,11 +10,11 @@ permissions:
 jobs:
   speed:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        set: [all-css, all-layout, all-else, now-all-css, now-all-layout, now-all-else]
+        set: [SMALL-1, SMALL-2, BIG-1, BIG-2]
     defaults:
       run:
         working-directory: api
@@ -30,14 +30,22 @@ jobs:
       - run: npm ci
       - run: bash scripts/ci/install-browser.sh
       - run: |
-          case "${{ matrix.set }}" in now-*) base=d4cf41d50; low=a79bca325;; *) base=f4e319e32; low=dd9b1fa58;; esac
+          export SIZE=$(echo "${{ matrix.set }}" | cut -d- -f1) SNAP_DIR=/tmp/redraw
           one() {
             bash test/zz-pieces/lay.sh $2 $3
             echo "MEASURING $1 $2 $3"
-            SEEN_AS=$1 npx vitest run --maxWorkers=1 --reporter=verbose test/zz-press-speed.test.ts 2>&1 || true
-            SEEN_AS=live npx vitest run --maxWorkers=1 --reporter=verbose test/dyn-panel-work.test.ts 2>&1 || true
+            LABEL=$1 SEEN_AS=$1 npx vitest run --maxWorkers=1 --reporter=verbose test/zz-r-why.test.ts 2>&1 || true
           }
-          one first $base none
-          one low-$low $low none
-          one ${{ matrix.set }} $base ${{ matrix.set }}
-          one last $base none
+          same() {
+            echo "COMPARING $1 $2"
+            SNAP_COMPARE=$1,$2 npx vitest run --maxWorkers=1 --reporter=verbose test/zz-r-why.test.ts 2>&1 || true
+          }
+          one BASE1 d4cf41d50 none
+          one LIVE a79bca325 none
+          one R d4cf41d50 now-R
+          same BASE1 R
+          one RLAYOUT d4cf41d50 now-R-layout
+          one RB d4cf41d50 now-RB
+          same BASE1 RB
+          one BASE2 d4cf41d50 none
+          same BASE1 BASE2

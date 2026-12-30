@@ -1,0 +1,43 @@
+diff --git a/api/src/admin/leadgen/inspector/layout.ts b/api/src/admin/leadgen/inspector/layout.ts
+index 86c8ed64ba..0e099e34d4 100644
+--- a/api/src/admin/leadgen/inspector/layout.ts
++++ b/api/src/admin/leadgen/inspector/layout.ts
+@@ -69,11 +69,11 @@ const choiceBarScript = `    function fits(words, room) {
+         var caption = select.closest('[data-insp-control],[data-look-key]');
+         var title = caption && caption.querySelector('.form-label,[data-part-caption]');
+         bar.setAttribute('aria-label', select.getAttribute('aria-label') || (title && title.textContent) || 'Choose');
+-        select.after(bar);
+       }
+-      if (bar.children.length !== words.length) {
+-        bar.replaceChildren();
+-        words.forEach(function (_, i) {
++      var rebuild = bar.children.length !== words.length;
++      var buttons = Array.from(bar.children);
++      if (rebuild) {
++        buttons = words.map(function (_, i) {
+           var button = document.createElement('button');
+           button.type = 'button';
+           button.addEventListener('click', function (event) {
+@@ -84,17 +84,19 @@ const choiceBarScript = `    function fits(words, room) {
+             select.dispatchEvent(new Event('change', { bubbles:true }));
+             tidy();
+           });
+-          bar.appendChild(button);
++          return button;
+         });
+       }
+-      Array.from(bar.children).forEach(function (b, i) {
++      buttons.forEach(function (b, i) {
+         var pressed = String(select.selectedIndex === i);
+         if (b.textContent !== words[i]) b.textContent = words[i];
+         if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
+         var disabled = select.disabled || options[i].disabled;
+         if (b.disabled !== disabled) b.disabled = disabled;
+       });
+-      if (bar.clientWidth && Array.from(bar.children).some(function (b) { return b.scrollWidth > b.clientWidth; })) {
++      if (rebuild) bar.replaceChildren(...buttons);
++      if (!bar.parentNode) select.after(bar);
++      if (bar.clientWidth && buttons.some(function (b) { return b.scrollWidth > b.clientWidth; })) {
+         select.inspTooWide = measure;
+         bar.remove();
+       }
