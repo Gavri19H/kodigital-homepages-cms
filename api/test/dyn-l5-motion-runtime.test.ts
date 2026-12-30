@@ -375,12 +375,16 @@ it("without Promise.allSettled, waits for the other exit after one is cancelled"
   Object.assign(page.host("first"), { animate: () => ({ finished: cancelled, cancel }) });
   Object.assign(page.host("second"), { animate: () => ({ finished, cancel() {} }) });
 
-  const allSettled = Promise.allSettled;
+  const allSettledDescriptor = Object.getOwnPropertyDescriptor(Promise, "allSettled");
   try {
     Reflect.deleteProperty(Promise, "allSettled");
     await page.visit(1);
   } finally {
-    Promise.allSettled = allSettled;
+    if (allSettledDescriptor) {
+      Object.defineProperty(Promise, "allSettled", allSettledDescriptor);
+    } else {
+      Reflect.deleteProperty(Promise, "allSettled");
+    }
   }
   cancel();
   await vi.advanceTimersByTimeAsync(0);
@@ -390,6 +394,7 @@ it("without Promise.allSettled, waits for the other exit after one is cancelled"
   await vi.advanceTimersByTimeAsync(0);
   expect(section.inert).toBe(false);
   expect(section.style.cssText).toBe("color:red");
+  expect(Object.getOwnPropertyDescriptor(Promise, "allSettled")).toStrictEqual(allSettledDescriptor);
 });
 
 it("releases the outgoing section when animate returns an animation without finished", async () => {
