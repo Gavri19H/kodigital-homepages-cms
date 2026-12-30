@@ -19,7 +19,8 @@ describe.skipIf(!hasSqlite)("release 2: a refused event plan", () => {
     t = await startT40(); q = await t.funnel(); t.put(q, [post], []); await t.live(q); const s = await split(t, q);
     await t.send("PATCH", "/variants/" + q.variant, { auction_id: s.id }).catch(() => t.send("PUT", "/variants/" + q.variant, { auction_id: s.id }));
     page = await t.operator(); await t.connectors(page, q); await add(page, "ga4_server"); await fill(page, "name", "Blue"); await fill(page, "url", "https://post.example/g/collect"); await done(page); await savePlan(page);
-    await expect.poll(async () => { connectors = (await t.stored(q)).connectors; id = connectors.find(c => c.name === "Blue")?.id; return !!id; }, { message: "SET-UP: Blue is stored" }).toBe(true);
+    // The repeated look of this file: expect.poll works only inside a test, and this is the set-up. 30 s, as long as a poll has on GitHub.
+    expect(await until(async () => { connectors = (await t.stored(q)).connectors; id = connectors.find(c => c.name === "Blue")?.id; return id ? "" : "Blue is not stored"; }, 30_000), "SET-UP: Blue is stored").toBe("");
     await page.context().close();
   }, 120_000);
   afterAll(async () => { await t?.close(); }, 30_000);
