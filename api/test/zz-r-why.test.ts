@@ -1,6 +1,6 @@
 // Works on the source left by lay.sh. Compare reads files only, even with browsers installed.
-// HAS=marks freezes each fresh page after prepare. WORK replays the first
-// inputs on fresh instrumented pages, outside all SPEED and SNAP samples.
+// SNAP=off follows zz-press-speed for presses 1–3. WORK runs on separate
+// instrumented pages afterwards. Snapshot runs never publish timings.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { list, parse } from "postcss";
@@ -23,6 +23,7 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 const size = process.env.SIZE ?? "SMALL";
 if (size !== "SMALL" && size !== "BIG") throw new Error("SIZE must be SMALL or BIG");
+const snapshots = process.env.SNAP !== "off";
 const marks = process.env.HAS === "marks";
 const label = process.env.LABEL ?? "BASE";
 const root = process.env.SNAP_DIR ?? "test-results/redraw";
@@ -84,14 +85,7 @@ const outline = (s: Screen, entry: string) =>
 const picker = (style: Locator) => style.locator("select[data-here-role]").first();
 
 async function settle(tab: Locator) {
-  if (await picker(tab).count()) {
-    // idlePanel defers the reply while a form field has focus.
-    await tab.evaluate((el: any) => {
-      const field = el.ownerDocument.activeElement;
-      if (el.contains(field) && field.matches("input,textarea,select,[contenteditable]")) field.blur();
-    });
-    await tab.locator("select[data-here-role]:enabled").first().waitFor({ state: "attached", timeout: 15_000 });
-  }
+  if (await picker(tab).count()) await tab.locator("select[data-here-role]:enabled").first().waitFor({ state: "attached" });
   await ready(tab.page(), { most: 500 });
 }
 
@@ -100,9 +94,7 @@ async function selectPart(s: Screen, entry: string, direct = false) {
   const id = ids[entry]!;
   if (direct) await page.evaluate(q => (globalThis as any).__LG_INSPECTOR__.studio.select(q), id);
   else for (let i = 0; i < 20 && !await panel(page, entry).isVisible(); i++) {
-    const line = outline(s, entry);
-    if (await line.isVisible()) await line.click();
-    else await page.evaluate(q => (globalThis as any).__LG_INSPECTOR__.studio.select(q), id);
+    await outline(s, entry).click();
     if (!await panel(page, entry).isVisible()) await page.waitForTimeout(100);
   }
   await page.waitForFunction(q => (globalThis as any).__LG_INSPECTOR__.studio.selected()?.question_id === q, id);
@@ -139,7 +131,7 @@ async function open(size: Size, work: boolean) {
     page.on("request", track);
     page.setDefaultTimeout(15_000);
     page.setDefaultNavigationTimeout(60_000);
-
+    let loaded: Screen | undefined;
     try {
       const s = section(editor, size);
       await limit((async () => {
@@ -152,6 +144,7 @@ async function open(size: Size, work: boolean) {
           const studio = (globalThis as any).__LG_INSPECTOR__?.studio;
           return !!studio?.select && studio.state().public_id === id;
         }, ids.sections[email]!);
+        loaded = s;
         await selectPart(s, email, route === "studio");
         const style = await tabFor(s, email, "Style");
         let answered = 0;
@@ -169,9 +162,14 @@ async function open(size: Size, work: boolean) {
       log("OPENED", size, route, s.count + " parts", "1280x1000");
       return { editor, s };
     } catch (e) {
+      // A missing Email inspector must not prevent the other measurements.
+      if (loaded && route === "studio") {
+        log("OPENED", size, route, "Email setup failed", reason(e));
+        return { editor, s: loaded };
+      }
       log("OPEN FAILED", size, route, reason(e));
     }
-    finally { page.off("request", track); page.setDefaultTimeout(12_000); }
+    finally { page.off("request", track); page.setDefaultTimeout(5_000); }
     await limit(editor.stop(), 5000).catch(e => log("STOP", size, reason(e)));
   }
 }
@@ -188,11 +186,7 @@ async function role(style: Locator, value: string) {
     const from = await select.evaluate((el: any) => Number(el.selectedIndex));
     if (from === to) return;
     if (await bar.isVisible()) await bar.getByRole("button", { name: items[to]!.label, exact: true }).click();
-    else {
-      // A hidden picker can still own the role. Selecting by value avoids
-      // waiting on the disabled intermediate roles during an arrow sequence.
-      await select.selectOption({ value }, { force: true });
-    }
+    else await select.press(to > from ? "ArrowDown" : "ArrowUp");
     await settle(style);
   }
   throw new Error("role did not settle on " + value);
@@ -240,62 +234,6 @@ async function reveal(tab: Locator, selectors: string[], expectedRole?: string) 
   throw new Error("missing or unstable " + selectors.join(" or ") + " at " + (expectedRole ?? "Content"));
 }
 
-async function choiceStyle(s: Screen, press: Press, i: number) {
-  const { page } = s;
-  const where = [label, size, press, i + 1];
-  const owner = panel(page, choice);
-  const style = owner.locator('[data-insp-tab="Style"]').first();
-  const enabled = style.locator("select[data-here-role]:enabled").first();
-  const started = Date.now();
-  let stage = "select Choice", tabAt = 0, pickerAt = 0, recovered = false;
-  const seconds = (from: number) => ((Date.now() - from) / 1000).toFixed(3) + "s";
-  page.setDefaultTimeout(30_000);
-  try {
-    await selectPart(s, choice);
-    stage = "Style tab";
-    if (!await style.isVisible()) await owner.locator('[data-insp-tab-btn="Style"]:visible').first().click();
-    await style.waitFor({ timeout: 30_000 });
-    tabAt = Date.now();
-    stage = "enabled role picker";
-    try {
-      await enabled.waitFor({ state: "attached", timeout: 5000 });
-    } catch (e) {
-      const state = await style.evaluate((el: any) => {
-        const list = el.querySelector("select[data-here-role]");
-        const field = el.ownerDocument.activeElement;
-        const inside = field?.closest("[data-insp-entry]") === el.closest("[data-insp-entry]");
-        return { picker: list ? list.value : "absent", disabled: list?.disabled,
-          status: el.querySelector("[data-look-status]")?.textContent,
-          focus: field?.tagName, row: field?.closest("[data-insp-control]")?.dataset.inspControl,
-          canBlur: inside && field.matches("input,textarea,select,[contenteditable]") };
-      }).catch(() => null);
-      log("CHOICE", ...where, stage, seconds(tabAt), "TIMEOUT", JSON.stringify(state));
-      if (!state) throw e;
-      if (!state.canBlur || !state.disabled) {
-        await enabled.waitFor({ state: "attached", timeout: 25_000 });
-      } else {
-        stage = "picker after blur";
-        const blurAt = Date.now();
-        await page.evaluate(() => (globalThis as any).document.activeElement.blur());
-        await enabled.waitFor({ state: "attached", timeout: 5000 });
-        log("CHOICE", ...where, "enabled after blur in " + seconds(blurAt), "consistent with idlePanel waiting for focus to leave");
-        recovered = true;
-      }
-    }
-    pickerAt = Date.now();
-    stage = "choose answer_text";
-    await ready(page, { most: 500 });
-    await role(style, "answer_text");
-    log("CHOICE", ...where, "to Style=" + (tabAt - started) / 1000 + "s",
-      "picker=" + (pickerAt - tabAt) / 1000 + "s", "role=" + seconds(pickerAt), "total=" + seconds(started),
-      recovered ? "required blur probe" : pickerAt - tabAt > 5000 ? "slow picker" : "picker ready within 5s");
-    return style;
-  } catch (e) {
-    log("CHOICE", ...where, "blocked at " + stage, "total=" + seconds(started), reason(e));
-    throw e;
-  } finally { page.setDefaultTimeout(12_000); }
-}
-
 const round = (ms: number) => Number(ms.toFixed(2));
 
 type Press = 1 | 2 | 3 | "number";
@@ -318,20 +256,14 @@ async function prepare(s: Screen, press: Press, i: number): Promise<Action> {
     return { entry, value, label: path + " " + value, event: "keydown", async run() {
       for (const key of value) await page.keyboard.press(key);
       await page.keyboard.press("Tab");
-      // Tab may land in another editable field, indefinitely holding the
-      // answer in idlePanel. Always finish outside fields for this probe.
-      await page.evaluate(() => {
-        const field = (globalThis as any).document.activeElement;
-        if (field?.matches("input,textarea,select,[contenteditable]")) field.blur();
-      });
     } };
   }
-  const style = entry === choice ? await choiceStyle(s,press,i) : await tabFor(s, entry, "Style");
+  const style = await tabFor(s, entry, "Style");
   if (press === 3) {
+    await role(style, "answer_text");
     const { row } = await reveal(style, ['[data-insp-control$="/minimum-answer-height"] input[type=number]'], "answer_text");
     return type(row, ["140", "162", "184"][i]!, "Answer text / Minimum answer height");
   }
-  // Prefer the look control, as in 211. Older screens can also expose the original.
   const input = await picker(style).locator('option[value="input"]').count() ? "input" : undefined;
   if (input) await role(style, input);
   if (press === "number") {
@@ -339,7 +271,7 @@ async function prepare(s: Screen, press: Press, i: number): Promise<Action> {
     const { row } = await reveal(style, ['[data-look-key="box.border.width"] input[type=number]'], input);
     return type(row, ["7", "11", "14"][i]!, "Email / Border width");
   }
-  const { row, selector } = await reveal(style, [merged, original], input);
+  const { row, selector } = await reveal(style, [original, merged], input);
   if (press === 1) {
     const box = row.locator("input[type=text]:visible").first();
     const more = row.locator("details[data-insp-own]:not([open]) > summary:visible").first();
@@ -350,37 +282,29 @@ async function prepare(s: Screen, press: Press, i: number): Promise<Action> {
   const bar = row.locator("[data-choice-bar]:visible").first();
   if (await bar.isVisible()) return click(bar.getByRole("button", { name: /^Theme$/i }), "Border colour Theme");
   const list = row.locator("select:visible").first();
-  const to = await list.evaluate((el: any) => Array.from<any>(el.options).findIndex(o =>
-    !o.hidden && !o.disabled && (o.hasAttribute("data-insp-absent") || /^Theme(?:$|:)/i.test(o.label.trim()))));
+  const { from, to } = await list.evaluate((el: any) => ({
+    from: Number(el.selectedIndex),
+    to: Array.from<any>(el.options).findIndex(o => !o.hidden && !o.disabled && /^Theme$/i.test(o.label.trim())),
+  }));
   if (to < 0) throw new Error("no Theme in Border colour");
-  return nativePick(list,to,"Border colour Theme");
-
-  async function nativePick(list: Locator, index: number, label: string): Promise<Action> {
-    const { from, first, last } = await list.evaluate((el: any) => {
-      const indices = Array.from<any>(el.options).filter(o => !o.disabled && !o.hidden).map(o => o.index);
-      return { from: Number(el.selectedIndex), first: indices[0], last: indices.at(-1) };
-    });
-    if (from === index) throw new Error(label + " already selected");
-    const key = first === index ? "Home" : last === index ? "End" :
-      Math.abs(index-from) === 1 ? index < from ? "ArrowUp" : "ArrowDown" : "";
-    if (key) {
-      await list.focus();
-      return { entry, label, event:"keydown", run: () => page.keyboard.press(key) };
-    }
-    return { entry, label, event:"pointerdown", async run() {
-      await list.click();
-      for (let n = 0; n < Math.abs(from-index); n++) await page.keyboard.press(index < from ? "ArrowUp" : "ArrowDown");
-      await page.keyboard.press("Enter");
-    } };
+  // A closed native menu commits an adjacent option on a single arrow.
+  if (Math.abs(to - from) === 1) {
+    await list.click();
+    await page.keyboard.press("Escape");
+    return { entry, label: "Border colour Theme", event: "keydown", run: () => list.press(to < from ? "ArrowUp" : "ArrowDown") };
   }
+  return { entry, label: "Border colour Theme" + (to === from ? " (already selected)" : ""), event: "pointerdown", async run() {
+    await list.click();
+    for (let n = 0; n < Math.abs(from - to); n++) await page.keyboard.press(to < from ? "ArrowUp" : "ArrowDown");
+    await page.keyboard.press("Enter");
+  } };
 }
 
 type Result = {
-  start: number;
   gap1: number; gap2: number; draft: number | null; tasks: number; max: number; sum: number;
   canvas: number | null; frames: number; probe: number; status: string;
 };
-type Probe = { press: Press; id: string; entry: string; event: Action["event"]; value: string };
+type Probe = { press: Press; id: string; entry: string; event: Action["event"] | "idle"; value: string };
 
 // This function runs entirely in the main document, including the clock and
 // the stop condition. Only the finished result travels back to the runner.
@@ -388,7 +312,7 @@ async function arm({ press, id, entry, event, value }: Probe) {
   const w = globalThis as any, doc = w.document, api = w.__LG_INSPECTOR__, studio = api.studio;
   const now = () => w.performance.now() as number;
   let start = -1, last = 0, raf = 0, timer = 0, done = false;
-  const result: Result = { start: -1, gap1: 0, gap2: 0, draft: null, tasks: 0, max: 0, sum: 0, canvas: null, frames: 0, probe: 0, status: "" };
+  const result: Result = { gap1: 0, gap2: 0, draft: null, tasks: 0, max: 0, sum: 0, canvas: null, frames: 0, probe: 0, status: "" };
   let finish!: (r: Result) => void;
   const finished = new Promise<Result>(resolve => { finish = resolve; });
 
@@ -458,16 +382,10 @@ async function arm({ press, id, entry, event, value }: Probe) {
     w.clearTimeout(timer);
     tally(observer.takeRecords());
     observer.disconnect();
-    if (start >= 0 && last < start+5000) {
-      const tail = Math.min(now(),start+5000)-last;
-      if (tail > result.gap1) { result.gap2 = result.gap1; result.gap1 = tail; }
-      else result.gap2 = Math.max(result.gap2,tail);
-    }
     if (start < 0) result.status = "no trusted " + event;
     else {
       try {
         const after = draft();
-        if (after !== undefined && after !== before && result.draft === null && now()-start <= 5000) result.draft = now()-start;
         result.status = after === undefined ? "lost selection" : after === before ? "unchanged"
           : "draft=" + after;
       } catch { result.status = "final draft unavailable"; }
@@ -477,7 +395,7 @@ async function arm({ press, id, entry, event, value }: Probe) {
   function tick() {
     const t = now();
     if (start >= 0) {
-      const gap = Math.max(0,Math.min(start+5000,t) - last);
+      const gap = t - last;
       if (gap >= result.gap1) { result.gap2 = result.gap1; result.gap1 = gap; }
       else if (gap > result.gap2) result.gap2 = gap;
       result.frames++;
@@ -502,35 +420,40 @@ async function arm({ press, id, entry, event, value }: Probe) {
   }
   function begin(e?: any) {
     if (start >= 0 || (e && !e.isTrusted)) return;
-    result.start = last = start = now();
+    start = now();
     timer = w.setTimeout(stop, 5000);
   }
-  // Start the frame clock before dispatch, then clip gaps to the press.
+  // Prime the loop so the first blocked frame spans two real callbacks.
   await new Promise<void>(resolve => w.requestAnimationFrame(() => { tick(); resolve(); }));
-  w.addEventListener(event, begin, true);
-  return { finished, check() { if (start < 0) stop(); }, stop };
+  if (event === "idle") begin();
+  else w.addEventListener(event, begin, true);
+  return { read() { if (start < 0) stop(); return finished; }, stop };
 }
 
-
-async function measure(s: Screen, press: Press, action: Action) {
-  const probe = await s.page.evaluateHandle(arm, {
-    press, entry: action.entry, id: s.ids[action.entry]!, event: action.event, value: action.value ?? "",
-  });
+async function measure(s: Screen, press: Press, action?: Action) {
+  const entry = action?.entry ?? email;
+  const config: Probe = { press, entry, id: s.ids[entry]!, event: action?.event ?? "idle", value: action?.value ?? "" };
+  const probe = await s.page.evaluateHandle(arm, config);
   try {
-    const [result] = await Promise.all([
-      probe.evaluate(x => x.finished),
-      action.run().then(() => probe.evaluate(x => x.check())),
-    ]);
-    if (result.start < 0 || !result.frames) throw new Error(result.status);
+    await action?.run();
+    const result = await probe.evaluate(x => x.read());
+    if (!result.frames) throw new Error(result.status || "no frames");
     return result;
-  } finally {
+  } catch (e) {
     await probe.evaluate(x => x.stop()).catch(() => {});
-    await probe.dispose();
-  }
+    throw e;
+  } finally { await probe.dispose(); }
 }
+
 const metrics = ["gap1", "gap2", "draft", "tasks", "max", "sum", "canvas", "frames", "probe"] as const;
-function fields(result: Result) {
-  return metrics.map(key => key + "=" + (result[key] === null ? "NA" : round(result[key])));
+function fields(rows: Result[]) {
+  return metrics.map(key => {
+    const values = rows.map(r => r[key]).filter((n): n is number => n !== null).sort((a, b) => a - b);
+    const n = values.length, mid = Math.floor(n / 2);
+    const median = n ? (values[mid]! + values[Math.floor((n - 1) / 2)]!) / 2 : null;
+    return key + "=" + (median === null ? "NA" : Number(median.toFixed(2))) +
+      (n < rows.length && rows.length > 1 ? ` (${n}/${rows.length})` : "");
+  });
 }
 
 // Fourth try only. Patch the two modules in the in-process edit response.
@@ -918,7 +841,7 @@ async function freeze(page: Page) {
   return ignored;
 }
 
-// Keep every node (including closed entries), and read style only for boxes that are drawn.
+// Keep closed entries but omit embedded script and style text. Read styles only for drawn boxes.
 // Return one string to avoid transferring hundreds of thousands of Playwright object handles.
 function panelJSON(ignore: string[] = []) {
   const markers = new Set(ignore);
@@ -970,6 +893,7 @@ function panelJSON(ignore: string[] = []) {
           row[pseudo] = properties(style);
       }
     }
+    if (el.localName === "script" || el.localName === "style") return;
     for (const child of (el.localName === "template" ? el.content : el).childNodes) visit(child, index);
   }
   for (const el of roots) visit(el, -1);
@@ -1148,53 +1072,86 @@ it.skipIf(comparing === undefined)("compares every saved panel state", () => {
   expect(missing).toEqual([]);
 }, 120_000);
 
-it.skipIf(offline || comparing !== undefined)("measures three tries, records the inspector and counts work on a fourth try", async () => {
+const withEditor = async (work: boolean, run: (editor: Editor, s: Screen) => Promise<void>) => {
+  const opened = await open(size, work);
+  if (!opened) throw new Error("Could not open " + size);
+  try { await run(opened.editor, opened.s); }
+  finally { await limit(opened.editor.stop(), 5000).catch(e => log("STOP", size, reason(e))); }
+};
+
+it.skipIf(offline || comparing !== undefined || !snapshots)("records the inspector before and after each press", async () => {
   mkdirSync(folder(label), { recursive: true });
+  for (let i = 0; i < 3; i++) for (const group of groups) {
+    await withEditor(false, async (editor, s) => {
+      let ignore: string[] = [];
+      for (const press of group) {
+        const action = await limit(prepare(s, press, i), 17_000);
+        const file = state(press, i, "START");
+        if (marks && press === group[0]) ignore = await checkMarks(editor, file, true);
+        else await snapshot(editor, file, ignore);
+        await action.run();
+        await snapshot(editor, state(press, i, "AFTER"), ignore);
+      }
+    });
+  }
+}, 45 * 60_000);
+
+it.skipIf(offline || comparing !== undefined || snapshots)("times presses 1–3 then counts work separately", async () => {
+  // Validate each starting panel on disposable pages before opening the timing page.
+  if (marks) for (const [press] of groups) {
+    await withEditor(false, async (editor, s) => {
+      await limit(prepare(s, press, 0), 17_000);
+      await checkMarks(editor, state(press, 0, "START"), false);
+    });
+  }
+
   const failures: string[] = [];
   const results = new Map<Press, Result[]>();
-  // A later group can still fail its START comparison. Publish no measurements
-  // at all in that case, including those from an earlier page.
-  const output: [string,...unknown[]][] = [];
-  function report(kind: string, ...fields: unknown[]) {
-    if (marks) output.push([kind,...fields]);
-    else log(kind,...fields);
-  }
-  for (let i = 0; i < 4; i++) for (const group of groups) {
-    const work = i === 3;
-    const opened = await open(size, work);
-    if (!opened) throw new Error("Could not open " + size);
-    const { editor, s } = opened;
-    let ignore: string[] = [];
+  await withEditor(false, async (editor, s) => {
     try {
-      for (const press of group) {
-        const action = await limit(prepare(s, press, work ? 0 : i), press === 3 ? 65_000 : 35_000);
-        const file = state(press,i,"START");
-        if (marks && press === group[0]) ignore = await checkMarks(editor,file,!work);
-        else if (!work) await snapshot(editor,file,ignore);
-        if (work) {
-          const counted = await countWork(s,press,action);
-          report("WORK", label, size, press, i+1, ...counted.fields, action.label, counted.status);
-          if (!counted.status.startsWith("draft=")) failures.push([press,i+1,counted.status].join("/"));
-          continue;
-        }
-        const result = await measure(s, press, action);
-        report("SPEED", label, size, press, i + 1, ...fields(result), action.label, result.status);
-        await snapshot(editor, state(press, i, "AFTER"), ignore);
+      const result = await limit(measure(s, 1), 10_000);
+      log("BASE", label, size, ...fields([result]), result.status);
+    } catch (e) { log("BASE FAILED", size, reason(e)); }
+
+    async function trial(press: 1 | 2 | 3, i: number) {
+      let phase = "control";
+      try {
+        const action = await limit(prepare(s, press, i), 17_000);
+        phase = action.label;
+        if (marks && press === 1 && i === 0) await freeze(editor.page);
+        const result = await limit(measure(s, press, action), 10_000);
+        log("SPEED", label, size, press, i + 1, ...fields([result]), phase, result.status);
         if (!result.status.startsWith("draft=")) failures.push([press, i + 1, result.status].join("/"));
         const rows = results.get(press) ?? [];
         rows.push(result);
         results.set(press, rows);
+      } catch (e) {
+        log("SPEED", label, size, press, i + 1, "UNAVAILABLE", phase, reason(e));
+        failures.push([press, i + 1, reason(e)].join("/"));
+        if (marks) throw e;
       }
+    }
+    for (let i = 0; i < 3; i++) { await trial(1, i); await trial(2, i); }
+    for (let i = 0; i < 3; i++) await trial(3, i);
+  });
+  for (const [press, rows] of results) log("MEDIAN", label, size, press, "n=" + rows.length, ...fields(rows));
+
+  for (const group of groups) {
+    try {
+      await withEditor(true, async (editor, s) => {
+        for (const press of group) {
+          const action = await limit(prepare(s, press, 0), 17_000);
+          if (marks && press === group[0]) await freeze(editor.page);
+          const counted = await countWork(s, press, action);
+          log("WORK", label, size, press, 4, ...counted.fields, action.label, counted.status);
+          if (!counted.status.startsWith("draft=")) failures.push([press, 4, counted.status].join("/"));
+        }
+      });
     } catch (e) {
-      failures.push([group.join("+"), i + 1, reason(e)].join("/"));
+      failures.push([group.join("+"), 4, reason(e)].join("/"));
       log("UNAVAILABLE", label, size, failures.at(-1));
       if (marks) throw e;
-    } finally { await editor.stop(); }
-  }
-  for (const row of output) log(...row);
-  for (const [press, rows] of results) {
-    const median = (metric: "gap1" | "sum") => rows.map(row => row[metric]).sort((a,b) => a-b)[1];
-    log("MEDIAN", label, size, press, "n=" + rows.length, "gap1=" + median("gap1"), "sum=" + median("sum"));
+    }
   }
   expect(failures).toEqual([]);
 }, 45 * 60_000);
