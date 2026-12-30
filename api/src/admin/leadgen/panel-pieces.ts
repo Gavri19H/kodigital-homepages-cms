@@ -87,6 +87,7 @@ ${sw}[data-part-hidden]{margin-top:9px!important}
 
 ${fold}{margin:0;padding-top:0;border-top:1px solid var(--a-line)}
 ${fold}>summary{display:flex;align-items:center;gap:6px;margin:0;padding:8px 0;color:var(--a-ink);font:600 11.5px/1.45 var(--a-font);list-style:none;cursor:pointer}
+${fold}:where([data-builder-studio] [data-insp-root] *)>summary{padding-block:6px}
 ${fold}>summary::-webkit-details-marker{display:none}
 ${fold}>summary::after{content:"▸";margin-left:auto;color:#6B7688;font-size:10px}
 ${fold}[open]>summary::after{content:"▾"}
@@ -98,6 +99,6 @@ ${fold}:not(.lg-el-fold,${inRow})[open]>summary{padding-bottom:0;margin-bottom:0
 ${fold}:not(.lg-el-fold,${inRow})[open]>:is([data-first-setting],.lg-insp-control,[data-colour-control],summary+*:not([hidden])){margin-block:9px 0}
 ${fold}:not(.lg-el-fold,${inRow})[open]>:is(.lg-insp-control,[data-colour-control])>.form-label:first-child{margin-top:0}
 ${fold}:not(${inRow})[open]>[data-first-setting]>.form-label:first-child{margin-top:0}
-${fold}:not(${inRow})[open] :is(.form-control,.btn,button):not([hidden])+:is(.form-control,.btn):not([hidden],[data-insp-option]){margin-top:6px}
+${fold}:not(${inRow})[open] :is(.form-control,.btn,button):not([hidden])+:is(.form-control,.btn):not([hidden],[data-insp-option],[aria-pressed]){margin-top:6px}
 ${fold}:is([data-after-setting],:not(.lg-insp-group,.lg-el-fold,[data-insp-developer],${inRow},:first-child,summary+*,details:not([open])+*)){margin-top:6px}
 `;
