@@ -90,7 +90,9 @@ for(const width of WIDTHS){
       const panel=p.locator("[data-studio-check-panel]");
       await panel.waitFor();
       const lines=(await panel.innerText()).split("\n").filter(s=>/deleted|gone|no longer|missing|not exist/i.test(s));
-      verify("Save question → Checks expected short deleted screen warning",lines.length&&lines.every(s=>short(s)&&!s.includes("lgs_"))?[]:["saw "+JSON.stringify(lines)]);
+      const expected = n === 6 ? '“Which one suits you”: The answer “Red one” goes to a deleted screen. Choose another.'
+        : '“Continue”: A button goes to a deleted screen. Choose another.';
+      verify("Save question → Checks expected "+expected,lines.length&&lines.every(s=>s.includes(expected)&&!s.includes("lgs_"))?[]:["saw "+JSON.stringify(lines)]);
     }),T);
   });
   describe("piece 9",()=>{

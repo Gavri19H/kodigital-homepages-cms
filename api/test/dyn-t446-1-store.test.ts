@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it } from "vitest";
 import { openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
-import { title, verify, short } from "./helpers/dyn-t446-rows";
+import { title, verify } from "./helpers/dyn-t446-rows";
 import { next, words } from "./helpers/t37-set-up";
 import { broken } from "./helpers/dyn-t342-a-launch";
 import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
@@ -43,9 +43,11 @@ describe("piece 1", () => {
     kit.database.prepare("DELETE FROM leadgen_sections WHERE public_id=?").run(gone);
     const found=(await issues(q.id)).filter(x=>x.path.includes("deleted_destination"));
     const text=found[0]?.message??"";
+    const expected = n === 6 ? '“Which size”: The answer “Large” goes to a deleted screen. Choose another.'
+      : '“Tell me more”: A button goes to a deleted screen. Choose another.';
     verify("Check stored "+(n===6?"answer":"button")+" after deletion",
-      found.length===1&&short(text)&&!text.includes(gone)&&/deleted|missing|gone|no longer|not exist/i.test(text)?[]:
-      ["saw "+JSON.stringify(found)+" expected one plain deletion warning within twelve words"]);
+      found.length===1&&text===expected&&!text.includes(gone)?[]:
+      ["saw "+JSON.stringify(found)+" expected "+expected]);
   });
   it(title(8)+" after section Save",async()=>{
     const q=await kit.quote("Your goal",[plain,plain]), id=q.sections[1]!;

@@ -90,9 +90,7 @@ export async function readDeleted(model: CheckModel, db: D1Database) {
     const name = nameOf(part) || screen.sectionName;
     const what = answer === undefined ? says : says.replace(/^An answer/, () => answerOf(part, answer));
     return { rule: "deleted_destination", missingId: id, linkedWords, setting, level: "warning", key: `deleted_destination.${screen.section}.${path}`,
-      message: (`${name ? `“${name}”: ` : ""}${what}`).split(/\s+/).length <= 12
-        ? `${name ? `“${name}”: ` : ""}${what}`
-        : `${answer === undefined ? "This link" : "An answer"} leads to a deleted ${says.includes("pop-up") ? "pop-up" : "screen"}.`, section: screen.section,
+      message: `${name ? `“${name}”: ` : ""}${what}`, section: screen.section,
       ...(typeof part.question_id === "string" && { qid: part.question_id }), tab: "action" };
   });
 }
