@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Call } from "./timing";
 import admin from "../../src/admin/router";
 import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
@@ -57,6 +58,56 @@ function picture(path: string) {
     { headers: { "content-type": "image/svg+xml" } });
 }
 
+// Keep a single DB binding per seed, even when requests overlap. Only actual
+// trips below the editor's own read cache pay for travel.
+function meter(call: Call, delay: number) {
+  const queue: Array<() => void> = [];
+  let active = 0, completed = 0;
+  return async function round<T>(work: () => Promise<T>) {
+    if (active === 6) await new Promise<void>(resume => queue.push(resume));
+    else active++;
+    const depth = completed + 1;
+    call.rounds++;
+    call.chain = Math.max(call.chain, depth);
+    try {
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      return await work();
+    } finally {
+      completed = Math.max(completed, depth);
+      if (queue.length) queue.shift()!();
+      else active--;
+    }
+  };
+}
+
+const requestMeter = new AsyncLocalStorage<ReturnType<typeof meter>>();
+function measuredDB(db: D1Database): D1Database {
+  const original = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
+  const round = <T>(work: () => Promise<T>) => requestMeter.getStore()!(work);
+  function wrap(stmt: D1PreparedStatement): D1PreparedStatement {
+    const wrapped = {
+      bind: (...values: unknown[]) => wrap(stmt.bind(...values)),
+      first: (column?: string) => round(() => column === undefined ? stmt.first() : stmt.first(column)),
+      all: () => round(() => stmt.all()),
+      run: () => round(() => stmt.run()),
+      raw: (options?: { columnNames?: boolean }) => round(async () => {
+        if (stmt.raw) return options?.columnNames ? stmt.raw({ columnNames: true }) : stmt.raw();
+        // The walk's SQLite shim only supplies all().
+        const { results } = await stmt.all();
+        const rows = results.map(row => Object.values(row));
+        return options?.columnNames ? [Object.keys(results[0] ?? {}), ...rows] : rows;
+      }),
+    } as D1PreparedStatement;
+    original.set(wrapped, stmt);
+    return wrapped;
+  }
+  return {
+    ...db, prepare: sql => wrap(db.prepare(sql)),
+    // The SQLite batch calls run() internally. Give it unmetered statements.
+    batch: statements => round(() => db.batch(statements.map(s => original.get(s) ?? s))),
+  } as D1Database;
+}
+
 // Same in-process Worker routes and fresh visitor cache as dyn-look-editor-page.
 // One SQLite database per walk and width. No browser request leaves this process.
 export async function server(walk: Walk) {
@@ -76,11 +127,13 @@ export async function server(walk: Walk) {
     db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 61").run(JSON.stringify(content_json));
   }
   const bindings = env(db);
+  bindings.DB = measuredDB(bindings.DB);
+  const delay = Number(process.env.WALK_ROUND_MS ?? 0);
   const calls: Call[] = [];
   async function request(address: string, init: RequestInit = {}) {
-    const call: Call = { path: cleanPath(address), method: init.method ?? "GET", start: performance.now() };
+    const call: Call = { path: cleanPath(address), method: init.method ?? "GET", start: performance.now(), rounds: 0, chain: 0 };
     calls.push(call);
-    try { return await handle(address, init); }
+    try { return await requestMeter.run(meter(call, delay), handle, address, init); }
     finally { call.end = performance.now(); }
   }
   async function handle(address: string, init: RequestInit) {

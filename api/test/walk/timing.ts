@@ -1,7 +1,7 @@
 import type { Page } from "playwright";
 
 export type Span = { start: number; end?: number };
-export type Call = Span & { path: string; method: string };
+export type Call = Span & { path: string; method: string; rounds: number; chain: number };
 
 // Only available inside Playwright's page callbacks, not in the Worker.
 type Entry = { startTime: number; duration: number };
@@ -58,6 +58,7 @@ export function timing(start: number, end: number, calls: Call[], requests: Span
   }
   const server = calls.filter(call => call.start >= start && call.start < end).map(call => ({
     path: call.path, method: call.method, start: Math.round(call.start - start),
+    rounds: call.rounds, chain: call.chain,
     ms: Math.round((call.end ?? end) - call.start), ...(call.end === undefined && { pending: true }),
   }));
   const sum = (spans: Span[]) => Math.round(spans.reduce((n, span) => n + duration(span), 0));

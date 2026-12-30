@@ -2,7 +2,7 @@ name: Editor walk
 
 "on":
   push:
-    branches: [looks/a/walk, 's0-speed-*']
+    branches: [looks/a/walk-way, 's0-speed-*']
   workflow_dispatch:
 
 permissions:
@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         source: [live, new]
-        group: [editing, answers, canvas]
+        group: [way]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,6 +49,7 @@ jobs:
         working-directory: source/api
         env:
           WALK_GROUP: ${{ matrix.group }}
+          WALK_ROUND_MS: '108'
           WALK_OUTPUT: ${{ runner.temp }}/pictures
         run: node_modules/.bin/vitest run --config test/walk/vitest.config.ts --disableConsoleIntercept
       - uses: actions/upload-artifact@v4

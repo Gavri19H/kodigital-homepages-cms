@@ -1,8 +1,10 @@
 import type { Locator, Page } from "playwright";
 import { labels, subjects, urls, type Part, type Walk } from "./server";
 import { canvas, drawn, playing, target } from "./observe";
+import type { Span } from "./timing";
 
-export const groups: Record<string, Walk[]> = { editing: ["a", "b"], answers: ["c"], canvas: ["d", "e", "f"] };
+export const groups: Record<string, Walk[]> = { editing: ["a", "b"], answers: ["c"], canvas: ["d", "e", "f"], way: ["a"] };
+export const wayTimeout = 45_000;
 export type Step = {
   action: string;
   run: () => Promise<void>;
@@ -18,12 +20,13 @@ export type Step = {
 
 // One fixed plan per walk. The two editors put some of the same fields in
 // different folds and turn selects into bars depending on the space available.
-export function plan(page: Page, walk: Walk) {
+export function plan(page: Page, walk: Walk, wayRequests?: Span[]) {
   const steps: Step[] = [];
+  const limit = wayRequests ? wayTimeout : 15_000;
   let current: Step, deadline: number;
-  function left(cap = 15000) {
+  function left(cap = limit) {
     const ms = Math.ceil(deadline - performance.now());
-    if (ms <= 0) throw Error("15 s timeout");
+    if (ms <= 0) throw Error(limit / 1000 + " s timeout");
     return Math.min(cap, ms);
   }
   async function pause(ms: number) {
@@ -31,11 +34,28 @@ export function plan(page: Page, walk: Walk) {
     current.pauses.push({ start, end: start + delay });
     await page.waitForTimeout(delay);
   }
+  // Report the first stable sample, excluding the 500 ms confirmation.
+  async function settle(part: Part, field?: "width" | "borderColour", before?: string) {
+    let last = "", since = 0;
+    while (true) {
+      const view = await drawn(page, part);
+      // The old drawing can stay unchanged through several slow replies.
+      const waiting = wayRequests?.some(req => req.end === undefined);
+      const value = view && !waiting && (!field || view[field] !== before) ? JSON.stringify([wayRequests?.length, view]) : "";
+      if (last !== value) { last = value; since = performance.now(); }
+      if (value && performance.now() - since >= 500) {
+        current.painted = since;
+        return;
+      }
+      await page.waitForTimeout(left(65));
+    }
+  }
   function step(action: string, run: Step["run"], part?: Part, rows?: Locator, quick = false) {
     const item: Step = { action, part, rows, quick, pauses: [], run: async () => {
       current = item;
-      deadline = performance.now() + 15000;
+      deadline = performance.now() + limit;
       await run();
+      if (wayRequests && part) await settle(part);
       if (!quick && item.painted === undefined) {
         // The preview waits 200 ms before asking for a new drawing. Leave the
         // height field focused and switch elements without that delay.
@@ -54,7 +74,7 @@ export function plan(page: Page, walk: Walk) {
     steps.push(item);
     return item;
   }
-  const show = (loc: Locator, cap = 15000) => loc.first().waitFor({ timeout: left(cap) });
+  const show = (loc: Locator, cap = limit) => loc.first().waitFor({ timeout: left(wayRequests ? limit : cap) });
   const visible = (loc: Locator) => loc.filter({ visible: true }).first();
   const click = async (loc: Locator, measure = true) => {
     await show(loc, 4500);
@@ -74,7 +94,7 @@ export function plan(page: Page, walk: Walk) {
   const button = (scope: Page | Locator, name: string) => visible(scope.getByRole("button", { name: exact(name) }));
 
   async function reveal(row: Locator) {
-    await row.waitFor({ state: "attached", timeout: left(5000) });
+    await row.waitFor({ state: "attached", timeout: left(wayRequests ? limit : 5000) });
     for (let i = 0; i < 7 && !await row.isVisible(); i++) {
       const closed = visible(row.locator("xpath=ancestor::details[not(@open)]/summary"));
       const tab = visible(row.locator("xpath=ancestor::*[@data-look-tab]/*[@data-look-tab-toggle and @aria-expanded='false']"));
@@ -117,11 +137,11 @@ export function plan(page: Page, walk: Walk) {
   async function ready(part: Part) {
     await show(page.locator(canvas));
     await show(target(page, part));
-    await pause(400);
+    if (!wayRequests) await pause(400);
   }
   const open = () => step("Open section · Synthetic 0", async () => {
     await page.goto(urls.section, { waitUntil: "domcontentloaded", timeout: left() });
-    await ready(subjects[walk][0]);
+    await ready(subjects[walk][0]!);
   }, subjects[walk][0]);
   const reload = (part: Part) => step("Reload section", async () => {
     await page.reload({ waitUntil: "domcontentloaded", timeout: left() });
@@ -201,18 +221,7 @@ export function plan(page: Page, walk: Walk) {
       const before = await drawn(page, part);
       if (!before) throw Error("Canvas part missing");
       await choice(row, word);
-      let last = "", since = 0;
-      while (performance.now() < deadline) {
-        const now = await drawn(page, part);
-        const value = now && now[field] !== before[field] ? JSON.stringify(now) : "";
-        if (last !== value) { last = value; since = performance.now(); }
-        if (value && performance.now() - since >= 500) {
-          current.painted = since;
-          return;
-        }
-        await page.waitForTimeout(left(65)); // Paint sampling, not a settling delay.
-      }
-      throw Error(title + " did not change and settle in 15 s");
+      await settle(part, field, before[field]);
     }, part, row);
   }
 
@@ -226,9 +235,11 @@ export function plan(page: Page, walk: Walk) {
         await reveal(colour);
         await click(button(colour, "Reset"));
       }, "choice", colour);
-      step("Height · 94 px", () => type(height, "94", false), "choice", height, true);
-      answerText("choice");
-      step("Answer text size · 21 px", () => type(size, "21"), "choice", size.or(scale));
+      if (!wayRequests) {
+        step("Height · 94 px", () => type(height, "94", false), "choice", height, true);
+        answerText("choice");
+        step("Answer text size · 21 px", () => type(size, "21"), "choice", size.or(scale));
+      }
       save("choice");
       reload("choice");
       break;
