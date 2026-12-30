@@ -434,7 +434,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     var name = row.getAttribute('data-l8-key');
     var input = row.querySelector('input[type="password"]');
     var message = row.querySelector('[data-l8-key-status]');
-    return (!save ? window.__studio.messages.confirmStep({ title: 'Remove this key?', body: 'You will need to enter it again.', confirm: 'Remove', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+    return (!save ? window.__studio.messages.confirmStep({ title: 'Remove the key \u201c' + row.querySelector('label').textContent.trim() + ${searchIds ? "(/^(test|live)_/.test(name) ? ' (' + name.slice(0, 4) + ')' : '') + " : ""}'\u201d for good?', body: 'What uses it stops working until you enter it again.', confirm: 'Remove', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
       if (!yes) { return; }
       var ownerUrl = '/api/admin/leadgen/dyn/vault/product_offer/' + encodeURIComponent(offerId);
       var options = { method: save ? 'PUT' : 'DELETE', credentials: 'same-origin' };
