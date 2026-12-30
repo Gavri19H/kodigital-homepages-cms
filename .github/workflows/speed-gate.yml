@@ -1,131 +1,151 @@
 name: Speed gate
 
+# Change this line for the second run. PLANT accepts 1, 2, 3 or '1,2,3'.
+env: { MODE: before, BEFORE_RUN: '', PLANT: '0', TZ: UTC, LANG: C.UTF-8 }
+
 on:
-  pull_request:
-    branches: [main, reconcile/conversions-x-leadgen-r2]
-  workflow_call:
+  push:
+    branches: ['s0-panels-same', 's0-panels-split', 's0-speed-*']
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  measure:
-    name: Public page speed budgets
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        shell: bash
+        run: |
+          node <<'JS'
+          const { MODE, BEFORE_RUN, PLANT, GITHUB_OUTPUT } = process.env;
+          const before = MODE === 'before';
+          if (before ? PLANT !== '0' : MODE !== 'after' || !/^[1-9]\d*$/.test(BEFORE_RUN))
+            throw Error('Set MODE=before with PLANT=0, or MODE=after with a numeric BEFORE_RUN');
+          if (!/^(0|[123](,[123])*)$/.test(PLANT)) throw Error('Invalid PLANT');
+          const include = Array.from({length: 30}, (_, set) => ({ set, id: String(set) }))
+            .filter(({set}) => PLANT === '0' || PLANT.split(',').includes(String(set + 1)));
+          // Two independent runners repeat complete shards, outside the totals.
+          if (before) for (const set of [1, 14]) include.push({set, id: 'repeat-' + set});
+          require('node:fs').appendFileSync(GITHUB_OUTPUT, 'matrix=' + JSON.stringify({include}) + '\n');
+          JS
+      - name: Require a successful baseline including both repeats
+        if: env.MODE == 'after'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BEFORE_RUN" --jq .conclusion)
+          if [[ "$result" != success ]]; then
+            echo "BEFORE_RUN $BEFORE_RUN did not pass ($result)"
+            exit 1
+          fi
+
+  panels:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      PART_SET: ${{ matrix.set }}
+      JOB_ID: ${{ matrix.id }}
     defaults:
       run:
-        working-directory: api
-    env:
-      TZ: UTC
-      WRANGLER_SEND_METRICS: 'false'
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.4'
           cache: npm
           cache-dependency-path: api/package-lock.json
+      - name: Prepare only the requested source
+        run: |
+          source_ref=HEAD
+          if [[ "$MODE" == before ]]; then source_ref=42279196fcdd3367bc9b3796d4f854bc339fbf24; fi
+          echo "$MODE $(git rev-parse "$source_ref")"
+          git archive "$source_ref" api | tar -x -C "$RUNNER_TEMP"
+          cp api/test/zz-panels-same.test.ts "$RUNNER_TEMP/api/test/"
+          cd "$RUNNER_TEMP/api"
+          npm ci
+          bash scripts/ci/install-browser.sh
+      - uses: actions/download-artifact@v4
+        if: env.MODE == 'after'
+        with:
+          name: panels-${{ matrix.set }}
+          path: ${{ runner.temp }}/panels/set-${{ matrix.set }}
+          run-id: ${{ env.BEFORE_RUN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run both widths independently
+        timeout-minutes: 10
+        run: |
+          cd "$RUNNER_TEMP/api"
+          export PANEL_DIR="$RUNNER_TEMP/panels" PANEL_RUN="$MODE"
+          fonts=$(fc-list -f '%{file}\n' | sort -u | xargs -d '\n' sha256sum | sha256sum)
+          export PANEL_ENV="$(node -p 'require("playwright/package.json").version') $fonts"
+          run_width() {
+            PANEL_WIDTH="$1" node_modules/.bin/vitest run --maxWorkers=1 --reporter=verbose test/zz-panels-same.test.ts
+          }
+          run_width 390 & narrow=$!
+          run_width 1280 & wide=$!
+          result=0
+          wait "$narrow" || result=1
+          wait "$wide" || result=1
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: success() && env.MODE == 'before' && matrix.id != 'repeat-14' && matrix.id != 'repeat-1'
+        with:
+          name: panels-${{ matrix.set }}
+          path: ${{ runner.temp }}/panels/set-${{ matrix.set }}/
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-${{ env.MODE }}-${{ matrix.id }}
+          path: ${{ runner.temp }}/panels/reports/*.json
+          retention-days: 7
+          if-no-files-found: error
 
-      - name: Install the browser and pinned Lighthouse
+  totals:
+    needs: [plan, panels]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - uses: actions/download-artifact@v4
+        if: env.MODE == 'after'
+        with:
+          pattern: report-before-*
+          path: ${{ runner.temp }}/panels/reports
+          merge-multiple: true
+          run-id: ${{ env.BEFORE_RUN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: report-${{ env.MODE }}-*
+          path: ${{ runner.temp }}/panels/reports
+          merge-multiple: true
+      - name: Count all expected states and compare independent repeats
+        working-directory: api
         run: |
           npm ci
-          npx playwright install --with-deps chromium
-          npm install -g lighthouse@12.6.1 --before="$(date -u -d '7 days ago' +%Y-%m-%d)"
-
-      - name: Build and check the public assets used by the Worker
-        run: |
-          npm run build:public-assets -- --check
-          npm run verify:leadgen-runtime
-
-      - name: Prove the heavy fixture misses the byte and mobile budgets
-        run: |
-          status=0
-          npm run perf:speed-gate -- --self-test || status=$?
-          test "$status" -eq 1
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync } from 'node:fs';
-          const report = JSON.parse(readFileSync('test-artifacts/speed-gate/self-test.json', 'utf8'));
-          assert.ok(!report.error);
-          assert.equal(report.results.length, 4);
-          assert.ok(report.results.every(row => !row.error && row.samples.length === 1));
-          const heavyPhone = report.results.find(row => row.type === 'heavy' && row.profile === 'mobile');
-          for (const metric of ['htmlBytes', 'mobile']) {
-            assert.ok(heavyPhone.failures.some(f => f.metric === metric), 'Expected a miss for ' + metric);
-          }
-          for (const profile of ['mobile', 'desktop']) {
-            const heavy = report.results.find(row => row.type === 'heavy' && row.profile === profile);
-            assert.ok(heavy.failures.some(f => f.metric === 'totalBytes' && f.actual > heavy.budget.totalBytes),
-              'Heavy transfer must exceed its budget on ' + profile);
-            const control = report.results.find(row => row.type === 'light' && row.profile === profile);
-            assert.deepEqual(control.failures, [], 'Light control must pass on ' + profile);
-          }
-          JS
-
-      - name: Seed the seven public page types in local D1
-        run: |
-          npm run db:reset:local
-          # The shared localhost seed supplies the home, article and category.
-          cat > "$RUNNER_TEMP/speed-gate.sql" <<'SQL'
-          INSERT INTO tags (id, site_id, slug, name)
-            VALUES (9010, 'st_seedlocal01', 'editors-picks', 'Editors’ picks');
-          INSERT INTO article_tags (article_id, tag_id)
-            SELECT id, 9010 FROM articles WHERE site_id = 'st_seedlocal01' AND is_featured = 1;
-          INSERT INTO pages (site_id, slug, title, content_json, content_html, status)
-            VALUES ('st_seedlocal01', 'our-desk', 'Our desk', '{}', '<p>Meet the café desk.</p>', 'published');
-          INSERT INTO listicle_articles (id, public_id, site_id, slug, article_name, status)
-            VALUES (9010, 'art_guide', 'st_seedlocal01', 'morning-guide', 'Morning guide', 'published');
-          INSERT INTO listicle_article_versions (id, public_id, article_id, headline, intro_paragraph, hero_media_url)
-            VALUES (9010, 'ver_guide', 9010, 'A guide to mornings', 'Start the day outside.', '/media/seed/local/card-a.webp');
-          INSERT INTO listicle_sections (id, public_id, section_name, headline_text, image_json, content_json)
-            VALUES (9010, 'sec_walk', 'Walking', 'Take a walk', '{"url":"/media/seed/local/card-b.webp"}',
-                    '{"blocks":[{"type":"paragraph","data":{"html":"Look for a quiet trail."}}]}');
-          INSERT INTO listicle_pages (id, public_id, article_version_id, page_index) VALUES (9010, 'pg_walk', 9010, 0);
-          INSERT INTO listicle_page_section_candidates (public_id, page_id, section_id) VALUES ('cand_walk', 9010, 9010);
-          INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json, status)
-            VALUES (9010, 'lgq_00000000000000000000000001', 'Home insurance', 'quote_funnel', '[]', 'active');
-          INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('st_seedlocal01', 9010, 1, 'home');
-          INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name, status, frame_config_json, theme_json)
-            VALUES (9010, 'lgf_00000000000000000000000001', 9010, 'Home', 'active',
-                    '{"version":1,"template":"header-footer","brand_logos":{"enabled":true,"layout":"row","items":[{"media_id":"seed/local/card-c.webp","alt":"Partner","size":"s"}]}}',
-                    '{"typography":{"display":"poppins","body":"manrope"}}');
-          INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id) VALUES (9010, 'lgn_00000000000000000000000001', 9010);
-          INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json)
-            VALUES (9010, 'lgs_00000000000000000000000001', 'Home', 'quote_funnel', 'home', 'Do you own your home?',
-                    '{"components":[{"type":"QuestionHeadline","question_id":"q_home","bind":"section_headline"},{"type":"TwoButtonYesNo","question_id":"q_own","question_key":"owner","internal_field":"owner","answer_type":"boolean"}]}');
-          INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (9010, 9010, 0);
-          SQL
-          npx wrangler d1 execute kodigital-homepages-cms-db --local --file="$RUNNER_TEMP/speed-gate.sql"
-
-      - name: Fill the local R2 objects referenced by the seed
-        run: |
-          # The shared seed creates media metadata. Use Miniflare's locked WebP encoder
-          # and a committed fixture so Chromium can paint those images with transforms off.
-          node --input-type=module -e '
-            import sharp from "sharp";
-            await sharp("test-ui/__screenshots__/listicle-fixture-desktop.png")
-              .resize(768, 512).webp().toFile(process.argv[1]);' "$RUNNER_TEMP/card.webp"
-          for card in a b c; do
-            npx wrangler r2 object put "kodigital-homepages-cms-media/seed/local/card-$card.webp" \
-              --local --file="$RUNNER_TEMP/card.webp" --content-type=image/webp
-          done
-
-      - name: Audit the local Worker
-        run: |
-          node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8787 --var ADMIN_HOST:127.0.0.1 &
-          worker_pid=$!
-          node_modules/.bin/tsx scripts/leadgen-mock-provider.ts &
-          provider_pid=$!
-          trap 'kill "$worker_pid" "$provider_pid" 2>/dev/null || true' EXIT
-          for port in 8787 8788; do
-            curl -fsS --retry 60 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/health"
-          done
-          npm run perf:speed-gate
-
-      - name: Upload the measurements
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: speed-gate-reports
-          path: api/test-artifacts/speed-gate/*.json
+          PANEL_DIR="$RUNNER_TEMP/panels" PANEL_RUN="summary-$MODE" node_modules/.bin/vitest run --maxWorkers=1 test/zz-panels-same.test.ts
