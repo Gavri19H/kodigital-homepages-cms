@@ -612,7 +612,7 @@ async function bootEngine(opts: {
 describe("M4/m7 — prehydrate queue replay (03 §3.2 stub / §3.5.1 ordering)", () => {
   it("a queue shaped EXACTLY as the stub produces ({el, t}) replays the click post-init, sequenced AFTER quote_view + section_view", async () => {
     vi.useFakeTimers();
-    // The exact serve.ts LEADGEN_PREHYDRATE_JS shape: q.push({el:el,t:Date.now()})
+    // The exact serve.ts LEADGEN_PREHYDRATE_JS shape: q.push({el:x,t:t}), t = e.timeStamp
     const h = await bootEngine({
       preview: true,
       prehydrateQueue: (dom) => [{ el: dom.choiceYes, t: 12345 }],

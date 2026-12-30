@@ -240,6 +240,8 @@ interface FakeDocument {
   referrer: string;
   visibilityState: string;
   head: FakeElement;
+  // A browser gives an element or null here, never undefined.
+  activeElement: FakeElement | null;
   createElement(tag: string): FakeElement;
   querySelector(selector: string): FakeElement | null;
   getElementById(id: string): FakeElement | null;
@@ -252,7 +254,7 @@ interface FakeDocument {
 function fakeDocument(): FakeDocument {
   const listeners = new Map<string, Array<(ev: unknown) => void>>();
   const doc: FakeDocument = {
-    cookie: "", referrer: "", visibilityState: "visible", head: new FakeElement("head"),
+    cookie: "", referrer: "", visibilityState: "visible", head: new FakeElement("head"), activeElement: null,
     createElement(tag: string): FakeElement {
       const el = tag === "input" ? new FakeInputElement() : new FakeElement(tag);
       el.ownerDocument = doc;

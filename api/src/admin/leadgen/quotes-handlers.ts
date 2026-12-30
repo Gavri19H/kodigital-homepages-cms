@@ -191,6 +191,7 @@ import type {
 import { getThemeRecord, themeRecordExists } from "../../public/leadgen/designs/theme-store";
 import { savedThemeOf } from "./dynamic/check/saved-theme";
 import { withPreviewProgress } from "./dynamic/l6/preview-progress";
+import { playAnswer, playRoute } from "./studio/play-route";
 import { guardRecord, recordTag, staleRecord, wantsLookVersion } from "./record-etag";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
 import { SITE_LINK_IS_HISTORY } from "../../leadgen/site-link";
@@ -6212,6 +6213,9 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
   // Reading the body first is output-neutral for the legacy branch (which
   // never consumed it); a missing/invalid JSON body stays legacy.
   const body = (await readJsonBody(c)) ?? {};
+  // Play asks what an answer does; nothing is drawn or stored.
+  const ask = body["play_answer"];
+  if (ask !== null && typeof ask === "object") return c.json(await playAnswer(c as never, owner, variant, ask as Record<string, unknown>));
   if (V25_PREVIEW_KEYS.some((key) => body[key] !== undefined)) {
     return composedVariantPreviewResponse(c, owner, variant, body);
   }
@@ -7232,6 +7236,10 @@ async function composedVariantPreviewResponse(
     // Fix round 1 (R-f, §6 rule 4): Play's engine answer is the page's (decideEngine), never its own rule.
     payload.dyn_engine = preview.dynEngine === true;
     if (preview.pageMargin) payload.page_margin = true;
+    if (typeof body["play_session"] === "string") {
+      const route = await playRoute(c as never, owner, pages, body["play_session"], body["play_device"]);
+      if (route) payload.play_route = route;
+    }
   }
   if (asPage && preview.pageMargin) payload.page_margin = true;
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the
