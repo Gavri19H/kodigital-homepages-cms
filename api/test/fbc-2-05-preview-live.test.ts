@@ -14,6 +14,7 @@ import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/re
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { withoutFirstMoment } from "./helpers/recorded-page";
 import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const api = "/api/admin/leadgen";
@@ -260,7 +261,9 @@ describe.skipIf(!hasSqlite)("V2 section preview and GET /lg/:slug", () => {
       .toEqual({ frame_config_json: null });
     await request("PUT", "/quotes/" + quote.public_id + "/activation/" + site, { enabled: true, slug: "coverage" });
     const liveHtml = await publicPage();
-    const live = miniDocument(liveHtml);
+    // T455.2-10: only the visitor's page has the line behind Back that hides it before the first paint; a preview runs no script and keeps Back
+    // (designs/frame.ts visitorPage). Without exactly that line the two are the same.
+    const live = miniDocument(withoutFirstMoment(liveHtml));
     const liveRoot = live.getElementById("lg-funnel-root")!;
     const liveSlot = liveRoot.querySelector(".lg-frame-slot");
     expect(liveRoot.getAttribute("data-frame-template")).toBe(template);

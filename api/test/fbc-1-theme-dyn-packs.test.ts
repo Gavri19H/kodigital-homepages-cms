@@ -22,6 +22,7 @@ import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
 import { visiblePage } from "./helpers/leadgen-visible-paint";
 import { parseHtml, type MiniNode } from "./helpers/mini-dom";
+import { withoutFirstMoment } from "./helpers/recorded-page";
 
 const number: LeadgenComponentNode = {
   type: "NumberInputQuestion", question_id: "age", internal_field: "age", answer_type: "number",
@@ -65,7 +66,8 @@ it("serves l2-units and paints a lone plain number in the saved Big number style
   });
   const response = await app.request("/lg", {}, buildEnv(makeFakeDb().db));
   expect(response.status).toBe(200);
-  const doc = parseHtml(await response.text());
+  const html = await response.text();
+  const doc = parseHtml(html);
   const cfg: LeadgenPublicConfig = JSON.parse(doc.querySelector("#lg-config")!.textContent);
   expect(cfg.sections[0]!.components.map(part => [part.type, part.dyn])).toEqual([["NumberInputQuestion", undefined]]);
   const pack = LG_DYN_PACKS["l2-units"]!;
@@ -90,7 +92,8 @@ it("serves l2-units and paints a lone plain number in the saved Big number style
   // The paint helper accepts quoted attribute values and a tag selector for the document root.
   const css = sheets.join("\n").replace(/(\[[\w-]+=)([\w-]+)\]/g, '$1"$2"]');
   const chrome = doc.querySelectorAll("head style").find(sheet => !sheet.id)!.textContent.split("\n@media")[0]!;
-  const frame = doc.querySelector("body")!.innerHTML.split("<script")[0]!;
+  // The body up to its first script. T455.2-10 put a line right behind Back, before the screens: it is taken out, or the screens would be cut off.
+  const frame = parseHtml(withoutFirstMoment(html)).querySelector("body")!.innerHTML.split("<script")[0]!;
   const painted = visiblePage(["html{" + rootVars + "}", chrome, css].join("\n"), "<html>" + frame + "</html>");
   const input = painted.visible.find(({ el }) => el.attrs.has("data-lg-input"))!;
   expect(["font-size", "font-weight", "text-align"].map(key => input.style.get(key)?.value)).toEqual(["48px", "700", "center"]);

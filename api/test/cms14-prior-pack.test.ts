@@ -322,7 +322,10 @@ it("A1 refuse: a dropdown with an unknown saved value stays on its placeholder",
   expect(page.current()).toBe(1);
   const select = page.box(1, "addr_state");
   expect(select.value).toBe("");
-  expect(select.querySelectorAll("option").map(option => option.hasAttribute("selected"))).toEqual([true, false, false]);
+  // The option the list shows, not the "selected" attribute of the markup: since T455.1 the engine itself draws stored answers on a screen that
+  // opens, and for one the list doesn't offer it goes back to the placeholder. A list without any shown option gives [false, false, false].
+  expect(select.selectedIndex).toBe(0);
+  expect(select.querySelectorAll("option").map(option => [option.value, option.selected])).toEqual([["", true], ["NY", false], ["TX", false]]);
   expect(page.answers()).toEqual({ addr_state: "Ohio" });
 });
 

@@ -20,7 +20,7 @@ r6-p14.5e128f50 reviews.5b0519ce story.94208c92 table.c44fa73a timer.41c23ad7 tr
 export const withNumber23 = (html: string): string => html.replaceAll("/lg/runtime/25.js", "/lg/runtime/23.js");
 /** The page with the script names of 3d404339, by the script's own name. */
 export const withRecordedNames = (html: string): string =>
-  withoutNameInk(withNumber23(html)).replace(/(\/lg\/runtime\/dyn\/)([\w-]+)\.[0-9a-f]{8}\.js/g, (all, path: string, name: string) => NAMES.has(name) ? path + NAMES.get(name) : all);
+  withoutFirstMoment(withoutNameInk(withNumber23(html))).replace(/(\/lg\/runtime\/dyn\/)([\w-]+)\.[0-9a-f]{8}\.js/g, (all, path: string, name: string) => NAMES.has(name) ? path + NAMES.get(name) : all);
 export const recordedPage = (html: string): string => withLogoChip(withRecordedNames(html));
 // T36: on a dark page the site's name gets a colour that can be read (designs/theme-dyn.ts logoInkCss). Pages recorded before hold no such rule;
 // dyn-t36-paywall.test.ts proves the rule itself.
@@ -35,3 +35,36 @@ export const withoutPlanSpace = (html: string): string => {
   if (pieces.length !== 2) throw new Error(`T36's space between plans and summary stands ${pieces.length - 1} times, not once`);
   return pieces.join("");
 };
+// T455.2-10 and T455.2-11: a line behind Back hides it before the first paint where the page script will, and Continue pressed before that script
+// runs keeps its sign and counts once. Pages recorded before hold no such line and the older inline script. Exactly these pieces, nothing else.
+const EARLY_CONTINUE = 'var k=0,o=r=>(r=d.getElementById("lg-funnel-root"))&&r.getAttribute("data-lg-ready")=="1",q=window.__LG_PREHYDRATE_QUEUE__=[];l((x,e)=>{if(o())return x.w&&e.stopImmediatePropagation();let a=x.dataset,t=e.timeStamp;if(a.lgContinue!=null&&(q.map((r,i)=>r.el==x&&q.splice(i,1)),a.loading=="false"))a.loading="true",x.w=setInterval(()=>{if(performance.now()-t>3e4||(o()?x.closest("[hidden]")||d.querySelector(".lg-error:not(p):not([data-lg-error-for])")||window.__LG_ENGINE__.getState().funnel_attempt_id:d.readyState<"i"&&++k>30))a.loading="false",x.w=clearInterval(x.w)},100);q.push({el:x,t})});';
+const EARLY_CONTINUE_THEN = 'var q=window.__LG_PREHYDRATE_QUEUE__=[];l(function(x){var r=d.getElementById("lg-funnel-root");if(!r||r.getAttribute("data-lg-ready")!="1")q.push({el:x,t:Date.now()})});';
+const BACK_FIRST_PAINT = String.raw`<script>{let s=document.currentScript,v;try{v=document.referrer.startsWith(location.origin+"/")||Object.values(sessionStorage).some(x=>x.includes('"funnel_variant_id":"'+s.closest("#lg-funnel-root").dataset.funnelVariantId+'"')&&/"back_stack":\[\d/.test(x))}catch{}s.previousSibling.hidden=!v;s.remove()}</script>`;
+// A funnel that remembers its visitors names its order of screens on the tag and also looks at the visit saved in this browser.
+const BACK_REMEMBERED = String.raw`try{let d=s.closest("#lg-funnel-root").dataset,o='"section_order_hash":"'+s.dataset.order+'"',e=localStorage.getItem("lgd:p:"+d.quoteId);v=v||!Object.values(sessionStorage).some(x=>x.includes(o))&&e.includes(o)&&(e=JSON.parse(e)).exp>Date.now()&&e.v.tuple.content_version==d.contentVersion&&e.v.back_stack.length>0}catch{}`;
+const REMEMBERED_TAG = /<script data-order="[0-9a-f]{64}">(?=\{let s=document\.currentScript,v;)/;
+// A funnel that also has links to a screen (?lg_screen=) names them on the tag, and such a link gives Back a screen to go to (designs/frame.ts backLinked).
+const BACK_LINKED = String.raw`try{let d=s.closest("#lg-funnel-root").dataset,o='"section_order_hash":"'+s.dataset.order+'"',e,k=JSON.parse(s.dataset.links)[new URLSearchParams(location.search).get("lg_screen")];v=v||!Object.values(sessionStorage).some(x=>x.includes(o))&&(k===1||(e=localStorage.getItem("lgd:p:"+d.quoteId)).includes(o)&&(e=JSON.parse(e)).exp>Date.now()&&e.v.tuple.content_version==d.contentVersion&&(k===0||e.v.back_stack.length>0))}catch{}`;
+const LINKED_TAG = /<script data-order="[0-9a-f]{64}" data-links="\{&quot;lgs_[0-9A-Z]{26}&quot;:[01](?:,&quot;lgs_[0-9A-Z]{26}&quot;:[01])*\}">(?=\{let s=document\.currentScript,v;)/;
+/** The tag this page must have by its own config (serve.ts savedVisitFor); nothing for a piece of a page, which carries no config. */
+function tagByConfig(html: string): string | undefined {
+  const words = /<script type="application\/json" id="lg-config">([\s\S]*?)<\/script>/.exec(html)?.[1];
+  if (words === undefined) return undefined;
+  const config = JSON.parse(words), flow = config.dyn?.quote?.flow, here = new Set(config.sections?.map((s: { section_public_id: string }) => s.section_public_id));
+  const links = (flow?.links ?? []).filter((l: { section: string }) => here.has(l.section)) as { section: string; who: string }[];
+  if (!flow?.remember && !links.some((l) => l.who === "anyone")) return "<script>";
+  const by = JSON.stringify(Object.fromEntries(links.map((l) => [l.section, l.who === "anyone" ? 1 : 0]))).replaceAll('"', "&quot;");
+  return `<script data-order="${config.section_order_hash}"${links.length ? ` data-links="${by}"` : ""}>`;
+}
+/** The order of screens and the number of each link on the tag are those of the page's own config, or it throws. */
+function rightTag(html: string): string {
+  const tag = /<script[^>]*>(?=\{let s=document\.currentScript,v;)/.exec(html)?.[0], want = tagByConfig(html);
+  if (tag !== undefined && tag !== (want ?? "<script>")) throw new Error(`the tag behind Back is ${tag}, by the page's config it is ${want ?? "one without a visit"}`);
+  return html;
+}
+const withoutSavedVisit = (page: string): string => takenOut(rightTag(page));
+const takenOut = (html: string): string => LINKED_TAG.test(html) ? html.replace(LINKED_TAG, "<script>").replace(BACK_LINKED, "")
+  : REMEMBERED_TAG.test(html) ? html.replace(REMEMBERED_TAG, "<script>").replace(BACK_REMEMBERED, "") : html;
+export const withoutFirstMoment = (html: string): string => withoutSavedVisit(html)
+  .replace(html.includes('data-history-fallback="false"') ? BACK_FIRST_PAINT.replace('document.referrer.startsWith(location.origin+"/")||', "") : BACK_FIRST_PAINT, "")
+  .replace("if(a.lgContinue==null||!o())return;", () => "if(a.lgContinue==null)return;").replace(EARLY_CONTINUE, () => EARLY_CONTINUE_THEN);
