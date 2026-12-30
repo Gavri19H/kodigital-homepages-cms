@@ -43,6 +43,7 @@ import { sanitizeSvgUpload } from "../lib/svg-sanitizer";
 import { cacheExecutionCtx } from "../public/html-pipeline";
 import { cfTransform } from "../public/templates/responsive-img";
 import { chunk, placeholders } from "./listicles/shared";
+import { pictureInUse } from "./media-in-use";
 import { siteTagsForPublicRow } from "./pages";
 
 const FONT_UPLOAD_FORMATS = new Map([
@@ -385,8 +386,8 @@ export async function updateMediaHandler(
   return c.json({ item: row ?? existing });
 }
 
-// DELETE /api/admin/media/:id — R2 blob first (failure logged, not
-// fatal), then the metadata row. Optional ?site_id= scope is
+// DELETE /api/admin/media/:id — refused (409) while a saved place shows
+// the file; then R2 blob first (failure logged, not fatal), then the metadata row. Optional ?site_id= scope is
 // tenant-guarded. Responds 200 JSON (never 204 — json()-parsed client).
 export async function deleteMediaHandler(
   c: Context<{ Bindings: Env }>,
@@ -406,6 +407,14 @@ export async function deleteMediaHandler(
   const siteId = asFormString(c.req.query("site_id"));
   if (crossesTenantBoundary(existing.site_id, siteId)) {
     return tenantViolation(c);
+  }
+
+  try {
+    const place = await pictureInUse(c.env, existing);
+    if (place !== null) return c.json({ error: `In use: ${place}. Remove it there first.` }, 409);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "delete failed";
+    return c.json({ error: "Failed to delete media: " + message }, 500);
   }
 
   const tags = await siteTagsForPublicRow(c.env.DB, existing.site_id);
