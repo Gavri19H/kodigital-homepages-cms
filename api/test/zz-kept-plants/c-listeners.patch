@@ -1,0 +1,45 @@
+--- a/api/src/admin/leadgen/look-panel/shell.ts
++++ b/api/src/admin/leadgen/look-panel/shell.ts
+@@ -563,7 +563,11 @@
+       function held(): string[] {
+         return [key()].concat(line ? line.own() : []).filter(function (name, i, all) { return values[name] !== undefined && all.indexOf(name) === i; });
+       }
++      var signature: string | undefined;
+       function draw(): void {
++        var next = JSON.stringify([key(), values[key()], inherited(key()), held()]);
++        if (studioPart && signature === next) return;
++        signature = next;
+         // A kind that placed the desktop switch in its field gives it back before each drawing.
+         function empty(): void {
+           if (desktop.parentNode !== row) row.insertBefore(desktop, reset);
+--- a/api/src/admin/leadgen/looks-copy/studio.ts
++++ b/api/src/admin/leadgen/looks-copy/studio.ts
+@@ -280,9 +280,9 @@
+     return JSON.stringify(stored ?? null) === JSON.stringify(value);
+   }
+   let step = false;
+-  function change(at: Omit<Waiting, "edits">, key: string, value: unknown) {
++  function change(at: Omit<Waiting, "edits">, key: string, value: unknown, captured?: Record<string, unknown>) {
+     typing = false;
+-    const before = all().find(same({ ...at, edits: { [key]: value } })), next: Waiting = { ...at, edits: { ...before?.edits, [key]: value } };
++    const before = all().find(same({ ...at, edits: { [key]: value } })), next: Waiting = { ...at, edits: { ...(captured ?? before?.edits), [key]: value } };
+     if (before) retrying.delete(id(before));
+     if (merged && before && !isTiming(before) && reasons[id(before)]) {
+       show(at.qid, at.role, "");
+@@ -830,6 +830,7 @@
+         const dragged = (display[key] as any)?.custom_px;
+         if (typeof dragged === "number") display[key] = dragged;
+       }
++      const captured = { ...still?.edits };
+       draw(tabs, {
+         role, model, kinds,
+         view: { values: display, grey, dots: Object.keys(values) },
+@@ -839,7 +840,7 @@
+           inspector.lookPicked?.(qid, role, key, data.controls ?? []);
+           oldColours.delete(key);
+           if (home?.isAnswerHeight?.(role, key)) home.writeAnswerHeight(() => change(at, key, value));
+-          else change(at, key, value);
++          else change(at, key, value, captured);
+         },
+       }, shell);
+       picker.disabled = tabs.hidden = false;
