@@ -1,3 +1,5 @@
+import { fixedMarkScript } from "./fixed-mark";
+
 // The offer, theme and connection forms own their own records, validation
 // and Save. Keep their documents isolated and mounted across selections so
 // changing a panel neither submits a form nor discards an unfinished edit.
@@ -26,13 +28,19 @@ export const studioPanelScript = `
   var selected = null;
   var revision = 0;
 
+  ${fixedMarkScript}
+  var grid = panel.closest('.builder-grid');
+  function setPanelOpen(on) {
+    panel.hidden = !on;
+    setFixedMark(grid, 'data-funnel-open', on);
+  }
   function hide() {
     revision++;
     if (selected) selected.setAttribute('aria-pressed', 'false');
     selected = null;
     if (active) active.hidden = true;
     active = null;
-    panel.hidden = true;
+    setPanelOpen(false);
     picker.hidden = open.hidden = true;
   }
   function back() {
@@ -100,7 +108,7 @@ export const studioPanelScript = `
     var fallback = button.getAttribute('data-panel-url');
     title.textContent = button.querySelector('[data-funnel-label]').textContent;
     button.setAttribute('aria-pressed', 'true');
-    panel.hidden = false;
+    setPanelOpen(true);
     status.textContent = 'Loading…';
     panel.parentNode.scrollTop = 0;
     close.focus();

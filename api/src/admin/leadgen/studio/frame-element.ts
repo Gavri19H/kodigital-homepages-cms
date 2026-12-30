@@ -19,7 +19,7 @@ export const frameElementPanel = `<section data-frame-panel hidden aria-label="P
 
 // The "Used in ..." notice stays in sight: Save asks its question there.
 export const frameElementCss = `
-[data-builder-studio] .studio-cell-inspector:has([data-frame-panel]:not([hidden])) [data-insp-entry]{display:none!important}
+[data-builder-studio] .studio-cell-inspector[data-frame-open][data-frame-open] [data-insp-entry]{display:none!important}
 [data-builder-studio] [data-frame-title]{display:flex;align-items:center;gap:6px;margin:0 0 8px;font:400 12.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
 [data-builder-studio] [data-frame-title]>span{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:var(--a-tint);color:var(--a-navy);font-size:12px}
 [data-builder-studio] [data-frame-panel] [data-frame-tab]{border-radius:6px;padding:3px 8px;font-weight:600}
@@ -28,6 +28,10 @@ export const frameElementCss = `
 /** Runs inside the Studio island, after the screen host: both canvases call pickFrameElement. ES5. */
 export const frameElementScript = String.raw`
 var frameElementPanel = document.querySelector('[data-frame-panel]');
+function setFrameOpen(on) {
+  frameElementPanel.hidden = !on;
+  setFixedMark(frameElementPanel.parentNode, 'data-frame-open', on);
+}
 function showFrameTab(name) {
   Array.prototype.forEach.call(frameElementPanel.querySelectorAll('[data-frame-tab]'), function (tab) {
     tab.setAttribute('aria-selected', String(tab.getAttribute('data-frame-tab') === name));
@@ -59,11 +63,11 @@ function pickFrameElement(target) {
     ? 'The footer has no setting for one screen. The funnel layout says where it shows.' : 'Screen settings, under Look, changes it on this screen only.';
   frameElementPanel.querySelector('[data-frame-screen]').hidden = id === 'footer';
   showFrameTab('Style');
-  frameElementPanel.hidden = false;
+  setFrameOpen(true);
   return true;
 }
 if (frameElementPanel) {
-  if (inspectorApi.on) inspectorApi.on('populate', function () { frameElementPanel.hidden = true; });
+  if (inspectorApi.on) inspectorApi.on('populate', function () { setFrameOpen(false); });
   frameElementPanel.addEventListener('click', function (event) {
     var tab = event.target.closest('[data-frame-tab]');
     if (tab) showFrameTab(tab.getAttribute('data-frame-tab'));

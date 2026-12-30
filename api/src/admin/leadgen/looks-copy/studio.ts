@@ -617,6 +617,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       await new Promise<void>(done => field.addEventListener("blur", () => win.setTimeout(done, 0), { once: true }));
     }
   }
+  const studioRoot = root.closest?.("[data-builder-studio]");
+  function setHereOpen(on: boolean) {
+    root.hidden = !on;
+    if (studioRoot) studio.setFixedMark(studioRoot, "data-here-open", on);
+  }
   function select() {
     if (own) return; // the change came from here: the panel already shows it
     panel.release();
@@ -628,7 +633,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     markShown = () => {};
     show = () => {};
     while (root.firstChild) root.removeChild(root.firstChild);
-    root.hidden = true;
+    setHereOpen(false);
     const selected = studio.selected();
     if (!home || selected?.question_id !== lastLoad?.qid) lastLoad = undefined;
     if (!selected || (!home && root.closest?.("[data-builder-studio]"))) return;
@@ -643,7 +648,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (style) style.prepend(root);
     const qid = selected.question_id;
     if (!partOf(qid).node) return;
-    root.hidden = false;
+    setHereOpen(true);
     const label = add(root, "label", "Different here ");
     const picker = add(label, "select");
     picker.setAttribute("data-here-role", "");
@@ -884,14 +889,14 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       // A re-read can fail while a change is still waiting for its answer.
       const pending = all().find(h => h.qid === qid && h.role === picker.value && !isTiming(h));
       if (home && pending) {
-        root.hidden = false;
+        setHereOpen(true);
         report(reasons[id(pending)] || failed);
         return;
       }
       // Only a merged panel has the original fields to fall back to.
       status.setAttribute("role", error.message === older || error.message === noFunnel ? "status" : "alert");
       status.textContent = error.message === older || error.message === noFunnel ? (home ? "" : error.message) : "Look unavailable";
-      root.hidden = !status.textContent;
+      setHereOpen(!!status.textContent);
     }
     refreshReset = (part, role) => {
       if (qid === part && picker.value === role && !picker.disabled && !all().some(h => h.qid === qid && h.role === role)) load().catch(fail);

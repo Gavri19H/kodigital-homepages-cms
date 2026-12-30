@@ -7,6 +7,7 @@ import { bind as stdM05 } from "./spec/std/M05";
 import { bind as stdM06 } from "./spec/std/M06";
 import { bind as stdM07 } from "./spec/std/M07";
 import { bind as stdM08 } from "./spec/std/M08";
+import { fixedMarkScript, tabMarkScript } from "./fixed-mark";
 import { ownColoursScript } from "./own-colours";
 import { embedFn } from "../embed-fn";
 import { CATALOGUE } from "./catalogue.generated";
@@ -338,7 +339,7 @@ function holdLookControls(html: string, held: ReadonlyMap<string, { label: strin
     at = to;
   }
   out += html.slice(at);
-  return out.replace(/(<div data-insp-entry="([^"]+)" hidden><div class="builder-group">.*?<\/div>)/g, (head, _h: string, entry: string) => {
+  return out.replace(/(<div data-insp-entry="([^"]+)" hidden(?: data-other-tab)?><div class="builder-group">.*?<\/div>)/g, (head, _h: string, entry: string) => {
     const kinds = labels.get(entry);
     return kinds ? head + `<p class="form-help" data-insp-look-held-note>Some settings here are hidden: the Looks panel holds them `
       + `for this funnel (${escapeHtml([...kinds].join(", "))}).</p>` : head;
@@ -355,9 +356,12 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
     ?? CATALOGUE.filter(entry => entry.kind === "part");
   // The panels a part itself opens. A view of a part (Answer toast, Create account) would hide its question.
   const hideable = new Set(Object.values(mergedTypeMap()));
+  const studio = requestedEntries?.includes("section-settings");
   const panels = entries.map((entry, index) => {
     const section = entry.id === "section-settings";
-    const tabs = shownTabs(entry).map(({ label, controls }, index) => {
+    const shown = shownTabs(entry);
+    const other = studio && shown.length > 0 && shown[0]!.label !== "Content";
+    const tabs = shown.map(({ label, controls }, index) => {
       let fields = controls.map(renderControl).join("");
       // The Studio page fills these with the section's own fields and the timeline (studio/section-view.ts fillSectionView).
       if (section && label === "Content") fields = SECTION_SLOTS.titles + fields.replace('<details class="lg-insp-group"', tag => SECTION_SLOTS.place + tag);
@@ -371,7 +375,7 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
       return `<section data-insp-tab="${escapeHtml(label)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
     const body = entry.kind === "part" ? markValueBoxes(entry.id, tabs.join(""), specBindings, anchors) : tabs.join("");
-    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden><div class="builder-group">${section ? "<span aria-hidden=\"true\">▣</span>Section" : escapeHtml(entry.name)}</div>${renderTabStrip(entry, index === 0)}${body}</div>`;
+    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden${other ? " data-other-tab" : ""}><div class="builder-group">${section ? "<span aria-hidden=\"true\">▣</span>Section" : escapeHtml(entry.name)}</div>${renderTabStrip(entry, index === 0)}${body}</div>`;
   }).join("");
   // renderControl also renders nested groups. Fill only its bound slot tags,
   // after rendering, so the widget's own markup never undergoes substitution.
@@ -404,6 +408,7 @@ export function inspectorClientScriptServed(lazyWidgetsUrl: string): string {
 } catch (lgError) {
   if (typeof console !== 'undefined') console.error('The editor could not load', lgError);
   (function () {
+    ${fixedMarkScript}
     var root = document.querySelector('[data-insp-root]');
     if (root) {
       var box = document.createElement('div'), text = document.createElement('p'), reload = document.createElement('button');
@@ -419,6 +424,8 @@ export function inspectorClientScriptServed(lazyWidgetsUrl: string): string {
       box.appendChild(text);
       box.appendChild(reload);
       root.textContent = '';
+      setFixedMark(root.closest('.studio-cell-inspector'), 'data-no-entry', true);
+      setFixedMark(root.closest('[data-builder-studio]'), 'data-live-notice', false);
       root.appendChild(box);
     }
     var none = function () {};
@@ -478,6 +485,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   var root = document.querySelector('[data-insp-root]');
   var boot = document.getElementById('lg-inspector-bootstrap');
   if (!root || !boot) return;${lazyBootstrapFill(lazyWidgetsUrl)}
+  ${tabMarkScript}
+  var studioColumn = root.closest('[data-builder-studio] .studio-cell-inspector');
+  function setEntryVisible(entry, on) {
+    entry.hidden = !on;
+    setFixedMark(studioColumn, 'data-no-entry', !on);
+  }
   var data = JSON.parse(boot.textContent);${designBindingsFill}
   // FULL-V2 (ruling C-30): the new editor's value picker is "Insert a value". The picker (dynamic/var-picker.ts) is
   // shared with the classic editor, whose bytes stay as they are, so its words change here, just before it opens.
@@ -593,7 +606,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // active card. Keep the same switch and storage listener across tab changes.
   function placeSourceSwitch() {
     var advanced = developerLink && panel && !panel.querySelector('[data-developer-link]') && panel.querySelector('[data-insp-control*="/advanced/"]');
-    if (advanced) advanced.parentNode.appendChild(developerLink.cloneNode(true));
+    if (advanced) {
+      advanced.parentNode.appendChild(developerLink.cloneNode(true));
+      setFixedMark(panel, 'data-entry-developer', true);
+    }
     var section = root.querySelector('[data-insp-sources]');
     if (!section || !panel) return;
     var destination = root.querySelector('[data-insp-entry="fn-board"]:not([hidden]) [data-insp-tab="Settings"]:not([hidden])')
@@ -1662,7 +1678,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         target: { owner: primaryOwner, row: activeRow } });
     } else if (navigation === 'back') views.pop();
     else if (selecting || panel !== next || record !== activeRecord || name !== primaryOwner) views.length = 0;
-    if (panel && panel !== next) panel.hidden = true;
+    if (panel && panel !== next) setEntryVisible(panel, false);
     if (popupRuleNotice) popupRuleNotice.hidden = true;
     if (switching || !state) {
       lastCollected = null;
@@ -1703,14 +1719,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     inputSessions = Object.create(null);
     sessions = Object.create(null);
     if (!record || !panel) {
-      if (panel) panel.hidden = true;
+      if (panel) setEntryVisible(panel, false);
       finishPopulate(restored);
       return;
     }
     sessions[name] = primary;
     primary.bindings = Object.create(null);
     primary.rowPaths = Object.create(null);
-    panel.hidden = false;
+    setEntryVisible(panel, true);
     var wasPopulating = populating;
     populating = true;
     try {
@@ -2726,6 +2742,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (tab) {
       var name = tab.getAttribute('data-insp-tab-btn');
       each(panel, '[data-insp-tab]', function (el) { el.hidden = el.getAttribute('data-insp-tab') !== name; });
+      setOtherTab(panel, name);
       each(panel, '[data-insp-tab-btn]', function (el) { el.setAttribute('aria-selected', String(el === tab)); });
       placeSourceSwitch();
       return;

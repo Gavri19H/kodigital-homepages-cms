@@ -1404,7 +1404,7 @@ function quoteEditorHtml(
       + (inspectorV2 ? "\n;\n" + progressPanelMarkupScript(headerCounterRows()) + "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
         + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + PICK_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + PROGRESS_PANEL_SCRIPT + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) + "\n;\n" + flowEditorScript : ""),
   };
-  return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
+  return inspectorV2 ? leadgenStandalonePageShell({ ...page, editor: "quote" }) : leadgenPageShell(page);
 }
 
 
