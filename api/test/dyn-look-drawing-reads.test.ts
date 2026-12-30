@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { draw, slotless } from "./helpers/dyn-look-drawing";
-import { ask, difference, DRAWN, F, inTheWorld, place, S, V, type Row } from "./helpers/preview-world";
+import { ask, difference, DRAWN, F, inTheWorld, place, S, store, V, visitor, type Answer, type Row } from "./helpers/preview-world";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const page: Row = DRAWN["version A"]!;
@@ -33,6 +33,33 @@ describe.skipIf(!hasSqlite)("prepared section preview", () => {
       expect(absent.reply.status).toBe(required ? 404 : 200);
     });
   }
+
+  it("foreign owner on the checkout page", async () => {
+    const body: Row = visitor(place(F.by_version, V.most), { section_public_id: S.other });
+    const clean: Answer = await ask(body);
+    expect(clean.status).toBe(200);
+    const prepare: typeof store.sdb.prepare = store.sdb.prepare.bind(store.sdb);
+    let injected: boolean = false;
+    vi.spyOn(store.sdb, "prepare").mockImplementation((sql: string) => {
+      if (injected || !sql.includes("p.variant_id = i.value")) return prepare(sql);
+      // Leave the first page with V.most so the missing-owner check passes.
+      const changed: string = sql.replace("i.value AS owner", "CASE WHEN p.position = 1 THEN 13 ELSE i.value END AS owner");
+      injected = changed !== sql;
+      return prepare(changed);
+    });
+    expect(difference(await ask(body), clean)).toBe("");
+    expect(injected).toBe(true);
+  });
+
+  it("failed read of directly placed sections", async () => {
+    slotless(); // The header counter shows the position of V.old's directly placed section.
+    const body: Row = visitor(place(F.old, V.old), { section_public_id: S.other });
+    const clean: Answer = await ask(body);
+    expect(clean.status).toBe(200);
+    const retry: Awaited<ReturnType<typeof draw>> = await draw(body, { fail: ["own rows"], once: true });
+    expect(difference(retry.reply, clean)).toBe("");
+    expect(retry.times("own rows")).toBeGreaterThan(0);
+  });
 
   it("slotless steps", async () => {
     slotless();
