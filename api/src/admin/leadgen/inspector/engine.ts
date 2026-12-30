@@ -2740,10 +2740,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     var tab = event.target.closest('[data-insp-tab-btn]');
     if (tab) {
-      var name = tab.getAttribute('data-insp-tab-btn');
-      each(panel, '[data-insp-tab]', function (el) { el.hidden = el.getAttribute('data-insp-tab') !== name; });
-      setOtherTab(panel, name);
-      each(panel, '[data-insp-tab-btn]', function (el) { el.setAttribute('aria-selected', String(el === tab)); });
+      setOtherTab(panel, tab);
       placeSourceSwitch();
       return;
     }
