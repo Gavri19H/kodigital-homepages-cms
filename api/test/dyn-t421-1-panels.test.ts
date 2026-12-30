@@ -308,9 +308,10 @@ for(const [index,width] of widths.entries())describe(index===0?"piece 6":"piece 
         const boxes=await visible(p,"[data-l9-compare-at]").evaluateAll((es:any[])=>es.map(e=>({key:e.dataset.l9CompareAt as string,name:e.closest("label").innerText.trim() as string})));
         check("Read options",boxes,"two options with a Compare-at box",boxes.length===2);
         const both=(list?:string[])=>!list||list.length===2&&boxes.every(b=>list.includes(b.key)); // no list = every option of the offer
+        const switchOf=(name:string)=>body.locator('[data-insp-control$="/add-on"] label').filter({has:p.getByText(name,{exact:true})}).locator("input[type=checkbox]");
         for(const [i,{key,name}] of boxes.entries()){
           const other=boxes[1-i]!.key,cents=1234+i;
-          const flip=body.locator('[data-insp-control$="/add-on"] label').filter({has:p.getByText(name,{exact:true})}).locator("input[type=checkbox]");
+          const flip=switchOf(name);
           check("Find the switch "+name,await flip.count(),"one switch, on",await flip.count()===1&&await flip.isChecked());
           const box=visible(p,'[data-l9-compare-at="'+key+'"]');
           await box.fill(String(cents/100));await box.blur();
@@ -318,13 +319,23 @@ for(const [index,width] of widths.entries())describe(index===0?"piece 6":"piece 
           check("Type Compare-at "+name,[typed.products,typed.compare(key)],cents+" stored, both options still on",typed.compare(key)===cents&&both(typed.products));
           await flip.click();const off=await save();
           check("Switch off "+name,[off.products,off.compare(key)],"only the other option listed, its Compare-at price kept",JSON.stringify(off.products)===JSON.stringify([other])&&off.compare(key)===cents);
-          await flip.click();const on=await save();
-          check("Switch on "+name,[on.products,on.compare(key)],"both options again",both(on.products)&&on.compare(key)===cents);
+          // One add-on left counts as This add-on, on purpose: the switches come back with One of several.
+          // Page fault, asked at S0 and not covered here: with only Option A saved, One of several turns B on and A off. So turn on whichever is off.
+          await choose("One of several");
+          for(const b of boxes){
+            const stands=[await switchOf(b.name).count(),await visible(p,'[data-l9-compare-at="'+b.key+'"]').count()];
+            check("One of several, "+b.name,stands,"one switch and one Compare-at box",stands[0]===1&&stands[1]===1);
+            if(!await switchOf(b.name).isChecked()){await switchOf(b.name).click();await settle(p);}
+          }
+          const lit=await Promise.all(boxes.map(b=>switchOf(b.name).isChecked()));
+          check("Switch on "+name,lit,"both switches on",lit.every(Boolean));
+          const on=await save();
+          check("Save switched on "+name,[on.products,on.compare(key),on.compare(other)],"both options again, both Compare-at prices kept",both(on.products)&&on.compare(key)===cents&&on.compare(other)===typed.compare(other));
           twoStores.push(name);
         }
       });
       await record(errors,2,"Design",()=>design(p,"addon",panel,false,false,"",twoStores));
     }finally{await p.context().close();}
     result(errors,2);
-  },time);
+  },130000); // six saves in one row: 83 s on a calm machine
 });
