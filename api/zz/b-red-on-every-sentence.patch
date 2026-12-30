@@ -1,0 +1,7 @@
+--- a/api/src/public/leadgen/dynamic/r6-p14/client/success.ts	2026-12-30 16:04:32.150502967 +0200
++++ b/api/src/public/leadgen/dynamic/r6-p14/client/success.ts	2026-12-30 16:04:32.210502764 +0200
+@@ -54,3 +54,3 @@
+     // Only this sentence is styled: the page's own style sheet stays as it is.
+-    status.setAttribute("style", text && colour + "display:block;overflow-wrap:anywhere;margin-top:" +
++    status.setAttribute("style", text && (colour || `color:${getComputedStyle(root.querySelector("[data-lg-error-for]")!).color};`) + "display:block;overflow-wrap:anywhere;margin-top:" +
+       Math.max(0, space() - (parseFloat(getComputedStyle(button!.parentElement!).rowGap) || 0)) + "px");

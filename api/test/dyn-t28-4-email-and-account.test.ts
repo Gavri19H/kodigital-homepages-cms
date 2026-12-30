@@ -59,13 +59,26 @@ describe.skipIf(!hasBrowser)("T28.4 email and account", () => {
     expect(made(it)).toHaveLength(1);
     nobodyKnows(it);
   }, 90_000);
-  it("row 4: the app account answers 500 first, then takes it: no 'Account made' after the first press, once after the second", async () => {
-    const it = await filled();
+  // Since T455 a refusal is told with its reason as soon as it is there (it was "This is taking longer than usual" after 15 seconds).
+  // The first answer takes 6 seconds, so that a second press still falls into the wait: it sends nothing.
+  it("row 4: the app account answers 500 first, then takes it: told at once, no 'Account made' after the first press, once after the second", async () => {
+    const it = await filled(), body = () => it.page.locator("body").innerText(), answer = it.side.answer.bind(it.side);
+    const button = (await it.page.getByRole("button", { name: MAKE }).elementHandle())!; // its words are hidden behind the ring while it waits
+    let refusedAt = 0;
     it.side.refusals = 1;
+    it.side.answer = async request => {
+      const first = it.side.refusals === 1 && request.method !== "GET" && /password/i.test(await request.clone().text());
+      const reply = await answer(request);
+      if (first) { await new Promise(done => setTimeout(done, 6000)); refusedAt = Date.now(); }
+      return reply;
+    };
     await it.press(MAKE);
     await it.page.waitForTimeout(3000);
-    await it.press(MAKE);
-    await expect.poll(() => it.page.locator("body").innerText(), { timeout: 40_000 }).toContain("This is taking longer than usual");
+    await button.click();
+    expect(refusedAt, "SET-UP: the second press falls into the wait").toBe(0);
+    await expect.poll(body, { timeout: 40_000 }).toContain("Something went wrong on our side and your password wasn't saved. Please try again.");
+    expect(Date.now() - refusedAt, "ms from the refusal to its sentence").toBeLessThan(2000);
+    expect(await body()).not.toContain("This is taking longer than usual");
     await it.quiet();
     expect(it.side.passwords()).toHaveLength(1);
     expect(made(it), "after the first press").toEqual([]);

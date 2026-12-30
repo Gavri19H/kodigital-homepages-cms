@@ -77,6 +77,7 @@ async function visit(parts: LeadgenComponentNode[]) {
     window, document, location: new URL("https://preview.invalid/"), CSS: { escape: String }, crypto,
     Element: MiniNode, HTMLElement: MiniNode, HTMLInputElement: MiniNode, Node: { TEXT_NODE: 3 }, URLSearchParams, Event, CustomEvent,
     console: { ...console, warn }, addEventListener: vi.fn(), dispatchEvent: vi.fn(), setTimeout: vi.fn(), clearTimeout: vi.fn(),
+    queueMicrotask, // every browser has it; the shown date's Clear button waits for it (l1/client/inputs.ts)
   });
   const packs = packsFor(config).first;
   runInContext(usesDynamic(config) ? assets.engine.js : LEADGEN_RUNTIME_JS, sandbox);

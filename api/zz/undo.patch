@@ -1,0 +1,30 @@
+diff --git a/api/src/public/leadgen/dynamic/r6-p14/client/success.ts b/api/src/public/leadgen/dynamic/r6-p14/client/success.ts
+index 80c28a737..52f3ef36f 100644
+--- a/api/src/public/leadgen/dynamic/r6-p14/client/success.ts
++++ b/api/src/public/leadgen/dynamic/r6-p14/client/success.ts
+@@ -49,10 +49,10 @@ export function onRegistrationSuccess(engine: Engine, runtime: LgDynRuntime, roo
+     }
+     return 8;
+   }
+-  function say(text: string, colour = "") {
++  function say(text: string) {
+     status.textContent = text;
+     // Only this sentence is styled: the page's own style sheet stays as it is.
+-    status.setAttribute("style", text && colour + "display:block;overflow-wrap:anywhere;margin-top:" +
++    status.setAttribute("style", text && "display:block;overflow-wrap:anywhere;margin-top:" +
+       Math.max(0, space() - (parseFloat(getComputedStyle(button!.parentElement!).rowGap) || 0)) + "px");
+   }
+   // The ring every Continue button carries. Without movement it breathes, as the waiting screen's ring does.
+@@ -81,11 +81,7 @@ export function onRegistrationSuccess(engine: Engine, runtime: LgDynRuntime, roo
+     const detail = (event as CustomEvent<{ press?: object; message: string }>).detail;
+     if (!press || detail.press !== press) return;
+     clear();
+-    // The colour the password's own refusals have here, a look's too (a shown password is no longer type=password).
+-    // Their class would also set size and space, and a new check strips it.
+-    const slot = root.querySelector('input[autocomplete="new-password"]')?.closest(".lg-field-boxed")
+-      ?.querySelector("[data-lg-error-for]") ?? root.querySelector("[data-lg-error-for]");
+-    say(detail.message, `color:${slot ? getComputedStyle(slot).color : "var(--lg-error)"};`);
++    say(detail.message);
+   };
+   function click(event: Event) {
+     if (!button || button.closest("[hidden]") || !engine.pageValid()) return;
