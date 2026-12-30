@@ -501,6 +501,7 @@ window.__studio.more = { add: function (entry) {
     box.setAttribute('data-refused-box', '');
     refusedBox = { box: box, line: line, text: box.value, part: pickedPart() };
     line.scrollIntoView({ block: 'nearest' });
+    window.__studio.fieldShown = true;
   }
   ['select', 'change'].forEach(function (name) { inspectorApi.studio.on(name, checkRefusal); });
   if (inspectorApi.on) ['changes', 'populate'].forEach(function (name) { inspectorApi.on(name, checkRefusal); });
