@@ -367,7 +367,9 @@ describe("a named number size and a typed exact one: the last size given wins", 
     const ui = sized({ number_size: "large", number_size_px: 22 });
     ui.press("style/number-size", "Huge");
     ui.enter(exact(ui), "72");
-    expect(ui.saved().dyn.highlight_style).toEqual({ number_size: "huge", number_size_px: 72 });
+    const style = ui.saved().dyn.highlight_style;
+    expect(style).toEqual({ number_size_px: 72 });
+    expect(style).not.toHaveProperty("number_size");
     ui.valid();
   });
   it("typed, pressed, typed again: the last one typed is kept", () => {
@@ -377,7 +379,9 @@ describe("a named number size and a typed exact one: the last size given wins", 
     expect(exact(ui).value).toBe("");
     expect(ui.saved().dyn.highlight_style).toEqual({ number_size: "huge" });
     ui.enter(exact(ui), "72");
-    expect(ui.saved().dyn.highlight_style).toEqual({ number_size: "huge", number_size_px: 72 });
+    const style = ui.saved().dyn.highlight_style;
+    expect(style).toEqual({ number_size_px: 72 });
+    expect(style).not.toHaveProperty("number_size");
   });
   it("without a typed size a press writes what it did before", () => {
     const ui = sized({ number_size: "large" });
