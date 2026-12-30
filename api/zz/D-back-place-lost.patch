@@ -1,0 +1,11 @@
+--- a/api/src/public/leadgen/runtime/engine.ts
++++ b/api/src/public/leadgen/runtime/engine.ts
+@@ -1095,7 +1095,7 @@
+           hold = !click;
+         } else if (click) {
+           if (!back) this.went = false;
+-          presses[back ? 1 : 0] = ev;
++          if (!back) presses[0] = ev;
+         }
+       }) as EventListener, true);
+       addEventListener("pagehide", () => beacons.flush());

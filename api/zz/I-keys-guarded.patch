@@ -1,0 +1,20 @@
+--- a/api/src/public/leadgen/runtime/engine.ts
++++ b/api/src/public/leadgen/runtime/engine.ts
+@@ -1080,7 +1080,7 @@
+         const target = ev.target as Element;
+         // No answer: links, lists (opening one gives none by itself), typing boxes (all but range, radio, checkbox),
+         // a pop-up's own close.
+-        if (click && !ev.detail || near(target, "a,select,textarea,input:not([type^=r]):not([type^=c])"
++        if (near(target, "a,select,textarea,input:not([type^=r]):not([type^=c])"
+           /*LG_DYN*/ + (__LG_DYN__ ? ",[data-lg-dyn-popup-x],[data-lg-dyn-close],[class$=backdrop]" : "") /*END_LG_DYN*/
+         )) return;
+         // Back is never held up and never the press that counts. Only its place is kept: it brings a screen too.
+@@ -1088,7 +1088,7 @@
+         // The click of a press held up at its pointerdown is held up too, however long the finger stayed.
+         hold = !back && (click && hold || this.went && presses.some((press) => ev.timeStamp - press.timeStamp < 400 &&
+           // An early press has no place (NaN).
+-          !(Math.hypot(ev.clientX - press.clientX!, ev.clientY - press.clientY!) > 40))) as boolean;
++          !(!(click && !ev.detail) && Math.hypot(ev.clientX - press.clientX!, ev.clientY - press.clientY!) > 40))) as boolean;
+         if (hold) {
+           ev.preventDefault();
+           ev.stopImmediatePropagation();

@@ -1,0 +1,11 @@
+--- a/api/src/public/leadgen/runtime/engine.ts
++++ b/api/src/public/leadgen/runtime/engine.ts
+@@ -1081,7 +1081,7 @@
+         // No answer: links, lists (opening one gives none by itself), typing boxes (all but range, radio, checkbox),
+         // a pop-up's own close.
+         if (click && !ev.detail || near(target, "a,select,textarea,input:not([type^=r]):not([type^=c])"
+-          /*LG_DYN*/ + (__LG_DYN__ ? ",[data-lg-dyn-popup-x],[data-lg-dyn-close],[class$=backdrop]" : "") /*END_LG_DYN*/
++          /*LG_DYN*/ + (__LG_DYN__ ? ",[data-lg-dyn-close],[class$=backdrop]" : "") /*END_LG_DYN*/
+         )) return;
+         // Back is never held up and never the press that counts. Only its place is kept: it brings a screen too.
+         const back = near(target, "[data-lg-back]");

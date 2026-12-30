@@ -5,6 +5,7 @@ import leadgenRouter from "../src/public/leadgen/runtime-routes";
 import { metaPixelShellScript } from "../src/public/leadgen/serve";
 import { parseHtml } from "./helpers/mini-dom";
 import { addSite, createDb, env } from "./helpers/x06-a2-sqlite";
+import { withNumber23, withoutFirstMoment } from "./helpers/recorded-page";
 
 const host = "quotes.example";
 const gaId = "G-QUOTE123";
@@ -303,7 +304,8 @@ it("pins the complete shell when neither pixel nor a logo is configured", async 
   // Includes the attempt kickoff, v23 runtime retry, Continue spinner, iOS picker guard, offer feedback resets, inline vitals beacon
   // and the redirect script whose "Stay here" never empties the results box.
   // Release 2 and T24 only raised the page script's number: with 23 in its place the page is the recorded one, letter for letter.
-  expect(createHash("sha256").update(html.replaceAll("/lg/runtime/25.js", "/lg/runtime/23.js")).digest("hex")).toBe("6f62cf4507566a0541c3e5a0bc59586eb94ff57ee1568a2530eb0371220b267b");
+  // T455.2-10 and T455.2-11 added two named pieces, the line behind Back and the waiting of an early Continue: without exactly these it is still that page.
+  expect(createHash("sha256").update(withoutFirstMoment(withNumber23(html))).digest("hex")).toBe("6f62cf4507566a0541c3e5a0bc59586eb94ff57ee1568a2530eb0371220b267b");
 });
 
 it.each(["/media/logo.png", `https://${host}/media/logo.png`])("resizes the same-origin OG logo %s on the funnel host", async logo => {

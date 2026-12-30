@@ -1,0 +1,14 @@
+--- a/api/src/public/leadgen/serve.ts
++++ b/api/src/public/leadgen/serve.ts
+@@ -1193,9 +1193,9 @@
+   // A missing or throwing feature probe leaves the pre-hydration queue active.
+   'var k=0,q=window.__LG_PREHYDRATE_QUEUE__=[];l(function(x,e){' +
+   'if(on()){if(x.lgWait)e.stopImmediatePropagation();return}' +
+-  'var a=x.dataset,i=q.length,t=e.timeStamp,m;if(a.lgContinue!=null){while(i--)if(q[i].el==x)q.splice(i,1);' +
++  'var a=x.dataset,i=q.length,t=Date.now(),m;if(a.lgContinue!=null){while(i--)if(q[i].el==x)q.splice(i,1);' +
+   'if(a.loading=="false"){a.loading="true";x.lgWait=1;m=setInterval(function(){' +
+-  'if(performance.now()-t>3e4||(on()?x.closest("[hidden]")||d.querySelector(".lg-error:not(p):not([data-lg-error-for])")||' +
++  'if(Date.now()-t>3e4||(on()?x.closest("[hidden]")||d.querySelector(".lg-error:not(p):not([data-lg-error-for])")||' +
+   'window.__LG_ENGINE__.getState().funnel_attempt_id:d.readyState=="complete"&&++k>30)){' +
+   'clearInterval(m);x.lgWait=0;a.loading="false"}},100)}}q.push({el:x,t:t})});' +
+   'function on(){var r=d.getElementById("lg-funnel-root");return r&&r.getAttribute("data-lg-ready")=="1"}' +

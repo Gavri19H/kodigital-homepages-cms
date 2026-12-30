@@ -1,0 +1,11 @@
+--- a/api/src/public/leadgen/designs/frame.ts
++++ b/api/src/public/leadgen/designs/frame.ts
+@@ -859,7 +859,7 @@
+   'v=v||!Object.values(sessionStorage).some(function(x){return x.includes(o)})&&(k===1||(e=localStorage.getItem("lgd:p:"+d.quoteId)).includes(o)&&' +
+   '(e=JSON.parse(e)).exp>Date.now()&&e.v.tuple.content_version==d.contentVersion&&' + (remembers ? "(k===0||e.v.back_stack.length>0)" : "k===0") + ')}catch(_){}';
+ const backFirstPaint = (remembered?: string, links?: ScreenLinks): string => remembered === undefined ? BACK_FIRST_PAINT
+-  : BACK_FIRST_PAINT.replace("<script>", () => `<script data-order="${escapeHtml(remembered)}"${links ? ` data-links="${escapeHtml(JSON.stringify(links.by))}"` : ""}>`)
++  : BACK_FIRST_PAINT.replace("<script>", () => `<script data-order="${escapeHtml(remembered)}"${links ? ` data-links="${escapeHtml(JSON.stringify(Object.fromEntries(Object.entries(links.by).map(([screen, n]) => [screen, 1 - n]))))}"` : ""}>`)
+     .replace("s.previousElementSibling", () => (links ? backLinked(links.remembers) : BACK_REMEMBERED) + "s.previousElementSibling");
+ 
+ // 11 §11.2 back — one affordance per frame_config.back; the BackButton preset
