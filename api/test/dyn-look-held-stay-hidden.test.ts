@@ -25,6 +25,7 @@ import { validateLook } from "../src/public/leadgen/look/index";
 import { MAP_ROWS } from "../src/public/leadgen/look/map";
 import { PART_ENTRIES } from "../src/public/leadgen/look/save";
 import { inspectorLayoutScript } from "../src/admin/leadgen/inspector/layout";
+import { sectionViewCss } from "../src/admin/leadgen/studio/section-view";
 import { draftAsStored } from "../src/admin/leadgen/sections-handlers";
 import * as engine from "../src/admin/leadgen/inspector/engine";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT } from "../src/admin/leadgen/ui-section-studio";
@@ -895,4 +896,62 @@ it("Picture Height Custom focuses a visible Exact height under a held key", asyn
   expect(s.root.ownerDocument.activeElement === input).toBe(true);
   expect(visible(input)).toBe(true);
   expect(input.closest("[hidden]") === null).toBe(true);
+});
+
+it.each(grids)("%s shows one Card height caption and editor for a stored height", async part => {
+  const entry = "part-" + part;
+  const node = sample(entry);
+  const props = node.props ??= {};
+  const dyn = props.dyn ??= {};
+  (dyn.choice_look ??= {}).card_height = 101;
+  const roles = await storeLooks({}, "funnel");
+  const hidden: string[] = [];
+  parse(sectionViewCss).walkRules(rule => {
+    if (rule.selector.includes("[data-part-shortcut") &&
+        rule.some(d => d.type === "decl" && d.prop === "display" && d.value === "none"))
+      hidden.push(...rule.selectors);
+  });
+  const shown = (el: any) => visible(el) && !el.closest(hidden.join(","));
+  async function mount(record: Obj) {
+    base(entry, record);
+    const s = studio(entry, roles);
+    const api = s.mount(record);
+    await ready(s.root, "answer_card");
+    return { root: s.root, api };
+  }
+  function check(root: any, original: boolean) {
+    const input = field(root, entry + "/style/exact-card-height").querySelector("[data-insp-input]");
+    const replacement = root.querySelector('[data-look-key="size.height"] [data-look-input]');
+    const labels = root.querySelectorAll(".form-label,[data-part-caption]")
+      .filter((el: any) => shown(el) && el.textContent.trim() === "Card height");
+    expect(labels).toHaveLength(1);
+    expect(shown(input)).toBe(original);
+    expect(shown(replacement)).toBe(!original);
+    if (original) expect(input.disabled).toBeFalsy();
+    else expect(replacement.querySelector("input,select,button")).toBeTruthy();
+    if (part === "choice") {
+      const others = root.querySelectorAll("[data-insp-control]")
+        .filter((el: any) => !dead.has(el.dataset.inspControl) && shown(el));
+      expect(others).toHaveLength(60);
+    }
+    return input;
+  }
+  const { root, api } = await mount(node);
+  const input = check(root, true);
+  expect(input.value).toBe("101");
+  if (part !== "choice") return;
+  input.type = input.getAttribute("type");
+  const draft = () => structuredClone(api.draftSection().content.components[0]);
+  for (const value of ["181", ""]) {
+    input.focus();
+    input.fire("focusin");
+    input.value = value;
+    input.fire("input");
+    input.fire("change");
+    input.blur();
+    expect(draft().props?.dyn?.choice_look?.card_height).toBe(value ? 181 : undefined);
+    check(root, true);
+    await ready(root, "answer_card");
+  }
+  check((await mount(draft())).root, false);
 });

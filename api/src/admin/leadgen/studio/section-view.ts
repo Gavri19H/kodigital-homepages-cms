@@ -172,6 +172,7 @@ ${studioPanel} [data-insp-control$="/fine-tune-position-up-to-48-px-each-way"] :
 body[data-lg-editor=studio] .lg-media-picker-panel :is(.btn,.studio-tab){font:600 11.5px/1.45 var(--a-font);padding:5px 8px;min-width:0;max-width:100%;border-radius:6px}
 body[data-lg-editor=studio] .lg-media-picker-panel [data-library-drop]{display:block;margin:6px 0;color:#667085;font-size:11px}
 ${studioPanel} [data-part-shortcut]{order:-1;flex:1 0 100%}
+${studioPanel} [data-part-shortcut][data-insp-control="part-choice/style/exact-card-height"]>.form-label,
 ${studioPanel} [data-part-shortcut]:not([data-insp-control$="/exact-card-height"])>.form-label,
 ${studioPanel} [data-part-shortcut=empty],
 ${studioPanel} [data-look-key]:is(:has(>[data-here-dot]),[data-look-editing*="@desktop"]) [data-part-shortcut=original],

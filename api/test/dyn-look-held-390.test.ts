@@ -292,3 +292,43 @@ for (const width of [390, 1280]) for (const sample of samples) {
     } finally { await page.context().close(); }
   }, 180_000); // Choice takes 44 s alone; the full test runs two files on one machine.
 }
+
+for (const width of [390, 1280]) {
+  it.skipIf(!hasSqlite)(`${width}px Choice keeps one Card height while editing and clearing stored pixels`, async () => {
+    const page = await editor(stage, width);
+    try {
+      const sample = samples.find(s => s.entry === "part-choice")!;
+      const qid = partialChoice.question_id;
+      const style = await openStyle(page, plain, sample, qid);
+      await chooseElement(style, "answer_card");
+      await unfold(style);
+      const frame = await canvas(page, width, `[data-question-id="${qid}"]`);
+      const height = () => drawn(frame, qid, ["answer_card", "size.height"]);
+      const caption = style.getByText("Card height", { exact: true }).filter({ visible: true });
+      const original = style.locator('[data-insp-control="part-choice/style/exact-card-height"] input[type="number"]');
+      const replacement = style.locator('[data-look-key="size.height"] > [data-look-input]');
+      const editors = original.or(replacement).filter({ visible: true });
+      await expect.poll(() => caption.count()).toBe(1);
+      expect(await editors.count()).toBe(1);
+      await reach(original, "Card height");
+      expect(await original.inputValue()).toBe("101");
+      expect(await style.getByRole("spinbutton", { name: /card height/i }).count()).toBe(1);
+      await expect.poll(height).toBe("101px");
+      await original.fill("181");
+      await original.blur();
+      await expect.poll(height).toBe("181px");
+      expect(await caption.count()).toBe(1);
+      expect(await editors.count()).toBe(1);
+      await original.fill("");
+      await original.blur();
+      await expect.poll(async () => (await height()) ?? "181px").not.toBe("181px");
+      await chooseElement(style, "answer_text");
+      await chooseElement(style, "answer_card");
+      await unfold(style);
+      await replacement.waitFor({ state: "visible" });
+      expect(await caption.count()).toBe(1);
+      expect(await editors.count()).toBe(1);
+      expect(await original.inputValue()).toBe("");
+    } finally { await page.context().close(); }
+  }, 60_000);
+}
