@@ -13,7 +13,12 @@ ${scope} [data-insp-form="joined"][data-insp-form] > button:not([hidden]) ~ butt
 ${scope} [data-insp-form="joined"][data-insp-form] > button:focus-visible { outline-offset: -2px; }
 ${scope} [data-insp-form][data-insp-form] > button[aria-pressed="true"] { background: var(--insp-navy); border-color: var(--insp-navy); color: #fff; opacity: 1; }
 `;
-const goneScript = `    function gone(el) { return getComputedStyle(el).display === 'none'; }
+const goneScript = `    function rawRead(el,key) {
+      if (key === 'getComputedStyle') return getComputedStyle(el);
+      if (key === 'getBoundingClientRect') return el.getBoundingClientRect();
+      return el[key];
+    }
+    function gone(el) { return layoutRead(el,'getComputedStyle').display === 'none'; }
 `;
 const choiceBarScript = `    function fits(words, room) {
       if (words.length < 2 || words.length > 5 || !room) return false;
@@ -31,6 +36,16 @@ const choiceBarScript = `    function fits(words, room) {
     function listBar(select) {
       var bar = select.nextElementSibling;
       if (bar && bar.choiceOwner !== select) bar = null;
+      var parked = parkWide && bar && bar.hidden && !bar.hasAttribute('data-choice-bar');
+      function tooWide() {
+        if (!bar || parked) return;
+        if (!parkWide) return bar.remove();
+        // select:has(+[data-choice-bar]) would hide the field as well.
+        bar.removeAttribute('data-choice-bar');
+        bar.hidden = true;
+        bar.style.setProperty('display','none','important');
+        if (run?.stats) run.stats.parked++;
+      }
       if (select.selectedIndex < 0 || select.matches(entryLists + ',:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
         if (bar) bar.remove();
         return;
@@ -42,23 +57,40 @@ const choiceBarScript = `    function fits(words, room) {
       }
       var words = options.map(function (item) { return item.label.trim(); });
       var box = select.parentElement;
-      if (box.tagName === 'LABEL' && !box.clientWidth) box = box.parentElement;
-      var width = Math.min(box.clientWidth, select.closest('[data-insp-entry]').clientWidth);
+      if (box.tagName === 'LABEL' && !layoutRead(box,'clientWidth')) box = box.parentElement;
+      var width = Math.min(layoutRead(box,'clientWidth'), layoutRead(select.closest('[data-insp-entry]'),'clientWidth'));
       // A list can share a flex line with an action or another field.
-      var available = (bar || select).getBoundingClientRect().width;
+      var available = layoutRead(parked ? select : bar || select,'getBoundingClientRect').width;
       if (available && box.querySelector(':scope > :is(button,input,select):not([hidden])') &&
           Array.from(box.children).some(function (child) {
             return child !== select && child !== bar && child.matches('button,input,select') && !gone(child);
           })) width = Math.min(width, available);
       if (!width) return;
-      var style = getComputedStyle(box);
+      var style = layoutRead(box,'getComputedStyle');
       width -= parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
       // Grid and flex children can get less than the parent's width.
       // Remember a failed fit so the observer won't recreate the same bar.
-      var measure = JSON.stringify([width, words]);
-      if (select.inspTooWide === measure || select.hidden || (!bar && gone(select)) || select.style.display === 'none' || words.includes('') || options.some(function (o) { return o.hidden; }) || !fits(words, width)) {
-        if (bar) bar.remove();
+      var measure = JSON.stringify(rangeWide ? words : [width, words]);
+      var failures = rangeWide && (select.wideByWords || (select.wideByWords = new Map()));
+      if (rangeWide ? width <= failures.get(measure) : select.inspTooWide === measure) {
+        if (rangeWide && run?.stats) run.stats.rangeHits++;
+        tooWide();
         return;
+      }
+      if (select.hidden || ((!bar || parked) && gone(select)) || select.style.display === 'none' || words.includes('') || options.some(function (o) { return o.hidden; })) {
+        if (bar && !parked) bar.remove();
+        return;
+      }
+      if (!fits(words, width)) {
+        if (rangeWide) failures.set(measure, width);
+        tooWide();
+        return;
+      }
+      if (parked) {
+        bar.setAttribute('data-choice-bar', '');
+        bar.hidden = parked = false;
+        bar.style.removeProperty('display');
+        if (run?.stats) run.stats.reused++;
       }
       if (!bar) {
         bar = document.createElement('span');
@@ -70,6 +102,7 @@ const choiceBarScript = `    function fits(words, room) {
         var title = caption && caption.querySelector('.form-label,[data-part-caption]');
         bar.setAttribute('aria-label', select.getAttribute('aria-label') || (title && title.textContent) || 'Choose');
         select.after(bar);
+        made(bar);
       }
       if (bar.children.length !== words.length) {
         bar.replaceChildren();
@@ -94,9 +127,10 @@ const choiceBarScript = `    function fits(words, room) {
         var disabled = select.disabled || options[i].disabled;
         if (b.disabled !== disabled) b.disabled = disabled;
       });
-      if (bar.clientWidth && Array.from(bar.children).some(function (b) { return b.scrollWidth > b.clientWidth; })) {
-        select.inspTooWide = measure;
-        bar.remove();
+      if (layoutRead(bar,'clientWidth') && Array.from(bar.children).some(function (b) { return layoutRead(b,'scrollWidth') > layoutRead(b,'clientWidth'); })) {
+        if (rangeWide) failures.set(measure, width); // (0, largest measured failure]
+        else select.inspTooWide = measure;
+        tooWide();
       }
     }
 `;
@@ -106,6 +140,8 @@ const offerBarLists = "[data-l8-product] select:is([name=kind],[name=unit],[name
 export const offerBarsScript = `
   if (typeof ResizeObserver === 'function') {
     var pen = document.createElement('canvas').getContext('2d');
+    var layoutRead = rawRead, parkWide = false, rangeWide = false;
+    function made() {}
 ${goneScript}${choiceBarScript}    function tidy() { form.querySelectorAll('${offerBarLists}').forEach(listBar); }
     tidy();
     // The page's own script sets lists without a change event and adds rows. It hears each press first.
@@ -221,7 +257,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
         }
         picked = buttons.length;
       } else if (!tile && own) own.remove();
-      if (select.selectedIndex !== picked) select.selectedIndex = picked;
+      if (select.selectedIndex !== picked) { select.selectedIndex = picked; wrote(); }
     }
     var listNames = {
       'Design default (up to 320 px when unpinned)': 'Design default',
@@ -283,7 +319,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       fit(group, radios);
     }
     function studioShape(group) {
-      if (group.hasAttribute('data-choice-bar') || group.matches('[role=radiogroup]:has(input[type=radio])')) return;
+      if (group.choiceOwner || group.hasAttribute('data-choice-bar') || group.matches('[role=radiogroup]:has(input[type=radio])')) return;
       var list = Array.prototype.filter.call(group.children, function (b) {
         return b.matches('button[aria-pressed]:not([hidden],[data-look-desktop],[data-insp-action]:not([data-insp-option]))') &&
           (group.inspList ? b.style.display !== 'none' : !gone(b));
@@ -327,7 +363,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       fit(group, list);
     }
     function fit(group, list) {
-      var room = group.offsetWidth;
+      var room = layoutRead(group,'offsetWidth');
       if (!room) return;
       var labels = list.map(choiceText);
       var form = fits(labels.map(function (label, i) { return shortChoice(list[i], label); }), room) ? 'joined' : 'list';
@@ -350,7 +386,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
       if (form === 'joined' && list.some(function (item) {
         var cell = item.type === 'radio' ? item.parentElement : item;
-        return cell.clientWidth && cell.scrollWidth > cell.clientWidth;
+        return layoutRead(cell,'clientWidth') && layoutRead(cell,'scrollWidth') > layoutRead(cell,'clientWidth');
       })) {
         form = 'list';
         group.setAttribute('data-insp-form', form);
@@ -366,16 +402,16 @@ ${choiceBarScript}    function shape(group) {
         group.inspShape = '';
         return;
       }
-      var room = group.offsetWidth;
+      var room = layoutRead(group,'offsetWidth');
       if (!room) return;
-      pen.font = '600 10.5px ' + getComputedStyle(list[0]).fontFamily;
+      pen.font = '600 10.5px ' + layoutRead(list[0],'getComputedStyle').fontFamily;
       var need = list.reduce(function (sum, b) { return sum + pen.measureText(b.textContent.trim()).width + 8; }, 2);
       // Another script may answer every write in its rows (inspector/adapter.ts), so the same buttons are measured once.
       var same = [room, need].concat(list.map(function (b) { return b.textContent; })).join('|');
       if (group.inspShape === same) return;
       group.inspShape = same;
       group.setAttribute('data-insp-form', need <= room ? 'joined' : 'chips');
-      if (group.scrollWidth > group.clientWidth) group.setAttribute('data-insp-form', 'chips'); // a word would be cut off
+      if (layoutRead(group,'scrollWidth') > layoutRead(group,'clientWidth')) group.setAttribute('data-insp-form', 'chips'); // a word would be cut off
     }
     var countUp = '/animation/count-up-when-shown', itsRows = ['count-up-from', 'count-up-time', 'several-numbers', 'speed'];
     function hasSetting(tab) {
@@ -405,7 +441,7 @@ ${choiceBarScript}    function shape(group) {
     function compactRows(entry) {
       // Keep every title editable in the list. The icon, second line and
       // row actions use the widget's original nodes and event listeners.
-      entry.querySelectorAll('[data-p05-item]').forEach(function (row) {
+      scan(entry, '[data-p05-item]').forEach(function (row) {
         if (!row.cells || row.cells.length !== 3 || row.querySelector('[data-item-options]')) return;
         var icon = row.cells[0], title = row.cells[1], line = row.cells[2];
         var details = document.createElement('details');
@@ -431,7 +467,7 @@ ${choiceBarScript}    function shape(group) {
         });
         title.appendChild(details);
       });
-      entry.querySelectorAll('[data-plan-key]').forEach(function (row) {
+      scan(entry, '[data-plan-key]').forEach(function (row) {
         if (!row.cells || row.cells.length < 3 || row.querySelector('[data-plan-copy]')) return;
         var details = document.createElement('details');
         details.setAttribute('data-plan-copy', '');
@@ -445,7 +481,7 @@ ${choiceBarScript}    function shape(group) {
           cell.prepend(label);
         });
       });
-      entry.querySelectorAll('[data-address-row],[data-grid-question-row],[data-r6-review]').forEach(function (row) {
+      scan(entry, '[data-address-row],[data-grid-question-row],[data-r6-review]').forEach(function (row) {
         var box = row.querySelector(':scope > details[data-entry-fields]');
         if (!box) {
           box = document.createElement('details');
@@ -492,7 +528,7 @@ ${choiceBarScript}    function shape(group) {
       // Sync only when the selection changes, never while typing a new code.
       var literal = String(key || '').replace(/^own_/, '#');
       if (select.value && code.lastPick !== key && document.activeElement !== code &&
-          /^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(literal)) code.value = literal.toUpperCase();
+          /^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(literal)) { code.value = literal.toUpperCase(); wrote(); }
       code.lastPick = key;
       var role = Object.hasOwn(roles, key) ? key : select.dataset.inspInheritedColour;
       if (!role && option && Object.hasOwn(roles, option.value)) role = option.value;
@@ -526,7 +562,7 @@ ${choiceBarScript}    function shape(group) {
       }
       colour = colour.replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, '#$1$1$2$2$3$3');
       if (spot.type === 'color') {
-        if (spot.value !== colour.slice(0,7).toLowerCase()) spot.value = colour.slice(0,7);
+        if (spot.value !== colour.slice(0,7).toLowerCase()) { spot.value = colour.slice(0,7); wrote(); }
       } else if (spot.lastColour !== colour) {
         spot.style.backgroundColor = colour;
         spot.lastColour = colour;
@@ -587,10 +623,10 @@ ${choiceBarScript}    function shape(group) {
       'Saved card can’t be used':"Card can't pay"
     };
     function sizeMessage(box) {
-      if (!box.clientWidth || window.CSS?.supports?.('field-sizing', 'content')) return;
+      if (!layoutRead(box,'clientWidth') || window.CSS?.supports?.('field-sizing', 'content')) return;
       // Measure outside the observed inspector. Resizing the live field
       // temporarily would queue another layout pass on every read.
-      var style = getComputedStyle(box);
+      var style = layoutRead(box,'getComputedStyle');
       var text = box.value || box.placeholder;
       var sizeKey = JSON.stringify([text, style.width, style.font, style.lineHeight]);
       if (box.messageSizeKey === sizeKey) return;
@@ -608,7 +644,7 @@ ${choiceBarScript}    function shape(group) {
       if (box.style.height !== height) box.style.height = height;
     }
     function messageLabels(entry) {
-      entry.querySelectorAll('th[scope=row] + td > textarea[data-insp-input]').forEach(function (box) {
+      scan(entry, 'th[scope=row] + td > textarea[data-insp-input]').forEach(function (box) {
         var head = box.parentElement.previousElementSibling;
         sizeMessage(box);
         if (head.hasAttribute('data-message-label')) return;
@@ -625,11 +661,11 @@ ${choiceBarScript}    function shape(group) {
       var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
       var state = studio && studio.state && studio.state();
       var palette = state && state.design_overrides && state.design_overrides.palette || {};
-      entry.querySelectorAll('[data-studio-colour],[data-look-control=colour]').forEach(function (box) { colourBox(box, palette); });
+      scan(entry, '[data-studio-colour],[data-look-control=colour]').forEach(function (box) { colourBox(box, palette); });
       if (entry.matches('[data-insp-entry=part-checkout],[data-insp-entry=part-addon-offer]')) messageLabels(entry);
       // Some editors show the same destination in a second, saved-only list.
       // Share labels by destination ID, never by the spelling of a name.
-      var popups = entry.querySelectorAll('select[data-popup-list], select[data-l2=after-popup], select[data-l2=link-popup]');
+      var popups = scan(entry, 'select[data-popup-list], select[data-l2=after-popup], select[data-l2=link-popup]');
       var names = new Map();
       popups.forEach(function (list) {
         Array.from(list.options).forEach(function (option) {
@@ -642,7 +678,7 @@ ${choiceBarScript}    function shape(group) {
           if (name && option.textContent !== name) option.textContent = name;
         });
       });
-      entry.querySelectorAll('option,.m07-head>span,[data-part-caption],.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
+      scan(entry, 'option,.m07-head>span,[data-part-caption],.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
         if (el.closest(entryLists + ',select[data-insp-list],[data-m06-answer],[data-plan-key] button[aria-pressed],[data-addon-switches],[data-m07-answer],[data-studio-user-name]')) return;
         if (el.closest('[data-studio-activity],[data-studio-vertical],[data-studio-colour],[data-look-control=colour],[data-choice-bar],[data-insp-row-elsewhere]')) return;
         Array.from(el.childNodes).forEach(function (node) {
@@ -698,7 +734,7 @@ ${choiceBarScript}    function shape(group) {
       var unsetLists = 'select[data-l2=after-delay],select[data-l2=after-popup],' +
         '[data-insp-control="part-answer-toast/action/move-on-after"] select,' +
         '[data-insp-control="part-answer-toast/action/pop-up-when-open-a-pop-up"] select';
-      entry.querySelectorAll(unsetLists).forEach(function (select) {
+      scan(entry, unsetLists).forEach(function (select) {
         var empty = select.querySelector('[data-studio-unset]');
         if (select.selectedIndex < 0) {
           if (!empty) {
@@ -707,10 +743,10 @@ ${choiceBarScript}    function shape(group) {
             empty.setAttribute('data-studio-unset', '');
             select.add(empty);
           }
-          empty.selected = true;
+          empty.selected = true; wrote();
         } else if (empty && !empty.selected) empty.remove();
       });
-      entry.querySelectorAll('[data-p08-column]').forEach(function (input) {
+      scan(entry, '[data-p08-column]').forEach(function (input) {
         var cell = input.closest('td');
         if (!cell || cell.hasAttribute('data-stage-label')) return;
         cell.setAttribute('data-stage-label', input.getAttribute('aria-label'));
@@ -725,11 +761,11 @@ ${choiceBarScript}    function shape(group) {
           cell.appendChild(more);
         }
       });
-      entry.querySelectorAll('[data-answer-more] > [data-answer-format]').forEach(function (tools) {
+      scan(entry, '[data-answer-more] > [data-answer-format]').forEach(function (tools) {
         var label = tools.closest('.lg-choice-row')?.querySelector('[data-choice-cell=label]');
         if (label) label.appendChild(tools);
       });
-      entry.querySelectorAll('[data-insp-control="part-question-group/action/save-the-answer-as"],[data-insp-control="part-email/content/if-this-email-already-has-an-app-account"]').forEach(function (field) {
+      scan(entry, '[data-insp-control="part-question-group/action/save-the-answer-as"],[data-insp-control="part-email/content/if-this-email-already-has-an-app-account"]').forEach(function (field) {
         var source = field.querySelector('input:disabled');
         if (!source) return;
         var plain = field.querySelector('[data-plain-value]');
@@ -750,14 +786,14 @@ ${choiceBarScript}    function shape(group) {
           link.href = url;
         }
       });
-      entry.querySelectorAll('[data-p10-rating-variable],[data-insp-control$="/pre-picked-answer"]:not([data-insp-control^=part-yes-no]) select').forEach(function (select) {
+      scan(entry, '[data-p10-rating-variable],[data-insp-control$="/pre-picked-answer"]:not([data-insp-control^=part-yes-no]) select').forEach(function (select) {
         if (!select.hasAttribute('data-entry-list')) select.setAttribute('data-entry-list','');
       });
       var small = entry.querySelector('[data-insp-control="part-highlight/content/small-line"] input');
       if (small && small.placeholder !== 'e.g. Published in a journal') small.placeholder = 'e.g. Published in a journal';
       // Highlight's number picker has its own range and format handlers.
       // Keep those actions on the same pair used by other value boxes.
-      entry.querySelectorAll('[data-insp-control="part-highlight/content/or-a-value"] button').forEach(function (button) {
+      scan(entry, '[data-insp-control="part-highlight/content/or-a-value"] button').forEach(function (button) {
         if (button.textContent === '+ Value') {
           button.textContent = '{+}';
           button.setAttribute('aria-label', 'Insert value');
@@ -775,33 +811,38 @@ ${choiceBarScript}    function shape(group) {
       }
       studioWords(entry);
       compactRows(entry);
-      entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
+      var marks = [];
+      scan(entry, 'details.lg-insp-group').forEach(function (group) {
         var heading = group.firstElementChild.textContent.trim().replace(/ [(][0-9]+[)]$/, '');
         var first = Array.from(group.children).find(function (row) {
           return !row.matches('summary,[hidden],[data-insp-off],[data-insp-empty],[data-studio-blank]') && !gone(row) &&
-            !(getComputedStyle(row).display === 'contents' && Array.from(row.children).every(gone));
+            !(layoutRead(row,'getComputedStyle').display === 'contents' && Array.from(row.children).every(gone));
         });
         // Hidden fields can precede the first switch in a disclosure.
-        if (group.firstSetting !== first) {
-          if (group.firstSetting) group.firstSetting.removeAttribute('data-first-setting');
-          if (first) first.setAttribute('data-first-setting', '');
-          group.firstSetting = first;
+        function mark() {
+          if (group.firstSetting !== first) {
+            if (group.firstSetting) group.firstSetting.removeAttribute('data-first-setting');
+            if (first) first.setAttribute('data-first-setting', '');
+            group.firstSetting = first;
+          }
+          var caption = first && first.querySelector(':scope > .form-label,:scope > [data-part-caption],:scope > [data-insp-control] > .form-label');
+          var repeat = caption && !first.querySelector('[data-here-dot]') && !caption.children.length && (caption.textContent.trim() === heading ||
+            (first.dataset.inspControl || '').startsWith('part-checkout/content/busy-please-wait'));
+          if (group.repeatLabel && group.repeatLabel !== caption) group.repeatLabel.removeAttribute('data-fold-repeat');
+          if (caption) caption.toggleAttribute('data-fold-repeat', repeat);
+          group.repeatLabel = repeat ? caption : null;
         }
-        var caption = first && first.querySelector(':scope > .form-label,:scope > [data-part-caption],:scope > [data-insp-control] > .form-label');
-        var repeat = caption && !first.querySelector('[data-here-dot]') && !caption.children.length && (caption.textContent.trim() === heading ||
-          (first.dataset.inspControl || '').startsWith('part-checkout/content/busy-please-wait'));
-        if (group.repeatLabel && group.repeatLabel !== caption) group.repeatLabel.removeAttribute('data-fold-repeat');
-        if (caption) caption.toggleAttribute('data-fold-repeat', repeat);
-        group.repeatLabel = repeat ? caption : null;
+        if (batch) marks.push(mark); else mark();
       });
+      marks.forEach(function (fn) { fn(); });
       // A row that moved to another fold lost its mark when its old fold gave it up.
-      entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
+      scan(entry, 'details.lg-insp-group').forEach(function (group) {
         if (group.firstSetting && !group.firstSetting.hasAttribute('data-first-setting')) group.firstSetting.setAttribute('data-first-setting', '');
       });
-      entry.querySelectorAll('[data-choice-bar]').forEach(function (bar) {
+      scan(entry, '[data-choice-bar]').forEach(function (bar) {
         if (!bar.choiceOwner || bar.choiceOwner.multiple || bar.previousElementSibling !== bar.choiceOwner) bar.remove();
       });
-      entry.querySelectorAll('.studio-segmented > button:not([data-insp-action])').forEach(function (button) {
+      scan(entry, '.studio-segmented > button:not([data-insp-action])').forEach(function (button) {
         if (!button.hasAttribute('aria-pressed')) button.fromClass = true;
         else if (button.className === button.previousClass) return;
         button.previousClass = button.className;
@@ -819,17 +860,17 @@ ${choiceBarScript}    function shape(group) {
       }
       var heading = head && head.querySelector('b');
       if (heading) heading.title = heading.textContent;
-      entry.querySelectorAll('fieldset:has(> label > [data-l2=media-place])').forEach(function (field) {
+      scan(entry, 'fieldset:has(> label > [data-l2=media-place])').forEach(function (field) {
         var bar = document.createElement('div');
         bar.setAttribute('role', 'radiogroup');
         bar.setAttribute('aria-label', 'Place');
         field.querySelectorAll(':scope > label').forEach(function (label) { bar.appendChild(label); });
         field.appendChild(bar);
       });
-      entry.querySelectorAll('[data-insp-widget-slot] p:has(a)').forEach(function (line) {
+      scan(entry, '[data-insp-widget-slot] p:has(a)').forEach(function (line) {
         if (line.textContent.startsWith('No app account sign-up in ')) line.replaceChildren('No sign-up connected. ', line.querySelector('a'));
       });
-      entry.querySelectorAll('[data-insp-widget-slot]:not(:has(*)),' +
+      scan(entry, '[data-insp-widget-slot]:not(:has(*)),' +
         'p[role=status],[data-insp-widget-slot] small,[data-m03-note],[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
         var words = note.textContent.trim();
         if (words === 'No app account sign-up in Funnel connections.') note.textContent = 'No sign-up connected.';
@@ -856,12 +897,12 @@ ${choiceBarScript}    function shape(group) {
         if (note.matches('[data-insp-unavailable-reason]') && words.includes('could not be loaded')) prose = false;
         note.toggleAttribute('data-studio-explanation', omit || prose);
       });
-      entry.querySelectorAll('input[type=checkbox]').forEach(function (input) {
+      scan(entry, 'input[type=checkbox]').forEach(function (input) {
         var row = input.closest('[data-insp-control]');
         if (!row || input.closest('label,td,.studio-row-between') || !row.querySelector(':scope > .form-label')) return;
         row.toggleAttribute('data-switch-row', row.querySelectorAll('input,select,textarea').length === 1);
       });
-      entry.querySelectorAll('button:not([aria-pressed]),a').forEach(function (el) {
+      scan(entry, 'button:not([aria-pressed]),a').forEach(function (el) {
         var words = el.textContent.trim();
         if (words.endsWith('›')) el.toggleAttribute('data-studio-jump', true);
         if (el.children.length || (el.hasAttribute('data-insp-option') && !/^[←→↑↓] 4 px$/.test(words)
@@ -888,7 +929,7 @@ ${choiceBarScript}    function shape(group) {
     function endsClosed(fold) {
       while (fold && fold.matches('details[open]')) {
         fold = fold.lastElementChild;
-        while (fold && !fold.getBoundingClientRect().height) fold = fold.previousElementSibling;
+        while (fold && !layoutRead(fold,'getBoundingClientRect').height) fold = fold.previousElementSibling;
       }
       return !!fold && fold.matches('details');
     }
@@ -928,29 +969,30 @@ ${choiceBarScript}    function shape(group) {
     }, true);
     root.addEventListener('click', rememberPlacement, true);
     root.addEventListener('change', rememberPlacement, true);
-    function tidy() {
+    function tidyBody() {
       var entry = root.querySelector('[data-insp-entry]:not([hidden])');
       if (!entry) return;
       var id = entry.getAttribute('data-insp-entry');
       var studio = entry.closest('[data-builder-studio]') && (id.indexOf('part-') === 0 || id === 'section-settings');
+      census(entry);
       if (studio) studioRows(entry);
-      if (id === 'scr-event-plan') entry.querySelectorAll('[data-l11-cell] select:not([multiple])').forEach(listBar);
+      if (id === 'scr-event-plan') scan(entry, '[data-l11-cell] select:not([multiple])').forEach(listBar);
       if (entry.closest('[data-insp-native="product-offer"]')) {
-        entry.querySelectorAll('[data-l8-product] select:is([name=kind],[name=unit],[name=addon_route]),select:is([name=payment_forecast],[name=paypro_delivery],[name=list_kind])').forEach(listBar);
+        scan(entry, '[data-l8-product] select:is([name=kind],[name=unit],[name=addon_route]),select:is([name=payment_forecast],[name=paypro_delivery],[name=list_kind])').forEach(listBar);
       }
       var toggle = entry.querySelector('[data-insp-control="' + id + countUp + '"] input[type="checkbox"]');
       if (toggle) itsRows.forEach(function (key) {
         var row = entry.querySelector('[data-insp-control="' + id + '/animation/' + key + '"]');
         if (row) row.toggleAttribute('data-insp-off', !toggle.checked);
       });
-      new Set(Array.prototype.map.call(entry.querySelectorAll('button[aria-pressed]'), function (b) { return b.parentElement; })).forEach(shape);
+      new Set(Array.prototype.map.call(scan(entry, 'button[aria-pressed]'), function (b) { return b.parentElement; })).forEach(shape);
       // Inner boxes first: a group whose rows are all empty is empty too.
       // The Screen timeline row is only the heading of the bars drawn below it (studio/section-view.ts).
-      Array.prototype.slice.call(entry.querySelectorAll('[data-insp-control]:not([data-insp-control$="/screen-timeline-read-only"]),.lg-insp-group')).reverse().forEach(function (box) {
+      Array.prototype.slice.call(scan(entry, '[data-insp-control]:not([data-insp-control$="/screen-timeline-read-only"]),.lg-insp-group')).reverse().forEach(function (box) {
         box.toggleAttribute('data-insp-empty', !filled(box));
       });
       if (studio) {
-        Array.from(entry.querySelectorAll('details[data-insp-group],details[data-part-fold]')).reverse().forEach(function (group) {
+        Array.from(scan(entry, 'details[data-insp-group],details[data-part-fold]')).reverse().forEach(function (group) {
           var empty = !hasSetting(group) && !group.querySelector('a[href], [data-insp-view], [data-insp-link], [data-m08-plan-links]');
           if (group.hasAttribute('data-studio-blank') !== empty) {
             group.toggleAttribute('data-studio-blank', empty);
@@ -959,24 +1001,24 @@ ${choiceBarScript}    function shape(group) {
             }
           }
         });
-        entry.querySelectorAll(':is([data-l2=units-start-row],[data-l2=units-start-row]>.lg-insp-control):has(>label:not([hidden])>input[data-l2=units-start])').forEach(function (row) {
+        scan(entry, ':is([data-l2=units-start-row],[data-l2=units-start-row]>.lg-insp-control):has(>label:not([hidden])>input[data-l2=units-start])').forEach(function (row) {
           var group = document.createElement('div');
           group.setAttribute('role','radiogroup');
           group.setAttribute('aria-label','Start in');
           row.querySelectorAll(':scope > label:has(>input[data-l2=units-start])').forEach(function (label) { group.appendChild(label); });
           row.appendChild(group);
         });
-        Array.prototype.forEach.call(entry.querySelectorAll('[role=radiogroup]'), shapeRadios);
-        entry.querySelectorAll('select:not([multiple],[data-insp-list],[data-insp-colour-pick],[data-screen-role])').forEach(function (select) {
+        Array.prototype.forEach.call(scan(entry, '[role=radiogroup]'), shapeRadios);
+        scan(entry, 'select:not([multiple],[data-insp-list],[data-insp-colour-pick],[data-screen-role])').forEach(function (select) {
           if (!select.closest('[data-studio-colour],[data-look-control=colour],[data-insp-type=color],[data-insp-form=list],dialog,[role=dialog]')) listBar(select);
         });
         // The unit already stands outside a compact numeric field.
-        entry.querySelectorAll('input[type=number][placeholder]').forEach(function (field) {
+        scan(entry, 'input[type=number][placeholder]').forEach(function (field) {
           var number = field.placeholder.match(/-?(?:[0-9]+(?:[.][0-9]+)?|[.][0-9]+)/);
           if (!number) field.removeAttribute('placeholder');
           else if (field.placeholder !== number[0]) field.placeholder = number[0];
         });
-        entry.querySelectorAll('select:not([multiple])').forEach(function (select) {
+        scan(entry, 'select:not([multiple])').forEach(function (select) {
           var option = select.selectedOptions[0];
           if (!option || select.closest('[data-studio-colour],[data-look-control=colour]')) return;
           var customTitle = select.inspButtons && option.title;
@@ -987,32 +1029,300 @@ ${choiceBarScript}    function shape(group) {
           }
         });
         if (id !== 'section-settings') tidyTabs(entry);
-        entry.querySelectorAll('[data-insp-tab="Show when"] [data-insp-control$="/show-when"]>.form-label').forEach(function (name) {
+        scan(entry, '[data-insp-tab="Show when"] [data-insp-control$="/show-when"]>.form-label').forEach(function (name) {
           if (id !== 'section-settings' && name.textContent !== 'Show') name.textContent = 'Show';
         });
         restorePlacement(entry);
         // Conditional rows can separate two neighbouring folds in the DOM.
         // A wrapper without a box of its own (display: contents) counts by what stands in it.
-        var painted = function (el) { return el.getBoundingClientRect().height || getComputedStyle(el).display === 'contents' && Array.from(el.children).some(painted); };
-        entry.querySelectorAll('details.lg-insp-group').forEach(function (fold) {
+        var spacing = [];
+        var painted = function (el) { return layoutRead(el,'getBoundingClientRect').height || layoutRead(el,'getComputedStyle').display === 'contents' && Array.from(el.children).some(painted); };
+        scan(entry, 'details.lg-insp-group').forEach(function (fold) {
           var prev = fold.previousElementSibling;
           while (prev && !painted(prev)) prev = prev.previousElementSibling;
           var closed = id === 'part-checkout' && endsClosed(prev);
-          fold.toggleAttribute('data-after-closed', closed);
-          fold.toggleAttribute('data-after-setting', !!prev && !closed && !prev.matches('details:not([open]),summary'));
+          function space() {
+            fold.toggleAttribute('data-after-closed', closed);
+            fold.toggleAttribute('data-after-setting', !!prev && !closed && !prev.matches('details:not([open]),summary'));
+          }
+          if (batch) spacing.push(space); else space();
         });
+        spacing.forEach(function (fn) { fn(); });
       }
     }
-    // Both run before the page is painted, so nothing is seen moving.
-    new MutationObserver(tidy).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open', 'style', 'aria-pressed', 'disabled', 'class'] });
-    new ResizeObserver(tidy).observe(root);
+    // Throwaway S0 measurement. Keep the panel's observer in its original
+    // delivery slot. An identical second queue gives offsets of records
+    // generated synchronously inside tidy, even in a mixed delivery.
+    var mode = window.__TIDY_SWITCH__;
+    var combined = mode === 'F' || mode === 'E+F' || mode === 'I';
+    var suppress = mode === 'A' || combined;
+    var visibleOnly = mode === 'C' || combined;
+    var batch = mode === 'D' || combined;
+    var parkWide = mode === 'G' || mode === 'I';
+    var rangeWide = mode === 'H' || mode === 'I';
+    var stats, run, cache, hiddenRows, bars, initial, removedRules = 0;
+    var clock = performance.now.bind(performance);
+    var watch = { subtree:true, childList:true, characterData:true, attributes:true,
+      attributeFilter:['hidden','open','style','aria-pressed','disabled','class'] };
+    var pending = 0, own = new Set();
+    var shadow = new MutationObserver(function (records) { pending += records.length; });
+    var writes = new MutationObserver(function () {});
+    function active() { return stats && clock() < stats.end; }
+    function targetName(record) {
+      var el = record.target, tag = el.localName || el.nodeName;
+      if (!el.dataset) el = el.parentElement;
+      if (el) {
+        var d = el.dataset || {};
+        var key = d.inspControl || d.lookKey || d.lookPreset || d.inspTab || el.name ||
+          (typeof el.className === 'string' && el.className) || el.id;
+        if (key) tag += '[' + String(key).slice(0,80) + ']';
+      }
+      return tag + '@' + (record.attributeName || record.type);
+    }
+    function changed(records) {
+      if (!mode) return tidy('other');
+      pending = 0;
+      shadow.takeRecords();
+      var mine = own.size, other = records.length - mine;
+      if (active()) {
+        stats.ownRecords += mine;
+        stats.otherRecords += other;
+        records.forEach(function (record,i) {
+          var names = own.has(i) ? stats.ownTop : stats.otherTop;
+          var key = targetName(record);
+          names[key] = (names[key] || 0) + 1;
+        });
+      }
+      own.clear();
+      if (active()) stats.callbacks[mine ? (other ? 'mixed' : 'own') : 'other']++;
+      if (suppress && !other) {
+        if (active()) stats.suppressed++;
+        return;
+      }
+      schedule(mine ? (other ? 'mixed' : 'own') : 'other');
+    }
+    var scheduled = false;
+    function schedule(cause) {
+      if (cause === 'resize' && active()) stats.callbacks.resize++;
+      if (mode !== 'B') return tidy(cause);
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(function () {
+        scheduled = false;
+        tidy(cause);
+      });
+    }
+
+    // Include attributes outside the root observer's filter in invalidation.
+    // A read after a write is a candidate, not evidence of a layout flush.
+    function wrote() {
+      if (!run) return;
+      run.dirty = true;
+      run.ever = true;
+      cache = null;
+    }
+    function layoutRead(el, key) {
+      if (!run) return rawRead(el,key);
+      if (writes.takeRecords().length) wrote();
+      var saved;
+      if (batch) {
+        if (!cache) cache = new Map();
+        saved = cache.get(el);
+        if (!saved) cache.set(el, saved = {});
+        if (key in saved) { if (run.stats) run.stats.hits++; return saved[key]; }
+      }
+      if (run.stats) {
+        var counts = run.stats.reads[key];
+        counts[0]++;
+        if (run.ever) counts[1]++;
+        if (run.dirty) counts[2]++;
+      }
+      run.dirty = false;
+      var value = rawRead(el,key);
+      if (saved) saved[key] = value;
+      return value;
+    }
+    function timed(name, fn) {
+      return function (el) {
+        if (!run || !run.stats) return fn(el);
+        var t = clock(), s = run.stats;
+        try { return fn(el); }
+        finally { s.inside[name] += Math.max(0, Math.min(clock(),s.end) - t); }
+      };
+    }
+
+    // One census at run entry. A display:contents wrapper can draw children
+    // without a box. Include rows below the scroll viewport.
+    var rowSelector = '[data-insp-control],[data-look-key],[data-look-preset]';
+    var concealed = '[hidden],details:not([open]),[data-insp-off],[data-look-tab-body][aria-hidden=true]';
+    function drawn(row) {
+      if (row.closest(concealed)) return false;
+      if (row.checkVisibility({visibilityProperty:true,contentVisibilityAuto:true})) return true;
+      return Array.from(row.children).some(drawn);
+    }
+    function census(entry) {
+      if (!visibleOnly && !run?.stats) return;
+      var t = clock();
+      hiddenRows = new Set();
+      var rows = entry.querySelectorAll(rowSelector);
+      rows.forEach(function (row) { if (!drawn(row)) hiddenRows.add(row); });
+      if (run?.stats) {
+        run.stats.census += clock() - t;
+        run.stats.rows += rows.length;
+        run.stats.drawn += rows.length - hiddenRows.size;
+        run.stats.processed += rows.length - (visibleOnly ? hiddenRows.size : 0);
+      }
+    }
+    function scan(entry, selector) {
+      var all = entry.querySelectorAll(selector);
+      if (!visibleOnly) return all;
+      return Array.prototype.filter.call(all, function (el) {
+        // A hidden select still owns a visible bar. Test its surrounding
+        // panel/row. Leave tab availability checks to hasSetting().
+        var context = el.matches('select') ? el.parentElement : el;
+        if (context.closest(concealed)) return false;
+        return !hiddenRows.has(context.closest(rowSelector));
+      });
+    }
+
+    function barKey(bar) {
+      var select = bar.choiceOwner, row = select.closest(rowSelector + ',[data-insp-tab]');
+      var d = row?.dataset;
+      return JSON.stringify([select.closest('[data-insp-entry]')?.dataset.inspEntry,
+        d?.inspControl || d?.lookKey || d?.lookPreset || d?.inspTab,
+        select.name, select.getAttribute('aria-label'), row ? Array.prototype.indexOf.call(row.querySelectorAll('select'),select) : -1]);
+    }
+    function made(bar) {
+      if (active()) {
+        stats.made++;
+        bars.set(bar,barKey(bar));
+      }
+    }
+    function reconcile() {
+      if (!stats) return;
+      // Also catch removals by a panel rebuild outside listBar. Moving the
+      // same bar within the root between checks does not count as rebuilding.
+      bars.forEach(function (key,bar) {
+        if (!root.contains(bar)) { stats.removed++; bars.delete(bar); }
+      });
+    }
+    if (mode) window.__TIDY_PROBE__ = {
+      mode: mode, removedRules: 0,
+      begin: function (t) {
+        bars = new Map();
+        initial = new Map();
+        root.querySelectorAll('[data-choice-bar],select + span[hidden]').forEach(function (bar) {
+          if (!bar.choiceOwner) return;
+          var key = barKey(bar);
+          bars.set(bar,key);
+          initial.set(key,{ bar:bar, html:bar.outerHTML });
+        });
+        stats = {
+          end:t+5000, times:[], spans:[], busy:0, ownRecords:0, otherRecords:0, suppressed:0,
+          ownTop:{}, otherTop:{}, callbacks:{own:0,other:0,mixed:0,resize:0},
+          causes:{own:0,other:0,mixed:0,resize:0,change:0,populate:0,load:0,fonts:0,direct:0,init:0},
+          inside:{studioRows:0,listBar:0,studioWords:0,gone:0},
+          reads:{getComputedStyle:[0,0,0],getBoundingClientRect:[0,0,0],clientWidth:[0,0,0],offsetWidth:[0,0,0],scrollWidth:[0,0,0]},
+          parked:0, reused:0, rangeHits:0, hits:0, made:0, removed:0, equal:0, rows:0, drawn:0, processed:0, census:0
+        };
+      },
+      end: function () {
+        if (!stats) return;
+        reconcile();
+        bars.forEach(function (key,bar) {
+          var old = initial.get(key);
+          if (old && old.bar !== bar && !bars.has(old.bar) && old.html === bar.outerHTML) stats.equal++;
+        });
+        var result = stats;
+        stats = bars = initial = null;
+        return result;
+      }
+    };
+
+    // Delete document CSS selectors containing :has, including inside media
+    // rules. Preserve other members of a selector list and all JS selectors.
+    function stripHas(sheet) {
+      var rules = sheet.cssRules;
+      for (var i = rules.length - 1; i >= 0; i--) {
+        var rule = rules[i], text = rule.selectorText || '';
+        if (rule.cssRules?.length) stripHas(rule);
+        if (!text.includes(':has(')) continue;
+        var keep = [], start = 0, depth = 0, quote = '';
+        for (var j = 0; j <= text.length; j++) {
+          var c = text[j];
+          if (c === String.fromCharCode(92)) { j++; continue; }
+          if (quote) { if (c === quote) quote = ''; continue; }
+          if (c === '"' || c === "'") quote = c;
+          if (c === '(' || c === '[') depth++;
+          if (c === ')' || c === ']') depth--;
+          if (depth || (c !== ',' && j !== text.length)) continue;
+          var part = text.slice(start,j);
+          if (part.includes(':has(')) removedRules++;
+          else keep.push(part);
+          start = j+1;
+        }
+        if (!keep.length) sheet.deleteRule(i);
+        else if (keep.join(',') !== text) rule.selectorText = keep.join(',');
+      }
+    }
+    if (mode === 'E' || mode === 'E+F') {
+      Array.from(document.styleSheets).forEach(function (sheet) {
+        if (!sheet.href || new URL(sheet.href).origin === location.origin)
+          stripHas(sheet);
+      });
+      window.__TIDY_PROBE__.removedRules = removedRules;
+    }
+
+    function tidy(cause) {
+      if (!mode) return tidyBody();
+      var t = clock(), outer = run, previousRows = hiddenRows;
+      var s = active() ? stats : null;
+      if (s) s.causes[cause || 'direct']++;
+      if (!outer) {
+        pending += shadow.takeRecords().length;
+        if (s || batch) writes.observe(root,{subtree:true,childList:true,characterData:true,attributes:true});
+      } else if (writes.takeRecords().length) wrote();
+      run = {stats:s, ever:false, dirty:false};
+      cache = null;
+      try {
+        tidyBody();
+      } finally {
+        if (!outer) {
+          writes.disconnect();
+          var count = shadow.takeRecords().length;
+          for (var i=0; i<count; i++) own.add(pending++);
+          if (s) reconcile();
+        }
+        run = outer;
+        if (outer) wrote();
+        cache = null;
+        hiddenRows = previousRows;
+        if (s) {
+          var ms = Math.min(clock(),s.end) - t;
+          s.times.push(ms);
+          if (!outer) {
+            s.busy += ms;
+            s.spans.push([t,t+ms]);
+          }
+        }
+      }
+    }
+    if (mode) {
+      studioRows = timed('studioRows',studioRows);
+      studioWords = timed('studioWords',studioWords);
+      listBar = timed('listBar',listBar);
+      gone = timed('gone',gone);
+    }
+    new MutationObserver(changed).observe(root,watch);
+    if (mode) shadow.observe(root,watch);
+    new ResizeObserver(function () { schedule('resize'); }).observe(root);
     var frame = document.getElementById('lg-studio-canvas-frame');
-    if (frame) frame.addEventListener('load', tidy);
-    if (document.fonts) document.fonts.ready.then(tidy);
-    root.addEventListener('change', tidy);
+    if (frame) frame.addEventListener('load', function () { tidy('load'); });
+    if (document.fonts) document.fonts.ready.then(function () { tidy('fonts'); });
+    root.addEventListener('change', function () { tidy('change'); });
     var inspector = window.__LG_INSPECTOR__;
-    if (inspector && inspector.on) inspector.on('populate', tidy);
-    tidy();
+    if (inspector && inspector.on) inspector.on('populate', function () { tidy('populate'); });
+    tidy('init');
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
