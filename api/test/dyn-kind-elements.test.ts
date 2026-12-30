@@ -75,25 +75,25 @@ async function mount(type: string, props: Obj, hold = false) {
   return { root, list, row, reads, change, release, pick, writes, plans, events, draft, studio, edit, save };
 }
 
-// zz-openings on 42279196f. Columns after the default are Make, Model, Scratch, Sticky and Tick box.
-it("checks all 304 openings against the base, allowing the four changes", async () => {
+// Columns after the default are Make, Model, Scratch, Sticky and Tick box.
+it("checks the opening element for all 304 part and property combinations", async () => {
   const base: Record<string, string> = {
     Stack: "group_box - - slot pinned_bar", QuestionHeadline: "headline", Subheadline: "sub_line", TextBlock: "headline",
     TrustBar: "body_text", LogoStrip: "body_text", LegalNote: "legal_text", BigNumber: "big_number", ImageBlock: "picture",
-    Table: "body_text", Spacer: "divider", GridContainer: "slot - - - pinned_bar", Columns: "slot - - - pinned_bar",
+    Table: "body_text", Spacer: "divider", GridContainer: "slot - - - pinned_bar", Columns: "group_box - - - pinned_bar",
     CardPanel: "info_card - - slot pinned_bar", LoadingSteps: "chart_label", Visual: "none", Rating: "big_number",
     Reviews: "review_card", Timer: "big_number", PlanStages: "chart_label", Story: "picture", Checkout: "answer_card - chip",
     GetApp: "button", ButtonAnswerGroup: "answer_card - input", IconCardAnswerGrid: "answer_card - input",
-    ImageCardAnswerGrid: "answer_card - input", MultiChoiceCardGroup: "answer_card - unit_switch",
-    TwoButtonYesNo: "answer_card - field_label - - answer_tick", DropdownQuestion: "input", SearchableDropdownQuestion: "input",
+    ImageCardAnswerGrid: "answer_card - input", MultiChoiceCardGroup: "answer_card - answer_picture",
+    TwoButtonYesNo: "answer_card - answer_picture - - answer_tick", DropdownQuestion: "input", SearchableDropdownQuestion: "input",
     NumberInputQuestion: "input", NumberRangeQuestion: "slider", DateQuestion: "input", EmailInputQuestion: "input",
     PhoneInputQuestion: "input", NameFieldsGroup: "input", AddressAutocompleteQuestion: "input", ZIPInputQuestion: "input",
-    FreeTextQuestion: "input", CurrencyInputQuestion: "input", QuestionGrid: "group_box", InPageProgress: "slot", ContinueButton: "button",
+    FreeTextQuestion: "input", CurrencyInputQuestion: "input", QuestionGrid: "group_box", InPageProgress: "progress_track", ContinueButton: "button",
   };
   expect(new Set(Object.keys(PART_ENTRIES).map(k => k.split(/[?:]/)[0]))).toEqual(new Set(Object.keys(base)));
   async function check(type: string, props: Obj, expected: string) {
     const { root } = await mount(type, props);
-    expect(having(root, "data-here-role")[0]?.value ?? "none", type + JSON.stringify(props)).toBe(expected);
+    expect.soft(having(root, "data-here-role")[0]?.value ?? "none", type + JSON.stringify(props)).toBe(expected);
   }
   const common = [{}, car, model, { dyn: { scratch: { cover: "brand_primary" } } }, { dyn: { stick: {} } }, { dyn: { tick_box: {} } }];
   for (const [type, columns] of Object.entries(base)) {
@@ -298,7 +298,9 @@ it.each(["helper", "legal"])("draft switch to %s commits the number on the origi
 function switchText(role: string, look: Obj, label: string) {
   const node = { type: "TextBlock", question_id: "q", props: { role, text: words }, look };
   const document = miniDocument(renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: [entry] }));
-  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { window: {}, document, selectedNode: () => node });
+  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", {
+    window: { addEventListener() {} }, document, selectedNode: () => node,
+  });
   api.populate(entry, node);
   document.querySelector('[data-insp-control="part-text/content/role"] [data-insp-option="' + label + '"]')!.click();
   return api.collect(node).record;
