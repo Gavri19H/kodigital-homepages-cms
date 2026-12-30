@@ -254,9 +254,21 @@ export function offerFieldsScript(): string {
     var checkoutSlot = ${jsonForScriptTag(checkoutContent + "offer-from")};
     var addonSlot = ${jsonForScriptTag(addonContent + "offer-from")};
     var tables = ${jsonForScriptTag(tables)};
-    var destination = root.querySelector('[data-insp-control="${account}/action/saves-to"]');
-    var connections = destination && destination.querySelector('a');
-    if (connections) {
+    // Run once for a field: now, or when its panel first opens and its fields are unpacked.
+    function whenThere(id, run) {
+      var done = false;
+      function look() {
+        var field = !done && root.querySelector('[data-insp-control="' + id + '"]');
+        if (!field) return;
+        done = true;
+        run(field);
+      }
+      look();
+      if (!done) api.on('populate', look);
+    }
+    whenThere('${account}/action/saves-to', function (destination) {
+      var connections = destination.querySelector('a');
+      if (!connections) return;
       var caption = connections.querySelector('.form-label');
       if (caption) destination.appendChild(caption);
       destination.appendChild(connections);
@@ -266,7 +278,7 @@ export function offerFieldsScript(): string {
         if (id) connections.setAttribute('href', '/admin/leadgen/quotes/' + encodeURIComponent(id) + '/edit#tab=dyn-connectors');
         else connections.textContent = 'App account (Funnel connections) — no funnel uses this section yet';
       });
-    }
+    });
     var adapter = widgets.checkout;
     if (!adapter) return;
     var populate = adapter.populate, collect = adapter.collect;
@@ -694,9 +706,8 @@ export function offerFieldsScript(): string {
       }
     };
 
-    function tokenPicker(id, choices) {
-      var field = root.querySelector('[data-insp-control="' + id + '"]');
-      var input = field && field.querySelector('textarea[data-insp-input]');
+    function tokenPicker(id, choices, field) {
+      var input = field.querySelector('textarea[data-insp-input]');
       if (!input || !data.bindings[id] || data.bindings[id].kind !== 'scalar') return;
       if (field.closest('[data-builder-studio]') && field.hasAttribute('data-insp-values')) {
         input.studioTokens = choices;
@@ -724,8 +735,8 @@ export function offerFieldsScript(): string {
         input.focus();
       });
     }
-    tokenPicker(${jsonForScriptTag(content + "line-under-the-button-follows-the-picked-plan")}, ${jsonForScriptTag(RENEWAL_LINE_TOKENS)});
-    tokenPicker(${jsonForScriptTag(legal + "legal-line-above-pay")}, [{ label: 'Site name', value: '{site name}' }]);
+    whenThere(${jsonForScriptTag(content + "line-under-the-button-follows-the-picked-plan")}, function (field) { tokenPicker(${jsonForScriptTag(content + "line-under-the-button-follows-the-picked-plan")}, ${jsonForScriptTag(RENEWAL_LINE_TOKENS)}, field); });
+    whenThere(${jsonForScriptTag(legal + "legal-line-above-pay")}, function (field) { tokenPicker(${jsonForScriptTag(legal + "legal-line-above-pay")}, [{ label: 'Site name', value: '{site name}' }], field); });
 
     var screens;
     function loadScreens() {
