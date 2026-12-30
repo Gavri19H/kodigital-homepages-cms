@@ -90,7 +90,7 @@ function makeFakeDb(allRows: MediaRow[]): {
 function buildEnv(db: D1Database): Env {
   return {
     DB: db,
-    CACHE: {} as KVNamespace,
+    CACHE: { get: async () => null } as unknown as KVNamespace,
     MEDIA: {} as R2Bucket,
     APP_ENV: "test",
     ADMIN_HOST: "localhost",
