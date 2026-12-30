@@ -2,8 +2,7 @@ import { isDeepStrictEqual as equal } from "node:util";
 import { phone,N,type World,type Tab,type Obj } from "./dyn-t226-page";
 import { Row as Part, setup } from "./dyn-t309-table";
 import { quiet,type Ed } from "./dyn-t308-page";
-import { get } from "./dyn-t315-page";
-import { checkStand,inPlay,PATIENCE,press,rowStand,showRow,shown,type Drawn,type Plant } from "./dyn-t387-frame";
+import { checkStand,inPlay,PATIENCE,press,read as get,rowStand,showRow,shown,type Drawn,type Plant } from "./dyn-t387-frame";
 import { editor } from "./t41-stage";
 import { API } from "./t39-stage";
 import { settle,line,pressAndHear } from "./dyn-t247-pieces";
@@ -68,7 +67,7 @@ export class Session extends Part {
     const {p,current:r}=this;
     await p.locator("[data-outline-current-section]").first().waitFor({state:"attached"});
     const entry=p.locator('[data-insp-entry="'+r.part+'"]').filter(visible).first();
-    for (let i=0;i<6 && !await entry.count();i++) {
+    for (const until=Date.now()+PATIENCE;Date.now()<until && !await entry.count();) {
       await settle(p);
       const view=p.locator('[data-outline-view="'+r.part+'"]').first();
       const row=p.locator('[data-outline-qid="'+this.f.q+'"] [data-outline-row]').first();

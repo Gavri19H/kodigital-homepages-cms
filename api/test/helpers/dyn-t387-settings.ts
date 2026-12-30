@@ -113,6 +113,7 @@ export class Session {
       await target.evaluate((e: any) => e.click());
       await settle(p);
     }
+    await box.waitFor();
     await showRow(box, row.control, [row.control.includes("/animation/") ? "Animation" : "Style"], async () => { await expandStyle(p); await settle(p); });
   }
   private async pick(name: string) {
@@ -171,7 +172,7 @@ export class Session {
     const saw = await this.live();
     if (!moves(this.row) || this.played || this.plant || value === null || value === "none" || this.value(await this.read()) !== value) return { saw };
     this.played = true;
-    const inside = await inPlay(this.w.s, this.one, this.width, p => p.addInitScript(places), frame => draw(frame, this.one.q, this.row)).catch(e => "not opened: " + brief(e));
+    const inside = await inPlay(this.w.s, this.one, this.width, async p => { if (this.row.measure === "fill") await p.addInitScript(places); }, frame => draw(frame, this.one.q, this.row)).catch(e => "not opened: " + brief(e));
     return inside === value ? { saw } : { saw, no: "like Play, which shows " + inside };
   }
   private begin(pressed: string) {
@@ -252,11 +253,6 @@ export class Session {
       put: body => this.w.s.send("PATCH", this.section, body),
       canvas: async () => ({ saw: await this.canvas() }), visitor: async (_, value) => this.seen(value as Value),
     };
-  }
-  /** The record changed behind everybody's back, for a planted fault. */
-  async store(change: (part: Obj) => void) {
-    const body = await this.read(); change(partOf(body));
-    this.w.s.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(N(body.content_json), this.one.id);
   }
   async exercise(row: Setting, width: number) {
     this.played = false;

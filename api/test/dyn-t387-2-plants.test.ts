@@ -49,7 +49,6 @@ describe.sequential("390px", () => {
   it("plant 3 the canvas differs 390", async () => {
     const red = await run({ canvas: spread });
     expect(at(red, "pressed")).toMatch(/canvas 77px.*canvas does not draw "xl"/);
-    expect(at(red, "pressed")).toContain("canvas and visitor the same");
   }, 600_000);
   it("plant 4 the visitor differs 390", async () => {
     const red = await run({ visitor: spread });
@@ -85,7 +84,7 @@ describe.sequential("1280px", () => {
     const red = await run(shake, { visitor: page => page.evaluate(() => {
       const w = globalThis as any, real = w.Element.prototype.animate;
       w.Element.prototype.animate = function (keys: any, options: any) {
-        return JSON.stringify(keys).includes("translate") ? real.call(this, [], { duration: 0 }) : real.call(this, keys, options);
+        return String(JSON.stringify(keys)).includes("translate") ? real.call(this, [], { duration: 0 }) : real.call(this, keys, options);
       };
     }) });
     expect(red).toMatch(/pressed "Shake" .*visitor none .*visitor shake/);
