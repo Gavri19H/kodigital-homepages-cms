@@ -31,6 +31,8 @@ interface RunnerContext {
 export interface Runners {
   account(cell: ProjectedCell, ctx: RunnerContext & {
     quotePublicId: string; emit: LgDynRuntime["emit"]; answers: LgDynEngineApi["answers"];
+    // The emitted object itself (props is its copy): tells one press from another.
+    input?: Props;
   }): Promise<true | void> | void;
   pixel(cell: ProjectedCell, ctx: RunnerContext & { eventId: string; test: boolean; moment?: DynMoment }): string[];
   // Pixel pack (D11): settled browser notes {cell key, moment, script answered}, at most 50, oldest first.
@@ -333,7 +335,7 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
             ? new Promise<void>(resolve => { registerTimer = setTimeout(resolve, seconds * 1000); })
             : cap;
           let action = runners.account(cell, {
-            plan, values, props, quotePublicId: quote, emit: runtime.emit, answers: () => engine.answers(),
+            plan, values, props, quotePublicId: quote, emit: runtime.emit, answers: () => engine.answers(), input,
           });
           if (moment === "button_tapped" && cell.op === "set_password" && cell.r?.how_often === "page") {
             // Walk controller.ts:3245,3252–3258 unlocks the form after a rejected save.

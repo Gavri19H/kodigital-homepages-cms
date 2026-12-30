@@ -380,7 +380,7 @@ function mountNoSpecificDate(input: HTMLInputElement, label: string): void {
   input.addEventListener("change", editDate);
 }
 
-function decorateDate(input: HTMLInputElement): void {
+function decorateDate(part: InputPart, input: HTMLInputElement): void {
   if (!input.parentNode || input.closest(".l1-date-box")) return;
   const wrap = document.createElement("span");
   wrap.className = "l1-date-box";
@@ -410,6 +410,11 @@ function decorateDate(input: HTMLInputElement): void {
   input.parentNode.replaceChild(wrap, input);
   wrap.appendChild(input);
   wrap.appendChild(button);
+  // The engine shows a stored or default date silently: before a screen opens,
+  // and on the first screen right after the packs boot.
+  queueMicrotask(sync);
+  const before = inputRefresh.get(part);
+  inputRefresh.set(part, () => { before?.(); sync(); });
 }
 
 const inputRefresh = new WeakMap<InputPart, () => void>();
@@ -914,8 +919,9 @@ export const hooks: Partial<LgDynHooks> = {
         restore();
       }
       if (date?.add_no_specific) mountNoSpecificDate(input, date.no_date_label ?? "No specific date");
-      if (clear) decorateDate(input);
-      if (date?.look && !inputRefresh.has(part)) mountDateLook(part, input, date.look);
+      const look = date?.look && !inputRefresh.has(part) ? date.look : undefined;
+      if (clear) decorateDate(part, input);
+      if (look) mountDateLook(part, input, look);
     }
   },
 };
