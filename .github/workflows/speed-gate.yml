@@ -1,7 +1,8 @@
 name: Speed gate
 
-# Change this line for the second run. PLANT accepts 1, 2, 3 or '1,2,3'.
-env: { MODE: before, BEFORE_RUN: '', PLANT: '0', TZ: UTC, LANG: C.UTF-8 }
+# PARTS selects BEFORE sets (e.g. '2,29', empty for all). AFTER accepts comma-separated BEFORE_RUN numbers or IDs.
+# PLANT accepts 1, 2, 3 or '1,2,3'.
+env: { MODE: before, PARTS: '2,29', BEFORE_RUN: '', PLANT: '0', TZ: UTC, LANG: C.UTF-8 }
 
 on:
   push:
@@ -17,37 +18,103 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      sources: ${{ steps.plan.outputs.sources }}
     steps:
       - id: plan
         shell: bash
-        run: |
-          node <<'JS'
-          const { MODE, BEFORE_RUN, PLANT, GITHUB_OUTPUT } = process.env;
-          const before = MODE === 'before';
-          if (before ? PLANT !== '0' : MODE !== 'after' || !/^[1-9]\d*$/.test(BEFORE_RUN))
-            throw Error('Set MODE=before with PLANT=0, or MODE=after with a numeric BEFORE_RUN');
-          if (!/^(0|[123](,[123])*)$/.test(PLANT)) throw Error('Invalid PLANT');
-          const include = Array.from({length: 30}, (_, set) => ({ set, id: String(set) }))
-            .filter(({set}) => PLANT === '0' || PLANT.split(',').includes(String(set + 1)));
-          // Two independent runners repeat complete shards, outside the totals.
-          if (before) for (const set of [1, 14]) include.push({set, id: 'repeat-' + set});
-          require('node:fs').appendFileSync(GITHUB_OUTPUT, 'matrix=' + JSON.stringify({include}) + '\n');
-          JS
-      - name: Require a successful baseline including both repeats
-        if: env.MODE == 'after'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BEFORE_RUN" --jq .conclusion)
-          if [[ "$result" != success ]]; then
-            echo "BEFORE_RUN $BEFORE_RUN did not pass ($result)"
-            exit 1
-          fi
+          node <<'JS'
+          const { MODE, PARTS = '', BEFORE_RUN, PLANT, GITHUB_OUTPUT, GITHUB_REPOSITORY, RUNNER_TEMP } = process.env;
+          const fs = require('node:fs');
+          const { execFileSync } = require('node:child_process');
+          const { isDeepStrictEqual } = require('node:util');
+          const before = MODE === 'before';
+          if (before ? PLANT !== '0' : MODE !== 'after' || PARTS || !/^[1-9]\d*(,[1-9]\d*)*$/.test(BEFORE_RUN))
+            throw Error('Use MODE=before with PLANT=0, or MODE=after with comma-separated BEFORE_RUN numbers and empty PARTS');
+          if (!/^(0|[123](,[123])*)$/.test(PLANT)) throw Error('Invalid PLANT');
+          if (PARTS && !/^(?:[0-9]|[12]\d)(?:,(?:[0-9]|[12]\d))*$/.test(PARTS)) throw Error('Invalid PARTS (0..29)');
+          const sets = Array.from({length: 30}, (_, i) => i);
+          const repeats = [1, 14];
+          const selected = PARTS ? [...new Set(PARTS.split(',').map(Number))] : sets;
+          const sources = {};
+          if (!before) {
+            const api = path => JSON.parse(execFileSync('gh', ['api', 'repos/' + GITHUB_REPOSITORY + '/actions/' + path],
+              { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }));
+            // Accept the original run IDs as well as the workflow's displayed run numbers.
+            const wanted = new Set(BEFORE_RUN.split(','));
+            const runs = [];
+            const workflow = api('runs/' + process.env.GITHUB_RUN_ID).workflow_id;
+            for (let page = 1; wanted.size; page++) {
+              const { workflow_runs } = api('workflows/' + workflow + '/runs?per_page=100&page=' + page);
+              for (const run of workflow_runs) {
+                const byNumber = wanted.delete(String(run.run_number));
+                if (wanted.delete(String(run.id)) || byNumber) runs.push(run);
+              }
+              if (workflow_runs.length < 100) break;
+            }
+            if (wanted.size) throw Error('Unknown Speed gate runs: ' + [...wanted]);
+            const dest = RUNNER_TEMP + '/chosen';
+            fs.mkdirSync(dest);
+            for (const { id, run_number } of runs.sort((a, b) => b.run_number - a.run_number)) {
+              if (sets.every(i => sources[i])) break;
+              const list = key => {
+                const rows = [];
+                for (let page = 1; ; page++) {
+                  const result = api('runs/' + id + '/' + key + '?per_page=100&page=' + page);
+                  rows.push(...result[key]);
+                  if (rows.length >= result.total_count || !result[key].length) return rows;
+                }
+              };
+              const jobs = new Set(list('jobs').filter(j => j.conclusion === 'success').map(j => j.name));
+              const artifacts = new Map(list('artifacts').filter(a => !a.expired).map(a => [a.name, a.id]));
+              const reports = (i, job) => {
+                const artifact = artifacts.get('report-before-' + job);
+                if (!artifact || !jobs.has('panels (' + i + ', ' + job + ')')) return;
+                const zip = RUNNER_TEMP + '/report.zip';
+                fs.writeFileSync(zip, execFileSync('gh', ['api', 'repos/' + GITHUB_REPOSITORY + '/actions/artifacts/' + artifact + '/zip']));
+                const pair = [390, 1280].map(width => {
+                  const file = 'before-' + job + '-' + width + '.json';
+                  const data = JSON.parse(execFileSync('unzip', ['-p', zip, file], { encoding: 'utf8' }));
+                  return { file, data };
+                });
+                if (pair.every(({data}) => !data.failures.length && Object.keys(data.states).length)) return pair;
+              };
+              for (const i of sets) {
+                if (sources[i] || !artifacts.has('panels-' + i)) continue;
+                const primary = reports(i, String(i));
+                if (!primary) continue;
+                if (repeats.includes(i)) {
+                  const repeat = reports(i, 'repeat-' + i);
+                  if (!repeat || !primary.every(({data}, k) => ['environment', 'plan', 'states'].every(
+                    key => isDeepStrictEqual(data[key], repeat[k].data[key])))) continue;
+                }
+                for (const {file, data} of primary) fs.writeFileSync(dest + '/' + file, JSON.stringify(data));
+                sources[i] = String(id);
+                console.log('BEFORE set ' + i + ' from run ' + run_number + ' (ID ' + id + ')');
+              }
+            }
+            const missing = sets.filter(i => !sources[i]);
+            if (missing.length) throw Error('Missing green BEFORE for sets ' + missing);
+          }
+          // Plants exercise section alone, but still require complete BEFORE coverage.
+          const include = selected.filter(i => PLANT === '0' || i === 1).map(set => ({set, id: String(set)}));
+          if (before) for (const set of repeats) if (selected.includes(set)) include.push({set, id: 'repeat-' + set});
+          fs.appendFileSync(GITHUB_OUTPUT, 'matrix=' + JSON.stringify({include}) + '\nsources=' + JSON.stringify(sources) + '\n');
+          JS
+      - uses: actions/upload-artifact@v4
+        if: env.MODE == 'after'
+        with:
+          name: chosen-before
+          path: ${{ runner.temp }}/chosen
+          if-no-files-found: error
+          retention-days: 7
 
   panels:
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 24
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -82,10 +149,10 @@ jobs:
         with:
           name: panels-${{ matrix.set }}
           path: ${{ runner.temp }}/panels/set-${{ matrix.set }}
-          run-id: ${{ env.BEFORE_RUN }}
+          run-id: ${{ fromJSON(needs.plan.outputs.sources)[matrix.id] }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Run both widths independently
-        timeout-minutes: 10
+        timeout-minutes: 18
         run: |
           cd "$RUNNER_TEMP/api"
           export PANEL_DIR="$RUNNER_TEMP/panels" PANEL_RUN="$MODE"
@@ -134,18 +201,18 @@ jobs:
       - uses: actions/download-artifact@v4
         if: env.MODE == 'after'
         with:
-          pattern: report-before-*
+          name: chosen-before
           path: ${{ runner.temp }}/panels/reports
-          merge-multiple: true
-          run-id: ${{ env.BEFORE_RUN }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/download-artifact@v4
         with:
           pattern: report-${{ env.MODE }}-*
           path: ${{ runner.temp }}/panels/reports
           merge-multiple: true
-      - name: Count all expected states and compare independent repeats
+      - name: Check replay verdicts and count all expected states
         working-directory: api
+        env:
+          BEFORE_SOURCES: ${{ needs.plan.outputs.sources }}
         run: |
           npm ci
+          PANEL_RUN=synthetic node_modules/.bin/vitest run --maxWorkers=1 test/zz-panels-same.test.ts
           PANEL_DIR="$RUNNER_TEMP/panels" PANEL_RUN="summary-$MODE" node_modules/.bin/vitest run --maxWorkers=1 test/zz-panels-same.test.ts

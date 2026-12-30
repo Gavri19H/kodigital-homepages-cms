@@ -1,8 +1,9 @@
 // Run from api/. PANEL_RUN=check verifies the inventory and partition without starting Chromium.
 // Independent width workers share a machine. Only BEFORE writes the replay plan.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { list, parse } from "postcss";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clearTimeout, setTimeout } from "node:timers";
@@ -45,56 +46,96 @@ function encode(read: Awaited<ReturnType<typeof readPanel>>, alias = (s: string)
   return { looks, lines };
 }
 
-function describe(line: string | undefined, other: string | undefined, a?: State, b?: State) {
-  if (!line || !other || !a || !b) return line ?? "<absent>";
-  const row = JSON.parse(line), peer = JSON.parse(other);
-  if (row.look === peer.look) return line;
-  const style = JSON.parse(a.looks[row.look]!), compared = JSON.parse(b.looks[peer.look]!);
-  row.look = Object.fromEntries(Object.entries(style).filter(([k, v]) => v !== compared[k]));
-  return JSON.stringify(row);
+type Sample = States[string];
+type Save = (key: string, value: Sample) => Promise<void>;
+type Change = { element: string; property: string; before: string; after: string[] };
+type Findings = Record<string, Change[]>;
+const findings: Findings = {};
+const moving = (row: Change) => row.after.some(v => v !== row.after[0]);
+const digest = (sample: Sample) => sample === missed ? missed : hash(sample.lines.join("\n"));
+
+// Compare the union across all four samples. A moving neighbour must never
+// mask a repeatable change, even inside the same bounding box or option list.
+function changes(samples: Sample[]) {
+  const rows: Change[] = [];
+  const compare = (element: string, property: string, values: unknown[]) => {
+    if (values.every(v => v === values[0])) return;
+    if (values.every(v => Array.isArray(v))) {
+      const arrays = values as unknown[][];
+      const length = Math.max(...arrays.map(a => a.length));
+      for (let i = 0; i < length; i++) compare(element, property + "[" + i + "]", arrays.map(a => a[i]));
+      return;
+    }
+    const [before, ...after] = values.map(v => JSON.stringify(v) ?? "<absent>");
+    if (after.some(v => v !== before)) rows.push({ element, property, before: before!, after });
+  };
+  compare("-", "press", samples.map(s => s === missed ? missed : "taken"));
+  const states = samples.map(s => s === missed ? undefined : s);
+  const length = Math.max(...states.map(s => s?.lines.length ?? 0));
+  for (let i = 0; i < length; i++) {
+    const lines = states.map(s => s?.lines[i]);
+    if (lines.every(v => v === lines[0])) continue;
+    const elements = lines.map(line => line ? JSON.parse(line) : undefined);
+    const first = elements.find(Boolean);
+    const label = [i + 1, first.tag, first.at].filter(Boolean).join(" ");
+    if (elements.some(e => !e)) compare(label, "present", elements.map(Boolean));
+    const fields = (items: Record<string, unknown>[], prefix: string) => {
+      for (const key of new Set(items.flatMap(item => Object.keys(item)))) {
+        if (!prefix && key === "look") continue;
+        compare(label, prefix + key, items.map(item => item[key]));
+      }
+    };
+    fields(elements.map(e => e ?? {}), "");
+    if (!elements.every(e => e?.look === first.look))
+      fields(elements.map((e, j) => e ? JSON.parse(states[j]!.looks[e.look]!) : {}), "style.");
+  }
+  return rows;
 }
 
-function comparison(name: string) {
-  let same = 0, total = 0;
-  const examples: string[] = [], more: string[] = [];
-  return {
-    part(part: string, left: States, right: States) {
-      for (const state of new Set([...Object.keys(left), ...Object.keys(right)])) {
-        total++;
-        const before = left[state], after = right[state];
-        // Reasons are diagnostic only. A missing state is distinct from a miss.
-        if (before === missed && after === missed) {
-          log(`${missed} IN BOTH | ${part} ${state}`);
-          same++;
-          continue;
-        }
-        const l = before === missed ? undefined : before, r = after === missed ? undefined : after;
-        const a = l?.lines ?? (before === missed ? [missed] : []);
-        const b = r?.lines ?? (after === missed ? [missed] : []);
-        let different = false;
-        if (before === undefined || after === undefined) {
-          log(`${part} ${state} missing in ${before === undefined ? "BEFORE" : "AFTER"}`);
-          continue;
-        }
-        if (before === missed || after === missed)
-          log(`${missed} ONLY IN ${before === missed ? "BEFORE" : "AFTER"} | ${part} ${state}`);
-        for (let i = 0; i < Math.max(a.length, b.length); i++) {
-          if (a[i] === b[i]) continue;
-          const out = different ? more : examples;
-          if (out.length < 40) out.push(`${part} ${state} element ${i + 1}\n- ${describe(a[i], b[i], l, r)}\n+ ${describe(b[i], a[i], r, l)}`);
-          different = true;
-          if (!l || !r || more.length === 40) break;
-        }
-        if (!different) same++;
-      }
-    },
-    report() {
-      // Show at least one line per changed state before spending the rest on shifted neighbours.
-      const lines = examples.concat(more).slice(0, 40);
-      log([`${name} SAME ${same} of ${total}`, ...lines].join("\n"));
-      return { same, total, lines };
-    },
+async function checkSample(before: Sample, first: Sample, reopen: () => Promise<Sample>) {
+  if (digest(before) === digest(first)) return [];
+  const rows = changes([before, first, await reopen(), await reopen()]);
+  if (!rows.length) throw Error("unexplained state digest mismatch");
+  return rows;
+}
+
+// Stop a fresh run at the requested measurement, including first-draw reads.
+// Never sample the now-settled original page again.
+class Reached extends Error {
+  constructor(readonly sample: Sample) { super("reached replay state"); }
+}
+async function replay(key: string, run: (save: Save) => Promise<void>): Promise<Sample> {
+  try {
+    await run(async (step, value) => { if (step === key) throw new Reached(value); });
+  } catch (error) {
+    if (error instanceof Reached) return error.sample;
+    throw error;
+  }
+  throw Error("replay did not reach " + key);
+}
+
+function recorder(run: Run, phase: Phase, part: string, width: number, failures: string[],
+    reopen: (editor: Editor, save: Save) => Promise<void>) {
+  const states: States = {};
+  const baseline = run === "after" ? load("before", phase, part, width) : undefined;
+  const save: Save = async (key, value) => {
+    if (states[key]) throw Error("duplicate " + key);
+    states[key] = value;
+    const before = baseline?.[key];
+    if (!before) return;
+    const name = part + " " + phase + " " + key;
+    const rows = await checkSample(before, value, () => freshEditor(editor =>
+      replay(key, save => reopen(editor, save))));
+    if (rows.length) findings[name] = rows;
+    if (rows.some(row => !moving(row))) failures.push("DIFFERENCE | " + name);
   };
+  const finish = () => {
+    record(run, phase, part, width, states);
+    if (!baseline) return;
+    for (const key of Object.keys(baseline)) if (!states[key]) failures.push("MISSING | " + part + " " + key);
+    for (const key of Object.keys(states)) if (!baseline[key]) failures.push("EXTRA | " + part + " " + key);
+  };
+  return { states, save, finish };
 }
 
 // Source coordinates from T456 zz-has-abc.md, in emission order. The digest below
@@ -203,8 +244,7 @@ async function witness(root: Locator, label: string) {
 
 // Runs in Chromium. Include off-screen settings reachable by scrolling. Text belongs to
 // its immediate element, so one word change doesn't swamp the report with ancestors.
-type Fault = "never" | "always" | "late";
-async function readPanel(root: any, request: { fault?: Fault; closeKind?: boolean } | null) {
+async function readPanel(root: any, request: { fault?: Fault; closeKind?: boolean; press?: string } | null) {
   const fault = request?.fault;
   const doc = root.ownerDocument, w = doc.defaultView;
   const visible = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
@@ -285,89 +325,136 @@ async function readPanel(root: any, request: { fault?: Fault; closeKind?: boolea
     return { lines, styles: [...styles.keys()], names: [...names.keys()] };
   }
   if (request?.closeKind) {
-    root.proofPrevious = [...root.querySelectorAll('[data-look-kind]:has(> [aria-expanded=true])')];
     root.querySelector('[data-look-kind-toggle][aria-expanded=true]').click();
     await new Promise(w.requestAnimationFrame.bind(w));
   }
   if (!fault) return read();
 
-  // Distort a single CSS arm, in place, at its original cascade position.
-  // Restore before the next layout observer or input. Late uses the matches
-  // saved before the fold changed and lasts for the first draw only.
-  const needle = fault === "never" ? /select:has\(\+\s*\[data-choice-bar\]\)/
-    : fault === "always" ? /:has\(\[data-frame-panel\]:not\(\[hidden\]\)\)/
-    : /:has\(>\s*\[aria-expanded="true"\]\)/;
-  function find(owner: any): any {
-    for (const rule of owner.cssRules) {
-      const s = rule.selectorText;
-      if (s && needle.test(s) && s.includes(fault === "late" ? "[data-look-kind]" : "[data-builder-studio]")) return rule;
-      const nested = rule.cssRules && find(rule);
-      if (nested) return nested;
-    }
+  // Change the real marker on its owning element. No substitute CSS rules.
+  const owner = root.querySelector(fault.id === "3" ? "[data-builder-studio] .builder-grid"
+    : "[data-builder-studio] .studio-cell-inspector");
+  const mark = fault.mark;
+  const impossible = () => Error("PLANT " + fault.id + " NOT POSSIBLE | " + mark);
+  if (!owner) throw impossible();
+  if (fault.id === "3") {
+    // The offer press and first measurement must share the page task.
+    // Waiting for the embedded editor to settle here would miss the fault.
+    const button = root.querySelector(request!.press);
+    if (!button) throw impossible();
+    button.click();
+    if (!owner.querySelector("[data-funnel-panel]:not([hidden])")) throw impossible();
   }
-  const rule = [...doc.styleSheets].filter(sheet => !sheet.href || new w.URL(sheet.href).origin === w.location.origin)
-    .map(find).find(Boolean);
-  if (!rule) throw Error("plant target absent " + fault);
-  const original = rule.selectorText;
+  const original = owner.getAttribute(mark);
+  const stale = fault.id === "2";
+  if (owner.hasAttribute(mark) === stale) throw impossible();
   try {
-    if (fault === "late") {
-      for (const kind of root.proofPrevious) kind.setAttribute("data-proof-open", "");
-    }
-    rule.selectorText = original.replace(needle, fault === "never" ? "select:not(*)"
-      : fault === "always" ? "" : "[data-proof-open]");
-    if (rule.selectorText === original) throw Error("plant rejected " + fault);
+    owner.toggleAttribute(mark, stale);
+    if (fault.id === "3") await new Promise(w.requestAnimationFrame.bind(w));
     return read();
   } finally {
-    rule.selectorText = original;
-    if (fault === "late") for (const kind of root.proofPrevious) kind.removeAttribute("data-proof-open");
+    if (fault.id === "3") await new Promise(w.requestAnimationFrame.bind(w));
+    if (original === null) owner.removeAttribute(mark);
+    else owner.setAttribute(mark, original);
   }
+}
+
+// Evaluated in the page. A slow first layout of the expanded defaults can
+// consume the old wall deadline before even one paint was inspected.
+async function settle(root: any) {
+  const doc = root.ownerDocument, w = doc.defaultView;
+  const describe = (node: any) => {
+    const e = node?.nodeType === 3 ? node.parentElement : node;
+    const kind = e?.closest?.("[data-look-kind]")?.dataset.lookKind;
+    const owner = e?.closest?.("[data-look-key],[data-insp-control]")?.dataset;
+    const marker = e?.getAttributeNames?.().find((key: string) => key.startsWith("data-"));
+    return [kind, owner?.lookKey ?? owner?.inspControl, e?.localName, e?.id && "#" + e.id,
+      marker && "[" + marker + "]",
+      e?.classList?.length && "." + [...e.classList].join(".")].filter(Boolean).join(" ") || "panel";
+  };
+  const label = root.dataset.inspEntry || describe(root);
+  for (let p = root; p; p = p.parentElement) { p.scrollTop = 0; p.scrollLeft = 0; }
+  doc.scrollingElement.scrollTop = 0;
+  let quiet = 0, frames = 0, last = "";
+  const observer = new w.MutationObserver((records: any[]) => {
+    for (const m of records) {
+      // Reflected attribute setters can notify even when the value is unchanged.
+      const value = m.type === "attributes" ? m.target.getAttributeNS(m.attributeNamespace, m.attributeName) : m.target.data;
+      if (m.type !== "childList" && m.oldValue === value) continue;
+      quiet = 0;
+      last = describe(m.target) + " " + (m.attributeName ?? m.type) +
+        (m.type === "childList" ? " +" + m.addedNodes.length + " -" + m.removedNodes.length :
+          " " + String(m.oldValue).slice(0, 60) + " -> " + String(value).slice(0, 60));
+      break;
+    }
+  });
+  observer.observe(root, { subtree: true, childList: true, attributes: true, characterData: true, characterDataOldValue: true, attributeOldValue: true });
+  let fontsReady = false;
+  doc.fonts.ready.then(() => { fontsReady = true; });
+  let start: number | undefined;
+  try {
+    while (quiet < 3) {
+      await new Promise(w.requestAnimationFrame.bind(w));
+      frames++;
+      start ??= Number(w.performance.now());
+      if (!root.isConnected) throw Error("panel detached: " + label + " isConnected=false");
+      const animations = root.getAnimations({ subtree: true });
+      for (const a of animations) if (a.playState === "running" && a.effect?.getComputedTiming().endTime === Infinity) {
+        a.pause();
+        a.currentTime = 0;
+      }
+      const active = animations.find((a: any) =>
+        (a.pending || a.playState === "running") && Number.isFinite(a.effect?.getComputedTiming().endTime));
+      const picker = root.matches("[data-insp-entry]") && root.querySelector("select[data-here-role]:disabled");
+      const loading = [...root.querySelectorAll("[data-look-status]")].find(e => /^Loading/.test(e.textContent));
+      if (active || !fontsReady || doc.fonts.status !== "loaded" || picker || loading) {
+        quiet = 0;
+        if (active) {
+          const keys = active.transitionProperty || [...new Set<string>(active.effect.getKeyframes().flatMap(Object.keys))]
+            .filter(k => !["offset", "computedOffset", "easing", "composite"].includes(k)).join(",");
+          last = describe(active.effect.target) + (active.effect.pseudoElement ?? "") + " animation " +
+            (active.animationName ?? "") + " " + keys;
+        } else if (picker) last = describe(picker) + "[data-here-role] disabled";
+        else if (loading) last = describe(loading) + "[data-look-status] textContent=" + loading.textContent;
+        else last = "document.fonts.status=" + doc.fonts.status;
+      } else quiet++;
+      // Always give three paints a chance. Never accept a busy frame on timeout.
+      if (quiet < 3 && frames >= 3 && w.performance.now() - start > 25_000)
+        throw Error("panel did not settle: " + label + " | " + last + " | frames=" + frames + " quiet=" + quiet);
+    }
+  } finally { observer.disconnect(); }
 }
 
 // No network-idle sleep on every tab. Wait out actual requests (including lazy
 // widgets and plan replies), fonts, finite transitions and three quiet paints.
 // A request crossing the sample invalidates it, even if already completed.
 function watch(page: Page) {
-  let changes = 0, lastChange = 0;
+  let changes = 0, lastChange = 0, lastRequest = "";
+  const describe = (r: Request) => r.method() + " " + new URL(r.url()).pathname;
+  const requests = () => pending.size ? [...pending].map(describe).join(", ") : "last " + lastRequest;
   const pending = new Set<Request>();
   page.on("request", r => {
-    if (["document", "fetch", "xhr", "script", "image", "font"].includes(r.resourceType())) { pending.add(r); changes++; lastChange = performance.now(); }
+    if (["document", "fetch", "xhr", "script", "image", "font"].includes(r.resourceType())) {
+      pending.add(r);
+      lastRequest = describe(r);
+      changes++;
+      lastChange = performance.now();
+    }
   });
   function done(r: Request) { if (pending.delete(r)) { changes++; lastChange = performance.now(); } }
   page.on("requestfailed", done);
   page.on("requestfinished", done);
-  const rest = async (panel: Locator) => {
+  const rest = async (panel: Locator, action = "") => {
     const end = performance.now() + 30_000;
     do {
       const since = changes;
-      await panel.evaluate(async (root: any) => {
-        const doc = root.ownerDocument, w = doc.defaultView;
-        for (let p = root; p; p = p.parentElement) { p.scrollTop = 0; p.scrollLeft = 0; }
-        doc.scrollingElement.scrollTop = 0;
-        await doc.fonts.ready;
-        let quiet = 0;
-        const observer = new w.MutationObserver(() => { quiet = 0; });
-        observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true });
-        const end = w.performance.now() + 25_000;
-        try {
-          while (quiet < 3) {
-            await new Promise(w.requestAnimationFrame.bind(w));
-            if (w.performance.now() > end || !root.isConnected) throw Error("panel did not settle: " + root.dataset.inspEntry);
-            const animations = root.getAnimations({ subtree: true });
-            for (const a of animations) if (a.playState === "running" && a.effect?.getComputedTiming().endTime === Infinity) {
-              a.pause();
-              a.currentTime = 0;
-            }
-            const moving = animations.some((a: any) =>
-              (a.pending || a.playState === "running") && Number.isFinite(a.effect?.getComputedTiming().endTime));
-            if (moving || doc.fonts.status !== "loaded" || root.querySelector("select[data-here-role]:disabled") && root.matches("[data-insp-entry]") ||
-                [...root.querySelectorAll("[data-look-status]")].some(e => /^Loading/.test(e.textContent))) quiet = 0;
-            else quiet++;
-          }
-        } finally { observer.disconnect(); }
-      });
+      try { await panel.evaluate(settle); }
+      catch (error) {
+        const open = pending.size ? "open request " + requests().slice(0, 180) : "";
+        throw Error([action, open, reason(error)].filter(Boolean).join(" | "));
+      }
       if (!pending.size && since === changes) return;
     } while (performance.now() < end);
-    throw Error("requests did not settle: " + [...pending].map(r => new URL(r.url()).pathname).join(", "));
+    throw Error(action + " requests did not settle: " + requests());
   };
   return { rest, network: () => pending.size || performance.now() - lastChange < 1000 ? -1 : changes };
 }
@@ -617,7 +704,7 @@ async function press(panel: Locator, p: Target, back: boolean, watcher: Watch) {
   }
 }
 
-async function sweep(page: Page, part: string, width: number, rest: Rest, states: States, expectedRoles: string[],
+async function sweep(page: Page, part: string, width: number, rest: Rest, put: Save, expectedRoles: string[],
     targets: Map<Kind, Target> | undefined, alias: (s: string) => string) {
   const panel = page.locator(`[data-insp-entry="${part}"]:not([hidden])`).first();
   await panel.waitFor({ state: "visible" });
@@ -631,11 +718,8 @@ async function sweep(page: Page, part: string, width: number, rest: Rest, states
 
   const save = async (role: string, tab: string, step: string) => {
     const key = `${width} ${tab} role=${role || "-"} ${step}`;
-    if (states[key]) throw Error("duplicate state " + key);
     await witness(panel, part + " " + key);
-    const fault = mode === "after" && width === 1280 && part === "part-email" && tab === "Style" &&
-      role === "input" && step === "expanded" ? plant("never") : undefined;
-    states[key] = encode(await panel.evaluate(readPanel, { fault }), alias);
+    await put(key, encode(await panel.evaluate(readPanel, null), alias));
   };
   const lists = new Set<string>();
   for (const role of roles.length ? roles : [""]) {
@@ -674,13 +758,13 @@ async function sweep(page: Page, part: string, width: number, rest: Rest, states
           return buttons.length;
         });
         if (!count) return;
-        await rest(panel);
+        await rest(panel, name + " desktop group " + group + " aria-pressed toggled");
         await save(role, name, "computer " + group + " (" + count + ")");
         await panel.evaluate((el: any) => {
           for (const [b, original] of el.proofDesktop) if (b.isConnected && b.ariaPressed !== original) b.click();
           el.proofDesktop = [];
         });
-        await rest(panel);
+        await rest(panel, name + " desktop group " + group + " aria-pressed restored");
         await save(role, name, "computer back " + group);
       };
       await switches(0);
@@ -689,10 +773,12 @@ async function sweep(page: Page, part: string, width: number, rest: Rest, states
         .filter(t => t.checkVisibility()).map(t => t.querySelectorAll("[data-look-tab-toggle]").length)));
       for (let i = 1; i < groups; i++) {
         await panel.evaluate((root: any, i) => {
-          for (const strip of root.querySelectorAll("[data-look-tabs]"))
-            if (strip.checkVisibility()) strip.querySelectorAll("[data-look-tab-toggle]")[i]?.click();
+          // Read visibility before changing any hidden bodies. Interleaving these
+          // forces a layout of the expanded defaults for each of the 46 kinds.
+          const strips = [...root.querySelectorAll("[data-look-tabs]")].filter(s => s.checkVisibility());
+          for (const strip of strips) strip.querySelectorAll("[data-look-tab-toggle]")[i]?.click();
         }, i);
-        await rest(panel);
+        await rest(panel, name + " [data-look-tab-toggle] group " + i);
         await save(role, name, "expanded group " + i);
         await switches(i);
       }
@@ -739,8 +825,7 @@ async function sweep(page: Page, part: string, width: number, rest: Rest, states
       }
       if (part === "part-defaults" && await panel.locator('[data-look-kind-toggle][aria-expanded=true]:visible').count()) {
         const key = width + " " + name + " fold closed first draw";
-        const fault = mode === "after" && width === 1280 ? plant("late") : undefined;
-        states[key] = encode(await panel.evaluate(readPanel, { closeKind: true, fault }), alias);
+        await put(key, encode(await panel.evaluate(readPanel, { closeKind: true }), alias));
       }
       // Close inside-out so even initially open folds and nested summaries
       // are seen closed while their parent remains visible.
@@ -822,6 +907,7 @@ async function navigate(page: Page, url: string) {
   const response = await page.goto(url);
   if (!response) throw Error(url + " returned no document response");
   if (!response.ok()) throw Error(url + " HTTP " + response.status());
+  return response;
 }
 
 async function open(editor: Editor, part: string, width: number) {
@@ -858,7 +944,7 @@ async function resetLook(page: Page, reset: Locator, key: string) {
 }
 
 async function exercise(editor: Editor, part: string, width: number, targets: Target[], watcher: Watch,
-    states: States, alias: (s: string) => string) {
+    put: Save, alias: (s: string) => string) {
   const panel = editor.page.locator(`[data-insp-entry="${part}"]:not([hidden])`).first();
   let reload = false, reopened = false;
   // Finish on a reversible look row when possible. Save the ordinary
@@ -883,7 +969,7 @@ async function exercise(editor: Editor, part: string, width: number, targets: Ta
         attempting = true;
         const reading = await press(panel, p, back, watcher);
         attempting = false;
-        states[state] = encode(reading, alias);
+        await put(state, encode(reading, alias));
         await witness(panel, part + " " + state);
       }
       if (p === resetTarget) {
@@ -894,7 +980,7 @@ async function exercise(editor: Editor, part: string, width: number, targets: Ta
           await resetLook(panel.page(), reset, p.key!);
           await watcher.rest(panel);
           const key = control + " Reset";
-          states[key] = encode(await panel.evaluate(readPanel, null), alias);
+          await put(key, encode(await panel.evaluate(readPanel, null), alias));
           await witness(panel, part + " " + key);
         } else throw Error("Reset unavailable after accepted edit");
         // Half-written colours are kept on the part with a row-level
@@ -909,7 +995,7 @@ async function exercise(editor: Editor, part: string, width: number, targets: Ta
           await watcher.rest(panel);
           const alert = panel.locator("[data-look-status][role=alert]:not(:empty):visible").first();
           const key = control + (await alert.count() ? " refused" : " incomplete colour");
-          states[key] = encode(await panel.evaluate(readPanel, null), alias);
+          await put(key, encode(await panel.evaluate(readPanel, null), alias));
           await witness(panel, part + " " + key);
         }
         // A Reset can remove an old override. Discard that draft entirely.
@@ -917,13 +1003,14 @@ async function exercise(editor: Editor, part: string, width: number, targets: Ta
       }
       await restore(panel);
     } catch (error) {
+      if (error instanceof Reached) throw error;
       if (!attempting || !(error instanceof PressMiss)) throw Error(state + " " + reason(error));
-      states[state] = missed;
+      await put(state, missed);
       const expected = state.endsWith(" back") ? p.from : p.to;
       log(`${missed} | ${part} | ${state} | expected ${JSON.stringify(expected)}, ${reason(error)}`);
       // Even two equally refused presses may show different messages.
       await watcher.rest(panel);
-      states[state + " not taken"] = encode(await panel.evaluate(readPanel, null), alias);
+      await put(state + " not taken", encode(await panel.evaluate(readPanel, null), alias));
       await witness(panel, part + " " + state + " not taken");
       reload = true;
     }
@@ -948,36 +1035,41 @@ async function capture(run: Run, phase: Phase, parts: string[], plan: Plan, fail
     const { page } = editor, watcher = watch(page), alias = aliasIds(editor);
     await setup(editor);
     mkdirSync(join(dir, run, phase), { recursive: true });
-    const diff = run === "before" ? null : comparison(`before / ${run} ${phase}`);
     for (const batch of batches(editor, parts)) {
       for (const width of widths) {
         let loaded = false;
         for (const part of batch) {
-          const states: States = {}, id = part + " " + width;
+          const id = part + " " + width, selectInBatch: boolean = loaded;
           const targets = phase === "unpressed" && run === "before" ? new Map<Kind, Target>() : undefined;
+          const measure = async (current: Editor, watchPage: Watch, put: Save, normalize: typeof alias) => {
+            if (selectInBatch) {
+              const qid = current.part(part).question_id;
+              await current.page.locator(`[data-outline-qid="${qid}"] [data-outline-row]`).first().evaluate((e: any) => e.click());
+            } else await open(current, part, width);
+            if (phase === "presses")
+              return exercise(current, part, width, plan[id]!, watchPage, put, normalize);
+            const roles = lookEntryOf(PART_ENTRIES, current.part(part)) === part
+              ? [...new Set(declareElements(part).map(e => e.role))].sort() : [];
+            await sweep(current.page, part, width, watchPage.rest, put, roles, targets, normalize);
+            await switchBack(current, part, width, watchPage.rest, put, normalize);
+            return false;
+          };
+          const { states, save, finish } = recorder(run, phase, part, width, failures, async (fresh, put) => {
+            const watchPage = watch(fresh.page);
+            batches(fresh, parts);
+            if (selectInBatch) await open(fresh, batch[0]!, width);
+            await measure(fresh, watchPage, put, aliasIds(fresh));
+          });
           try {
             if (phase === "presses" && !plan[id]) throw Error("missing press plan");
             if (phase === "presses" && !plan[id]!.length) {
-              record(run, phase, part, width, states);
-              diff?.part(part, load("before", phase, part, width), states);
+              finish();
               continue;
             }
-            if (!loaded) {
-              await open(editor, part, width);
-              loaded = part === batch[0];
-            } else {
-              const qid = editor.part(part).question_id;
-              await page.locator(`[data-outline-qid="${qid}"] [data-outline-row]`).first().evaluate((e: any) => e.click());
-            }
-            if (phase === "unpressed") {
-              // A secondary view (e.g. Answer toast) does not own the role picker.
-              const roles = lookEntryOf(PART_ENTRIES, editor.part(part)) === part
-                ? [...new Set(declareElements(part).map(e => e.role))].sort() : [];
-              await sweep(page, part, width, watcher.rest, states, roles, targets, alias);
-              await switchBack(editor, part, width, watcher.rest, states, alias);
-            } else if (await exercise(editor, part, width, plan[id]!, watcher, states, alias)) loaded = false;
+            const discarded = await measure(editor, watcher, save, alias);
+            loaded = !discarded && (selectInBatch || part === batch[0]);
           } catch (error) {
-            fail(id + " " + reason(error));
+            fail(id + " after " + (Object.keys(states).at(-1) ?? "open") + " | " + reason(error));
             loaded = false;
           }
           if (targets) {
@@ -986,29 +1078,30 @@ async function capture(run: Run, phase: Phase, parts: string[], plan: Plan, fail
               if (!targets.has(kind)) log(`${id} no reversible ${kind} found`);
           }
           if (!Object.keys(states).length) fail(id + " empty");
-          record(run, phase, part, width, states);
-          diff?.part(part, load("before", phase, part, width), states);
+          finish();
         }
       }
-    }
-    if (diff) {
-      const result = diff.report();
-      if ((!result.total && phase === "unpressed") || result.same !== result.total) fail(`SAME ${result.same} of ${result.total}`);
     }
     for (const error of editor.errors) fail(error);
   } finally { await editor.stop(); }
 }
 
 const faults = [
-  { kind: "never", owner: "part-email" }, { kind: "always", owner: "section" }, { kind: "late", owner: "part-defaults" },
+  { id: "1", mark: "data-no-entry", step: "nothing selected", kind: "never written" },
+  { id: "2", mark: "data-frame-open", step: "frame hidden", kind: "never cleared" },
+  { id: "3", mark: "data-funnel-open", step: "quote panel", kind: "one draw late" },
 ] as const;
-const planted = new Set<Fault>();
-function plant(kind: Fault) {
-  const id = faults.findIndex(f => f.kind === kind) + 1;
-  if (!(process.env.PLANT ?? "0").split(",").includes(String(id))) return;
-  planted.add(kind);
-  log("PLANT " + id + " " + kind);
-  return kind;
+type Fault = typeof faults[number];
+const requested = faults.filter(f => process.env.PLANT?.split(",").includes(f.id));
+const planted = new Set<string>();
+// The iframe can still be loading at the first paint. Only a repeatable grid
+// change proves the late mark was caught, regardless of its loading text.
+function detected(fault: Fault, rows: Change[] = []) {
+  return rows.some(row => !moving(row) && (fault.id !== "3" || row.property === "style.grid-template-columns"));
+}
+function requireMarks(source: string, selected: readonly Fault[]) {
+  const absent = selected.filter(f => !new RegExp("\\b" + f.mark + "(?![\\w-])").test(source));
+  if (absent.length) throw Error(absent.map(f => "PLANT " + f.id + " NOT POSSIBLE | " + f.mark).join(", "));
 }
 
 const cases = [
@@ -1115,21 +1208,30 @@ async function setup(editor: Editor) {
 
 // A separate full-document sweep includes the library, toolbar and body-level
 // portals. Capture same-origin embedded editors independently of the host.
-async function visit(editor: Editor, name: Case, url: string, width: number, rest: Rest, states: States) {
+async function visit(editor: Editor, name: Case, url: string, width: number, rest: Rest, put: Save) {
   const { page } = editor, body = page.locator("body"), alias = aliasIds(editor);
   const first = (selector: string) => page.locator(selector).first();
   const tap = async (selector: string) => first(selector).evaluate((e: any) => e.click());
-  const save = async (step: string, root = body, fault?: Fault) => {
+  const plants = mode === "after" && name === "section" && width === 1280 ? requested : [];
+  const save = async (step: string, root = body, press?: string) => {
     const key = width + " " + step;
-    if (states[key]) throw Error("duplicate " + key);
-    await rest(root);
+    const fault = plants.find(f => f.step === step);
+    if (!press) await rest(root);
     await witness(root, name + " " + key);
-    states[key] = encode(await root.evaluate(readPanel, { fault }), alias);
+    const sample = encode(await root.evaluate(readPanel, { fault, press }), alias);
+    if (fault) {
+      planted.add(fault.id);
+      log("PLANT " + fault.id + " " + fault.mark + " " + fault.kind);
+    }
+    await put(key, sample);
+    if (press) await rest(root);
   };
   const press = async (step: string, selector: string, result?: string) => {
-    await tap(selector);
+    const late = plants.some(f => f.step === step && f.id === "3");
+    if (late) await save(step, body, selector);
+    else await tap(selector);
     if (result) await first(result).waitFor({ state: "attached", timeout: 12_000 });
-    await save(step);
+    if (!late) await save(step);
   };
   // Some menus only exist on one width or for certain fixture records.
   const available = async (step: string, selector: string) => {
@@ -1169,7 +1271,8 @@ async function visit(editor: Editor, name: Case, url: string, width: number, res
     }
   };
   await page.setViewportSize({ width, height: 1000 });
-  await navigate(page, "https://studio.test/admin/leadgen/" + url);
+  const response = await navigate(page, "https://studio.test/admin/leadgen/" + url);
+  if (plants.length) requireMarks(await response.text(), plants);
   await save("initial");
 
   if (name === "section") {
@@ -1177,7 +1280,7 @@ async function visit(editor: Editor, name: Case, url: string, width: number, res
     const email = '[data-outline-qid="' + editor.part("part-email").question_id + '"] [data-outline-row]';
     await tap(email);
     await first(entry).waitFor({ state: "visible" });
-    await save("part-email Content", body, mode === "after" && width === 1280 ? plant("always") : undefined);
+    await save("part-email Content");
     await page.keyboard.press("Tab");
     await first(email).focus();
     await save("outline keyboard focus");
@@ -1218,6 +1321,8 @@ async function visit(editor: Editor, name: Case, url: string, width: number, res
     await first("[data-frame-panel]:not([hidden])").waitFor({ state: "attached" });
     await save("frame Style");
     await press("frame Content", "[data-frame-tab=Content]");
+    if (plants.some(f => f.id === "2") && !await first("[data-builder-studio] .studio-cell-inspector[data-frame-open]").count())
+      throw Error("PLANT 2 NOT POSSIBLE | data-frame-open was never set");
     await press("frame hidden", email, "[data-frame-panel][hidden]");
     await press("part-email style", entry + " [data-insp-tab-btn=Style]");
     const panel = first(entry);
@@ -1439,7 +1544,7 @@ async function verifySplit() {
     { screens: { entry: string }[] }).screens.map(s => s.entry).filter(p => p.startsWith("part-"));
   const parts = shards.flatMap(s => s.parts), pages = shards.flatMap(s => s.pages);
   expect(shards).toHaveLength(30);
-  faults.forEach(({ owner }, i) => expect(owners(i)).toContain(owner));
+  expect(owners(1)).toContain("section");
   expect(new Set(parts).size).toBe(61);
   expect(new Set(pages).size).toBe(cases.length);
   expect(parts.sort()).toEqual(all.sort());
@@ -1451,27 +1556,25 @@ async function verifySplit() {
 async function documents(run: Run, pages: Case[], failures: string[]) {
   if (!pages.length) return;
   const { startEditor } = await import("./helpers/dyn-look-p05-editor");
-  const editor = await startEditor(), diff = comparison("before / after pages");
+  const editor = await startEditor();
   try {
     const paths = await routes(editor);
     await setup(editor);
     const { rest } = watch(editor.page);
     for (const name of pages) for (const width of widths) {
-      const states: States = {};
+      const { states, save, finish } = recorder(run, "pages", name, width, failures, async (fresh, put) => {
+        const urls = await routes(fresh);
+        await visit(fresh, name, urls[name], width, watch(fresh.page).rest, put);
+      });
       try {
-        await visit(editor, name, paths[name], width, rest, states);
+        await visit(editor, name, paths[name], width, rest, save);
         log(run + " " + name + " " + width + " " + Object.keys(states).join(" | "));
       } catch (error) {
         failures.push(name + " " + width + " after " + Object.keys(states).at(-1) + " " + reason(error));
         log("PAGE ERROR | " + failures.at(-1));
       }
       if (!states[width + " initial"]) failures.push(name + " " + width + " missing initial");
-      record(run, "pages", name, width, states);
-      if (run === "after") diff.part(name, load("before", "pages", name, width), states);
-    }
-    if (run === "after") {
-      const result = diff.report();
-      if (!result.total || result.same !== result.total) failures.push("pages SAME " + result.same + " of " + result.total);
+      finish();
     }
     failures.push(...editor.errors);
   } finally { await editor.stop(); }
@@ -1483,20 +1586,40 @@ function record(run: Run, phase: Phase, part: string, width: number, states: Sta
   for (const [key, value] of Object.entries(states)) {
     const name = part + " " + phase + " " + key;
     if (statesSeen[name]) throw Error("duplicate " + name);
-    statesSeen[name] = value === missed ? missed : hash(value.lines.join("\n"));
+    statesSeen[name] = digest(value);
   }
   log(`${run} ${part} ${phase} ${width} ${Object.keys(states).length} states at ${Math.round(performance.now() / 1000)}s`);
   if (run === "before") writeFileSync(path(run, phase, part, width), gzipSync(JSON.stringify(states), { level: 2 }));
 }
 
-type Report = { states: Digests; coverage: typeof coverage; failures: string[]; plan: Plan; environment: string };
+type Report = { findings?: Findings; states: Digests; coverage: typeof coverage; failures: string[]; plan: Plan; environment: string };
 const reportPath = (run: string, job: string, width: number) => join(base, "reports", `${run}-${job}-${width}.json`);
+function resultRows(part: string, width: number, key: string, rows: Change[]) {
+  const state = key.slice(part.length + 1).replace(" " + width + " ", " ");
+  return rows.map(row => {
+    const status = moving(row) ? "MOVING" : "DIFFERENCE";
+    const values = moving(row) ? row.after.join(" / ") : row.after[0]!;
+    return [status, part, String(width), state, row.element, row.property, row.before, values];
+  });
+}
+
 function summary() {
   const before = mode === "summary-before";
   const ids = process.env.PLANT ?? "0";
-  const selected = shards.map((_, i) => i).filter(i => ids === "0" || ids.split(",").includes(String(i + 1)));
-  // Even a planted run reports rule coverage from the entire BEFORE run.
-  const allCoverage = shards.flatMap((_, i) => allWidths.map(width => reportPath("before", String(i), width)));
+  const parts = process.env.PARTS;
+  if (before && parts && !/^(?:[0-9]|[12]\d)(?:,(?:[0-9]|[12]\d))*$/.test(parts)) throw Error("Invalid PARTS");
+  const all = shards.map((_, i) => i);
+  const baseline = before && parts ? [...new Set(parts.split(",").map(Number))] : all;
+  const selected = baseline.filter(i => ids === "0" || i === 1);
+  if (!before && process.env.BEFORE_SOURCES) {
+    const runs = JSON.parse(process.env.BEFORE_SOURCES);
+    for (const i of baseline) {
+      if (!runs[i]) throw Error("Missing green BEFORE for set " + i);
+      log("BEFORE run " + runs[i] + " | set " + i + " | " + owners(i).join(" "));
+    }
+  }
+  // Even a planted run reports rule coverage from the entire assembled BEFORE.
+  const allCoverage = baseline.flatMap(i => allWidths.map(width => reportPath("before", String(i), width)));
   for (const file of allCoverage) {
     if (!existsSync(file)) continue;
     const rows: typeof coverage = JSON.parse(readFileSync(file, "utf8")).coverage;
@@ -1508,7 +1631,17 @@ function summary() {
     });
   }
   const incomplete = new Set<string>(), panels = new Set<string>(), pages = new Set<string>();
-  let compared = 0, expected = 0, differences = 0, failed = false;
+  let compared = 0, expected = 0, differences = 0, motion = 0, failed = false;
+  const details: string[][] = [];
+  const detail = (name: string, width: number, key: string, rows: Change[]) => {
+    for (const row of resultRows(name, width, key, rows)) {
+      if (row[0] === "MOVING") motion++;
+      else { failed = true; differences++; }
+      details.push(row);
+    }
+  };
+  const structural = (name: string, width: number, key: string, a: string, b: string) =>
+    detail(name, width, key, [{ element: "-", property: "state", before: a, after: [b] }]);
   const fail = (msg: string) => { log(msg); failed = true; };
   for (const file of allCoverage) if (!existsSync(file)) fail("Missing coverage " + file);
   for (const i of selected) for (const width of allWidths) {
@@ -1539,20 +1672,22 @@ function summary() {
       for (const key of keys) {
         if (!right?.states[key]) {
           incomplete.add(name);
-          fail("NOT COMPARED | " + key);
-          differences++;
+          structural(name, width, key, "present", "<absent>");
         } else {
           compared++;
           if (left!.states[key] !== right.states[key]) {
-            differences++;
-            fail((repeat ? "REPEAT DIFFERENCE | " : "DIFFERENCE | ") + key);
+            const rows = !before && right.findings?.[key];
+            if (rows && rows.length && rows.every(r => r.after.length === 3))
+              detail(name, width, key, rows);
+            else {
+              fail((repeat ? "REPEAT DIFFERENCE | " : "UNVERIFIED DIFFERENCE | ") + key);
+              structural(name, width, key, left!.states[key]!, right.states[key]!);
+            }
           }
         }
       }
-      for (const key of Object.keys(right?.states ?? {})) if (key.startsWith(prefix) && !left?.states[key]) {
-        differences++;
-        fail("EXTRA | " + key);
-      }
+      for (const key of Object.keys(right?.states ?? {})) if (key.startsWith(prefix) && !left?.states[key])
+        structural(name, width, key, "<absent>", "present");
     }
     if (repeat) log("Checked independent BEFORE repeat " + i + " " + width + " | " + names.join(" "));
   }
@@ -1562,9 +1697,38 @@ function summary() {
     if (!yes) { neverTrue++; log("NEVER TRUE | " + source + " | " + (i + 1)); }
     if (!no) { neverFalse++; log("NEVER FALSE | " + source + " | " + (i + 1)); }
   });
-  log(`${before ? "CAPTURED" : "COMPARED"} panels ${count(panels)}, pages ${count(pages)}, states ${compared}/${expected}, differences ${differences}, rules never true ${neverTrue}, never false ${neverFalse} of ${sources.length}`);
+  const table = (headers: string[], rows: string[][]) => {
+    const line = (cells: string[]) => "| " + cells.map(v => v.replaceAll("|", "\\|").replaceAll("\n", " ")).join(" | ") + " |";
+    return [line(headers), line(headers.map(() => "---")), ...rows.map(line)].join("\n");
+  };
+  const totals = table(["panels", "pages", before ? "states captured / expected" : "states compared / expected",
+    "differences", "moving", "rules never true", "rules never false"],
+    [[count(panels), count(pages), compared + "/" + expected, String(differences), String(motion),
+      neverTrue + "/" + sources.length, neverFalse + "/" + sources.length]]);
+  const output = details.length ? totals + "\n\n" + table(
+    ["result", "panel", "width", "state", "element", "property", "before", "after"], details) : totals;
+  log(output);
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, (Buffer.byteLength(output) < 950_000 ? output :
+      totals + "\n\nFull differences and MOVING values are in the totals log.") + "\n");
   expect(expected).toBeGreaterThan(0);
   expect(failed).toBe(false);
+}
+
+// A retry gets its own page, database and fixture ID sequence. The original
+// visit can continue exactly where it paused, even inside a picker or draft.
+const retryIds = new AsyncLocalStorage<{ serial: number }>();
+async function freshEditor(run: (editor: Editor) => Promise<Sample>) {
+  return retryIds.run({ serial: 0 }, async () => {
+    const { startEditor } = await import("./helpers/dyn-look-p05-editor");
+    const editor = await startEditor();
+    try {
+      await setup(editor);
+      const sample = await run(editor);
+      if (editor.errors.length) throw Error(editor.errors.join(" | "));
+      return sample;
+    } finally { await editor.stop(); }
+  });
 }
 
 // Fixture timestamps also come from SQLite column defaults, independently
@@ -1586,16 +1750,117 @@ async function stableFixture() {
   });
   const ids = await import("../src/leadgen/ids");
   let serial = 0;
-  const next = () => String(++serial).padStart(26, "0");
+  const next = () => {
+    const retry = retryIds.getStore();
+    return String(retry ? ++retry.serial : ++serial).padStart(26, "0");
+  };
   vi.spyOn(ids, "mintPublicId").mockImplementation(kind => ids.PUBLIC_ID_PREFIXES[kind] + next());
   vi.spyOn(ids, "ulid").mockImplementation(next);
   return () => { serial = 0; };
+}
+
+// No database, browser or on-disk baseline. Exercise the same comparator,
+// first-draw reader and reporting path with a one-element document.
+async function synthetic() {
+  // Slow layout and no-op attribute writes are not continuous motion.
+  let frames = 0, value = "false", notify: (records: any[]) => void;
+  const button = { localName: "button", getAttributeNS: () => value };
+  const mutation = { target: button, type: "attributes", attributeName: "aria-pressed", oldValue: "false" };
+  const view = {
+    MutationObserver: class {
+      constructor(fn: typeof notify) { notify = fn; }
+      observe() {}
+      disconnect() {}
+    },
+    performance: { now: () => frames * 15_000 },
+    requestAnimationFrame: (paint: () => void) => { frames++; notify([mutation]); paint(); },
+  };
+  const panel = {
+    dataset: { inspEntry: "part-defaults" }, isConnected: true,
+    ownerDocument: { defaultView: view, scrollingElement: {}, fonts: { ready: Promise.resolve(), status: "loaded" } },
+    matches: () => false, querySelectorAll: () => [], getAnimations: (): any[] => [],
+  };
+  await settle(panel);
+  expect(frames).toBe(3);
+  value = "true";
+  await expect(settle(panel)).rejects.toThrow("button aria-pressed false -> true");
+  panel.getAnimations = () => [{ playState: "running", transitionProperty: "opacity",
+    effect: { target: button, getComputedTiming: () => ({ endTime: 500 }) } }];
+  await expect(settle(panel)).rejects.toThrow(/button animation .*opacity/);
+
+  const sample = (opacity: string, margin: string, text = "old") => encode({
+    names: ["opacity", "margin-left"],
+    styles: [JSON.stringify([[0, opacity], [1, margin]])],
+    lines: [JSON.stringify({ look: 0, tag: "input", text: [text] })],
+  });
+  const before = sample("0.95", "5.2px");
+  expect(await checkSample(before, before, async () => { throw Error("unexpected replay"); })).toEqual([]);
+  for (const text of ["old", "new"]) {
+    const retries = [sample("0.93", "5.2px", text), sample("0.95", "5.2px", text)];
+    const rows = await checkSample(before, sample("0.92", "4.8px", text), async () => retries.shift()!);
+    expect(retries).toHaveLength(0);
+    expect(rows.filter(moving).map(r => r.property)).toEqual(["style.opacity", "style.margin-left"]);
+    expect(rows.filter(r => !moving(r))).toHaveLength(text === "old" ? 0 : 1);
+    expect(resultRows("part-email", 390, "part-email presses 390 changed", rows).at(-1))
+      .toEqual(["MOVING", "part-email", "390", "presses changed", "1 input", "style.margin-left",
+        '"5.2px"', '"4.8px" / "5.2px" / "5.2px"']);
+  }
+  for (const fault of faults) {
+    expect(() => requireMarks("<body></body>", [fault])).toThrow("NOT POSSIBLE");
+    requireMarks("[" + fault.mark + "]", [fault]);
+    const property = fault.id === "3" ? "grid-template-columns" : "width";
+    let opens = 0, presses = 0, draws = 0;
+    const openAndPress = () => replay(fault.step, async save => {
+      opens++;
+      let marked = fault.id === "1";
+      const root = {
+        ownerDocument: {
+          defaultView: {
+            NodeFilter: {}, requestAnimationFrame: (fn: () => void) => { draws++; fn(); },
+            getComputedStyle: () => ({ content: "none", getPropertyValue: (key: string) =>
+              key === property ? marked ? "12px" : "10px" : "" }),
+          },
+          createTreeWalker: () => ({ nextNode: () => null }),
+        },
+        localName: "aside", childNodes: [], classList: [], closest: () => null,
+        matches: () => false, checkVisibility: () => true, hasAttribute: (name: string) => name === fault.mark && marked,
+        getBoundingClientRect: () => ({ width: 100, height: 30 }),
+        querySelector: (selector: string) => selector === "button" ?
+          { click: () => { presses++; marked = true; } } : root,
+        getAttribute: (name: string) => name === fault.mark && marked ? "" : null,
+        toggleAttribute: (_: string, on: boolean) => { marked = on; },
+        setAttribute: () => { marked = true; }, removeAttribute: () => { marked = false; },
+      };
+      await save("initial", before);
+      const first = encode(await readPanel(root, { fault, press: "button" }));
+      expect(marked).toBe(fault.id !== "2");
+      const settled = encode(await readPanel(root, null));
+      if (!baseline) baseline = settled;
+      expect(settled).toEqual(baseline);
+      await save(fault.step, first);
+      throw Error("read past target");
+    });
+    let baseline: State | undefined;
+    const first = await openAndPress();
+    const rows = await checkSample(baseline!, first, openAndPress);
+    expect(detected(fault, rows)).toBe(true);
+    expect(opens).toBe(3);
+    if (fault.id === "3") {
+      expect(presses).toBe(3);
+      expect(draws).toBe(6);
+    }
+    expect(resultRows("section", 1280, "section pages 1280 " + fault.step, rows))
+      .toEqual([["DIFFERENCE", "section", "1280", "pages " + fault.step, "1 aside", "style." + property,
+        fault.id === "2" ? '"10px"' : '"12px"', fault.id === "2" ? '"12px"' : '"10px"']]);
+  }
+  log("Verified unchanged, MOVING, mixed properties, missing marks and three repeatable plants");
 }
 
 it.skipIf(!mode && set === undefined)("P05 settings and builder pages match the baseline", async () => {
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
   try {
     await verifySplit();
+    if (mode === "synthetic") return await synthetic();
     if (mode === "summary-before" || mode === "summary-after") return summary();
     const resetIds = await stableFixture();
     if (mode === "check") return await audit(true);
@@ -1634,24 +1899,26 @@ it.skipIf(!mode && set === undefined)("P05 settings and builder pages match the 
       await documents(mode, pages, failures);
       if (mode === "before" && !failures.length)
         writeFileSync(marker, JSON.stringify({ files: manifest(), plan, planHash: hash(JSON.stringify(plan)), environment }));
-      if (mode === "after" && size === 1280 && process.env.PLANT !== "0" && process.env.PLANT) {
-        const fault = faults[Number(set)]!;
-        if (!planted.has(fault.kind)) failures.push("PLANT never reached " + fault.owner);
-        if (!failures.length) failures.push("PLANT escaped detection " + fault.kind);
+      if (mode === "after" && size === 1280) for (const fault of requested) {
+        const name = "section pages 1280 " + fault.step;
+        if (!planted.has(fault.id)) failures.push("PLANT " + fault.id + " NOT POSSIBLE | " + fault.mark);
+        else if (!detected(fault, findings[name])) failures.push("PLANT " + fault.id + " escaped detection | " + name);
+        else log("PLANT " + fault.id + " DETECTED | " + name);
       }
     } catch (error) {
       failures.push(owners(Number(set)).join(" ") + " " + size + " " + reason(error));
       throw error;
     } finally {
       const report: Report = { states: statesSeen, failures, coverage, plan, environment };
+      if (mode === "after") report.findings = findings;
       writeFileSync(reportPath(mode, process.env.JOB_ID ?? set, size), JSON.stringify(report));
       log("PART_SET " + set + " " + size + " " + mode + " " + Math.round((performance.now() - start) / 1000) + "s");
     }
     expect(failures).toEqual([]);
   } finally { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
-}, 10 * 60_000);
+}, 18 * 60_000);
 
-async function switchBack(editor: Editor, part: string, width: number, rest: Rest, states: States, alias: (s: string) => string) {
+async function switchBack(editor: Editor, part: string, width: number, rest: Rest, put: Save, alias: (s: string) => string) {
   const { page } = editor;
   const click = async (selector: string) => page.locator(selector).first().evaluate((b: any) => b.click());
   const save = async (step: string) => {
@@ -1660,7 +1927,7 @@ async function switchBack(editor: Editor, part: string, width: number, rest: Res
     const selected = await panel.getAttribute("data-insp-entry");
     const key = width + " " + step + " " + selected;
     if (!selected || (step === "away") === (selected === part)) throw Error("failed switch " + key);
-    states[key] = encode(await panel.evaluate(readPanel, null), alias);
+    await put(key, encode(await panel.evaluate(readPanel, null), alias));
     await witness(panel, part + " " + key);
   };
   if (part === "part-defaults") {
