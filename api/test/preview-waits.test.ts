@@ -6,32 +6,32 @@ import { ask, changes, difference, DRAWN, envWith, FAILING, FAILING_REFUSED, fai
   readsOf, REFUSED, store, WITHOUT, type Answer, type Read } from "./helpers/preview-world";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
-// THE LIMITS: the most rounds of reads, one after another, that one drawing may wait for. All three are the numbers of 51cf033e4, the
-// starting point. Whoever puts the reads together lowers them to what the repair reaches; they never go up.
-const MOST_WAITS_SMALL = 17; // the small quotes
-const MOST_WAITS_LARGE = 17; // the large quote (43 sections, 5 Checkouts, 2 versions)
-const MOST_WAITS_SAVED_LOOK = 26; // both, on the canvas with a part whose look is saved: first the section's engine is looked up in every funnel
-/** The rounds of 51cf033e4, request by request: none may wait more often than it did. A line may only be raised on
+// THE LIMITS: the most rounds of reads, one after another, that one drawing may wait for. All three are the numbers of d1d507ca5, where the
+// frame's reads were put together. Whoever puts the reads together lowers them to what the repair reaches; they never go up.
+const MOST_WAITS_SMALL = 11; // the small quotes
+const MOST_WAITS_LARGE = 11; // the large quote (43 sections, 5 Checkouts, 2 versions)
+const MOST_WAITS_SAVED_LOOK = 23; // both, on the canvas with a part whose look is saved: first the section's engine is looked up in every funnel
+/** The rounds of d1d507ca5, request by request: none may wait more often than it did. A line may only be raised on
  *  purpose, when a repair makes the large quote faster and this short request a round longer. */
 const WAITS_TODAY: Record<string, number> = {
-  "large, visitor, version A": 14, "large, visitor, version B with a site": 13, "large, visitor, version A with a site": 17,
+  "large, visitor, version A": 8, "large, visitor, version B with a site": 7, "large, visitor, version A with a site": 11,
   "large, visitor, no version named": 11, "large, match_live off, version A": 10, "large, match_live off, no version named": 8,
-  "large, canvas, Checkout, version B": 15, "large, canvas, a saved look, no version named": 23, "alone": 0,
+  "large, canvas, Checkout, version B": 9, "large, canvas, a saved look, no version named": 23, "alone": 0,
   "alone, a draft as an object, design named": 0, "alone, with a theme": 1, "alone, engine dyn": 0, "alone, canvas": 0,
   "alone, canvas, a saved look and a logo": 12, "alone, canvas, a look in a section no funnel uses": 4, "alone, an unknown section": 2,
-  "default frame": 0, "default frame with a theme": 1, "version A": 14, "version B: a theme, a template and overrides of its own": 10,
-  "no version named": 11, "version A, the section not named": 13, "version A, match_live off": 10, "version A with a site": 17,
-  "version B with the other site": 13, "version A, desktop": 14, "the shared first page": 14, "the last page, a site": 17,
-  "dynamic only by its shared page": 11, "dynamic only by the version most visitors get, none named": 9,
-  "the version few visitors get, not dynamic": 11, "classic funnel": 10, "classic funnel, no version named, a site": 11,
-  "classic funnel, engine dyn": 10, "new funnel, engine classic": 14, "only the quote's default template": 6,
-  "only the default template, engine dyn": 6, "an archived version": 11, "the funnel's theme is deleted": 12, "canvas, version A": 14,
-  "canvas, version B with a site": 13, "canvas, a saved look": 26, "canvas, classic funnel": 14, "another theme picked": 15,
-  "canvas, the funnel's own theme picked": 15, "a theme not saved yet": 14, "a theme not saved yet, with looks": 14, "pop-up": 13,
-  "pop-up, canvas": 13, "pop-up, canvas, two buttons, mode not sent": 14, "header being edited": 13, "header being edited, canvas, a site": 14,
-  "registration": 14, "registration, canvas": 14, "Checkout": 14, "Checkout, canvas": 16, "Checkout, canvas, an unknown offer": 16,
+  "default frame": 0, "default frame with a theme": 1, "version A": 8, "version B: a theme, a template and overrides of its own": 4,
+  "no version named": 11, "version A, the section not named": 7, "version A, match_live off": 10, "version A with a site": 11,
+  "version B with the other site": 7, "version A, desktop": 8, "the shared first page": 8, "the last page, a site": 11,
+  "dynamic only by its shared page": 6, "dynamic only by the version most visitors get, none named": 9,
+  "the version few visitors get, not dynamic": 6, "classic funnel": 4, "classic funnel, no version named, a site": 11,
+  "classic funnel, engine dyn": 4, "new funnel, engine classic": 8, "only the quote's default template": 6,
+  "only the default template, engine dyn": 6, "an archived version": 6, "the funnel's theme is deleted": 6, "canvas, version A": 8,
+  "canvas, version B with a site": 7, "canvas, a saved look": 19, "canvas, classic funnel": 7, "another theme picked": 9,
+  "canvas, the funnel's own theme picked": 9, "a theme not saved yet": 8, "a theme not saved yet, with looks": 8, "pop-up": 7,
+  "pop-up, canvas": 7, "pop-up, canvas, two buttons, mode not sent": 8, "header being edited": 7, "header being edited, canvas, a site": 7,
+  "registration": 8, "registration, canvas": 8, "Checkout": 8, "Checkout, canvas": 10, "Checkout, canvas, an unknown offer": 10,
   "Checkout, alone, canvas": 1, "Play, version A": 9, "Play, version B, Checkout": 11, "Play, classic funnel": 9, "Play, no funnel": 0,
-  "Play, a theme picked": 1, "sample answers hide a part": 14, "a chosen state": 10,
+  "Play, a theme picked": 1, "sample answers hide a part": 8, "a chosen state": 4,
 };
 
 
