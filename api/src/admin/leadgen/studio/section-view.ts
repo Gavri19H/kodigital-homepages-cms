@@ -129,7 +129,7 @@ ${studioPanel} :is(label,legend,.form-label,.lg-insp-label,.lg-choice-cell-label
  font:600 10.5px/1.45 var(--insp-font);color:#6B7486;text-transform:none;letter-spacing:normal}
 ${studioPanel} :is(.form-label,legend,.form-group>label,.studio-title-row){margin:var(--setting-gap) 0 var(--label-gap)}
 ${studioPanel} :is(.form-help,[data-look-note]){font:400 10.5px/1.45 var(--insp-font);color:#8A93A3}
-${studioPanel} :where(${notFolds})>summary{padding:0!important;font:600 11px/1.45 var(--insp-font)!important;color:#1B3A5C;cursor:pointer}
+${studioPanel} :where([data-insp-own],.builder-menu,[data-screen-timeline])>summary{padding:0!important;font:600 11px/1.45 var(--insp-font)!important;color:#1B3A5C;cursor:pointer}
 ${studioPartRoot} [data-insp-funnel-pick]>select,
 ${studioPanel} :is(select,textarea,input:not([type=radio],[type=checkbox],[type=color],[type=hidden],[type=range])){
  box-sizing:border-box;max-width:100%;min-width:0;min-height:0;height:auto;border:1px solid #E1E6EE;border-radius:7px;padding:6px 8px;background-color:white;font:400 11.5px/1.45 var(--insp-font)}
@@ -629,8 +629,8 @@ ${studioPanel} [data-timing-rows] [data-timing-part][aria-current=true]>[role=bu
 ${studioPanel} [data-timing-part][aria-current=true]>span:last-of-type{align-self:start;white-space:nowrap}
 ${studioPanel} [data-timing-part]:has(>[data-timing-alert]){row-gap:var(--control-gap);padding-bottom:4px}
 ${studioPanel} [data-timing-alert]{--refusal-gap:0px;grid-column:1/-1;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-${studioPanel} [data-part-start] [data-timing-wait]:has(>[data-timing-alert]){display:grid;grid-template-columns:auto 55px auto 1fr}
-${studioPanel} [data-part-start] [data-timing-wait]:has(>[data-timing-alert]):has(>[data-here-dot]){grid-template-columns:auto auto 55px auto 1fr}
+${studioPanel} [data-part-start] [data-timing-wait]:has(>[data-timing-alert]){display:grid;grid-template-columns:auto 68px auto 1fr}
+${studioPanel} [data-part-start] [data-timing-wait]:has(>[data-timing-alert]):has(>[data-here-dot]){grid-template-columns:auto auto 68px auto 1fr}
 ${studioPanel} [data-timing-wait]>[data-timing-alert]{grid-area:2/-4/3/-1}
 [data-start-bar]{display:none}
 [data-builder-studio][data-timing-view] [data-timing-starts]{display:none}
@@ -691,7 +691,6 @@ ${studioPanel} [data-insp-list] li>.studio-pair>button{margin:0!important}
 ${studioPanel} [data-insp-list] li>.studio-pair:has(>input:only-of-type[data-insp-values])>:is([data-l1-value-button],[data-l1-format-button]){grid-row:2}
 ${studioPanel} [data-insp-list] li>.studio-pair>[data-l1-preview-for]{grid-column:1/-1;order:1;margin:0}
 ${studioPanel} [data-insp-list] li>.studio-pair>input[type=text]:only-of-type{flex:1 0 100%}
-${studioPanel} [data-insp-tab] input[type=number]:has(+span:not([hidden])){width:55px!important;flex:0 0 55px}
 ${studioPanel} [data-insp-form=joined]>label:has(>input[type=radio]){text-align:center}
 ${studioPanel} [data-insp-form=joined]>label:has(>input[type=radio]:checked) :is(span,b){color:white!important;font:inherit!important}
 ${studioPanel} [data-fold-items] table>caption,${studioPanel} [data-address-fieldset-block] :is([data-address-preset-plain],[data-address-add]){display:none!important}
@@ -700,7 +699,6 @@ ${studioPartRoot} [data-insp-entry=part-contact] .studio-rules-always-row{backgr
 [data-builder-studio] .studio-cell-inspector:has([data-insp-entry]:not([hidden])){padding-block:10px}
 ${studioPanel} [data-insp-lock]:not([hidden]){display:block;margin-top:4px!important}
 ${studioPartRoot} [data-insp-entry=part-checkout] [data-insp-lock]>span+button{margin-left:6px!important}
-${studioPanel} [data-insp-tab] input[type=number]{width:55px!important;min-width:0!important;min-height:0!important;max-width:100%;padding:2px 4px!important;border-radius:5px!important;font-weight:700!important}
 ${studioPanel} :is([data-l1-box-chips],[data-l1-box-chips] *,[data-l1-chip]){font-size:11.5px!important}
 ${studioPanel} :is(label,[data-section-reference])>[data-l1-box-chips]{padding:6px 8px;font:400 11.5px/1.45 var(--insp-font);color:#1A1F36;overflow-wrap:anywhere}
 ${studioPanel} [data-l1-box-chips]>span{background:#EFEAFF!important;color:#5B3FD6!important}

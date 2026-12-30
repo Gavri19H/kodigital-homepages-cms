@@ -92,6 +92,7 @@ export const INLINE_PLAN = String.raw`
     remove(dialog);
     dialog = inline;
     var reports = append(card, 'details');
+    reports.setAttribute('data-plan-names', '');
     append(reports, 'summary', 'Names in reports');
     view.querySelectorAll('[data-insp-control^="scr-event-plan/grid/screen-names"],[data-insp-control^="scr-event-plan/grid/question-names"]').forEach(function (row) {
       reports.appendChild(row);

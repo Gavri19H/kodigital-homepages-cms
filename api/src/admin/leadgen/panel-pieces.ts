@@ -21,15 +21,26 @@ const foldPlaces = [
   "#lg-quote-editor .lg-tpl2-right .lg-el-fold",
   `[data-builder-studio] [data-insp-root] :is([data-insp-entry^=part-],[data-insp-entry=section-settings]) details:not(${notFolds})`,
   "[data-builder-studio] [data-insp-root]>[data-insp-developer]",
+  ".lg-fs-fold",
+  "[data-l12-part=ab-names]>details",
+  "[data-plan-names]",
+  "[data-insp-entry*=offer] .lg-advanced-drawer",
 ];
 const fold = `[data-builder] :is(${foldPlaces.join(",")})`;
 // The More of an answer stands in a row with its arrows: no line and no space of its own.
 const inRow = "[data-answer-more]";
 
 // Rows that open an item, distinct from groups of settings.
-const entry = "[data-builder] :is(#lg-quote-editor .lg-el-entry, [data-entry-fields], .l11-connect-row, [data-flow-row], [data-progress-step])";
-const unit = "[data-builder] :is(#lg-quote-editor .lg-el-unit, .lg-themes .lg-el-unit, [data-look-control=number], [data-insp-unit])";
-const number = "[data-builder] :is([data-part-start], [data-timing-wait], [data-screen-timeline], [data-insp-entry=part-checkout], [data-insp-entry=part-popup], [data-part-px]) input[type=number]";
+const entry = "[data-builder] :is(#lg-quote-editor .lg-el-entry, [data-entry-fields], .lg-progress-step, details[data-open-row])";
+// A row of a table that opens the row under it.
+const entryLine = "[data-builder] #lg-quote-editor tr[data-open-row]";
+const unit = "[data-builder] :is(#lg-quote-editor .lg-el-unit, .lg-themes .lg-el-unit, [data-look-control=number])";
+const numberPlaces = [
+  "[data-builder-studio] :is([data-insp-tab],[data-timing-wait],[data-screen-timeline])",
+  "#lg-quote-editor [data-insp-root] [data-insp-entry=fn-values]",
+  "#lg-quote-editor [data-insp-root] [data-insp-entry=fn-visits]",
+];
+const number = `[data-builder] :is(${numberPlaces.join(",")}) input[type=number]`;
 const switches = [
   "#lg-quote-editor .lg-el-switch",
   "[data-studio-switches]>button[role=switch]",
@@ -40,6 +51,9 @@ const switches = [
   "[data-insp-entry*=rule] label:has(>input[role=switch])",
   "[data-insp-entry*=offer] label:has(>input[role=switch])",
   "[data-insp-entry=part-picture] label:has(>input[role=switch])",
+  "[data-insp-entry=fn-board] label:has(>input[role=switch])",
+  // Here the name stands beside the slot of its switch: the row is the control round both.
+  ":is([data-insp-entry=theme-progress],[data-insp-entry*=offer],[data-insp-entry=part-checkout]) [data-insp-type=toggle]:has(>.form-label+[data-insp-widget-slot] input[role=switch])",
 ];
 const sw = `[data-builder] :is(${switches.join(",")}):not([hidden])`;
 export const panelPieces = `
@@ -50,15 +64,22 @@ ${entry}>summary::before,${fold}>summary::before{content:none!important}
 ${entry}>summary:hover{background:var(--a-tint);box-shadow:none}
 ${entry}>summary::after{content:"▸"!important;margin-left:auto;color:#6B7688;font-size:10px}
 ${entry}[open]>summary::after{content:"▾"!important}
+${entryLine}{height:32px}
+${entryLine}>*{padding-block:0!important;border-bottom:1px solid #EEF1F6!important;box-shadow:none!important}
+${entryLine}+tr>*{box-shadow:none!important}
+[data-builder] [data-l12-screen]:has(>[data-open-row]){border-bottom:0!important}
 ${unit}{display:inline-flex;align-items:center;gap:4px;flex:none;box-sizing:border-box;width:68px!important;border:1px solid #D6DDE8;border-radius:7px!important;padding:0 5px 0 8px;background:white;color:#6B7688;font:400 11.5px/1.45 var(--a-font)}
 ${unit}:focus-within{outline:2px solid var(--a-navy)}
 ${unit}>input[type=number]{flex:1;width:0!important;min-width:0!important;border:0!important;padding:6px 0!important;background:transparent;font:400 12px/1.45 var(--a-font)!important}
-${number}{box-sizing:border-box;width:68px;border-radius:7px;font-weight:400;padding:6px 5px 6px 8px}
+${number}{box-sizing:border-box;width:68px;min-width:0;min-height:0;max-width:100%;border-radius:7px;font-weight:400;padding:6px 5px 6px 8px}
 ${sw}{display:flex!important;align-items:center;justify-content:space-between;gap:6px;width:100%;min-height:30px!important;box-sizing:border-box;padding:0!important;margin:0!important;border-bottom:1px solid #EEF1F6!important;grid-column:1/-1}
 ${sw}>.form-label,${sw}>span:first-child:not([data-look-input]){order:-1;flex:1!important;margin:0}
 ${sw}>:is(input,[data-look-input]){order:2;margin:0}
 ${sw} [data-look-control=toggle],${sw}[role=switch]::after{content:"";appearance:none;flex:none;width:26px!important;height:15px!important;padding:0!important;border:0!important;border-radius:999px!important;background:radial-gradient(circle at 7.5px 50%,white 5.5px,transparent 6px) #CFD6E1!important}
 ${sw} [data-look-control=toggle]:checked,${sw}[aria-checked=true]::after{background:radial-gradient(circle at 18.5px 50%,white 5.5px,transparent 6px) #1B3A5C!important}
+${sw}[data-insp-type=toggle]>.form-label{color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+${sw}>[data-insp-widget-slot]{display:flex;flex:none;width:auto;min-height:0;padding:0!important;margin:0!important}
+${sw}>[data-insp-widget-slot]>label{width:auto!important;min-height:0!important;border:0!important}
 ${sw}[data-part-hidden]{margin-top:9px!important}
 [data-builder-studio] [data-insp-root] [data-insp-entry]>.studio-tabs{margin-inline:0!important;padding-inline:0!important}
 [data-builder-studio] .studio-resize-handle{right:-13px}

@@ -127,7 +127,7 @@ export const ROWS_LIST = String.raw`
   function drawLine(connector) {
     var open = connector.id === openId;
     var line = make('tbody', { 'data-l11-card': connector.id });
-    var row = line.appendChild(make('tr'));
+    var row = line.appendChild(make('tr', { 'data-open-row': '' }));
     var head = row.appendChild(make('th', { scope: 'row' })).appendChild(make('button', { type: 'button', 'data-l11-edit': '', 'aria-expanded': String(open), title: connector.name }));
     head.appendChild(make('span', { 'data-l11-name': '' }, connector.name));
     var kind = kindName(choiceFor(connector));

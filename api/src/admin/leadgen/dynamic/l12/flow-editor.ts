@@ -176,6 +176,7 @@ export const flowEditorScript = `(function () {
   function screen(row) {
     if (row.querySelector('details')) return;
     var details = document.createElement('details');
+    details.setAttribute('data-open-row', '');
     var summary = document.createElement('summary');
     var name = row.querySelector('[data-l12-screen-name]');
     name.title = name.textContent;
