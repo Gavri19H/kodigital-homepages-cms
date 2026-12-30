@@ -1,7 +1,10 @@
-import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { transformSync } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { chromium, type Page } from "playwright";
+import * as layout from "../src/admin/templates/layout";
 import { miniDocument } from "./helpers/mini-dom";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
@@ -151,6 +154,27 @@ it("replaces exactly the 62 listed arms in place, with equal weight", () => {
   }
 });
 
+const writers: [string, string, string, ...string[]][] = [
+  ["looks-copy/studio", "setHereOpen", "root"],
+  ["ui-section-studio", "setNoticeHidden", "notice|strip", "studio/section-view"],
+  ["inspector/studio-panel", "setPanelOpen", "panel"],
+  ["studio/frame-element", "setFrameOpen", "frameElementPanel"],
+  ["inspector/engine", "setEntryVisible", "entry|panel|next", "studio/section-view", "inspector/studio-records"],
+  ["inspector/fixed-mark", "setOtherTab", "tab|el|nextTab|section\\(\\w+\\)", "inspector/engine", "inspector/studio-records", "inspector/layout"],
+];
+it.each(writers)("%s uses only %s to write state", (file, setter, receivers, ...related) => {
+  const read = (path: string) => readFileSync(new URL("../src/admin/leadgen/" + path + ".ts", import.meta.url), "utf8");
+  const tabs = setter === "setOtherTab";
+  const source = [file, ...related].map(read).join("\n");
+  const body = new RegExp("^( *)function " + setter + "\\([^]*?^\\1}", "m");
+  const hidden = String.raw`\b(?:${receivers})\s*(?:\.\s*hidden\s*=(?!=)|\[\s*['"]hidden['"]\s*\]\s*=|\.(?:set|remove|toggle)Attribute\(\s*['"]hidden['"])`;
+  const writes = new RegExp(hidden + (tabs ? "|\\.(?:set|remove|toggle)Attribute\\(\\s*['\"]aria-selected['\"]" : ""), "g");
+  const outside = (text: string) => text.replace(body, "").match(writes) ?? [];
+  expect(outside(source)).toEqual([]);
+  expect(source.match(body)?.[0].match(writes)).toHaveLength(tabs ? 2 : 1);
+  expect(outside(source + "\n" + receivers.split("|")[0] + ".hidden = true;")).toHaveLength(1);
+});
+
 let kit: Awaited<ReturnType<typeof openKit>>;
 let saved: string, quote: string, funnel: string, product: string;
 beforeAll(async () => {
@@ -183,13 +207,32 @@ async function html(path: string) {
 
 const marks = ["data-lg-editor", "data-here-open", "data-live-notice", "data-funnel-open",
   "data-frame-open", "data-no-entry", "data-entry-developer", "data-other-tab"];
-it("serves only the initial marks for each page, including cached entries", async () => {
-  for (const path of [saved, "sections/new", "developer?section=" + saved.split("/")[1], quote,
+it("preserves c8b806d37 layout bytes without an editor kind and serves only each page’s initial marks", async () => {
+  // Replay the actual page inputs through both layouts. Developer reuses Studio,
+  // so omit its editor kind for the byte comparison and check it separately below.
+  const source = execFileSync("git", ["show", "c8b806d37:api/src/admin/templates/layout.ts"], { encoding: "utf8" });
+  const old: typeof layout = runInNewContext(transformSync(source, { loader: "ts", format: "cjs" }).code + "\nmodule.exports", { module: {} });
+  const standalone = vi.spyOn(layout, "adminStandalonePage"), admin = vi.spyOn(layout, "adminLayout");
+  const developer = "developer?section=" + saved.split("/")[1];
+  for (const path of [saved, "sections/new", developer, quote,
     saved + "?inspector=1", "sections/new?inspector=1", quote + "?inspector=1",
+    "quotes/new?inspector=1", "sections?inspector=1", "quotes?inspector=1", developer + "&inspector=1",
     "themes?embed=1", product, "sections", "quotes", "dyn/l8/offers", saved]) {
-    const studio = [saved, "sections/new"].includes(path) || path.startsWith("developer?");
+    const studio = [saved, "sections/new", developer].includes(path);
     const editor = studio ? "studio" : path === quote ? "quote" : "";
+    standalone.mockClear();
+    admin.mockClear();
     const page = await html(path);
+    expect(standalone.mock.calls.length + admin.mock.calls.length, path).toBe(1);
+    const options = standalone.mock.calls[0]?.[0];
+    if (options) {
+      const { leadgenEditor, ...plain } = options;
+      expect(leadgenEditor, path).toBe(editor || undefined);
+      const actual = leadgenEditor ? layout.adminStandalonePage(plain) : standalone.mock.results[0]!.value;
+      expect(actual === old.adminStandalonePage(plain), path).toBe(true);
+    } else {
+      expect(page === old.adminLayout(admin.mock.calls[0]![0]), path).toBe(true);
+    }
     const doc = page.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
     const body = doc.match(/<body [^>]*>/)![0];
     expect(body.includes("data-area="), path).toBe(true);
@@ -216,6 +259,8 @@ it("serves only the initial marks for each page, including cached entries", asyn
     const found = doc.match(new RegExp("\\b(?:" + marks.join("|") + ")\\b", "g")) ?? [];
     expect(found.sort(), path).toEqual(expected.sort());
   }
+  standalone.mockRestore();
+  admin.mockRestore();
 }, 60_000);
 
 it("keeps an entry's developer link and avoids rewriting unchanged marks", () => {
@@ -295,12 +340,22 @@ async function compare(page: Page, step: string, ...plants: Plant[]) {
       }).map(pair => pair.id);
     }
     const actual = differences();
-    const planted = plants.map(([name, how, , value]) => {
+    // These four rules suppress a duplicate. Check its own display even in a folded rail.
+    const targets: Record<number, string> = {
+      155: ".studio-funnel [data-insp-screen=existing-funnels]",
+      471: "[data-insp-entry]:not([hidden])",
+      39: "[data-insp-developer]", 40: "[data-insp-developer]",
+    };
+    const planted = plants.map(([name, how, id, value]) => {
       const node = doc.querySelector(owners[name]);
       const before = node.getAttribute(name);
+      const target = targets[id] && doc.querySelector(targets[id]);
+      const suppressed = () => (globalThis as any).getComputedStyle(target).display === "none";
+      if (targets[id] && suppressed() !== (how === "never written")) throw Error(name + " wrong initial display");
       try {
         if (how === "never written") node.removeAttribute(name);
         else node.setAttribute(name, value ?? "");
+        if (targets[id] && suppressed() !== (how === "never cleared")) throw Error(name + " did not change display");
         return differences();
       } finally {
         if (before === null) node.removeAttribute(name);
@@ -386,22 +441,35 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("fixed
     it(name, async () => {
       const page = await kit.open(width);
       try { await run(page); } finally { await page.context().close(); }
-    }, 70_000);
+    }, 45_000);
   }
 
-  journey("Section, tabs, Different here, nested Back, deletion and undo", async page => {
-    await openPage(page, saved + "?tab=content&funnel=" + funnel, openEntry("section-settings"),
-      ["data-lg-editor", "never written", 109], ["data-here-open", "never cleared", 21],
-      ["data-no-entry", "never cleared", 463], ["data-entry-developer", "never cleared", 39],
-      ["data-other-tab", "never cleared", 40]);
+  journey("Q14 — Timing hides Advanced, Content restores it without a developer clone", async page => {
+    await openPage(page, saved + "?tab=content", openEntry("section-settings"));
     await press(page, tab("Timing"));
     await compare(page, "Timing", ["data-other-tab", "never written", 40]);
     await press(page, tab("Content"));
-    await compare(page, "Content");
+    await compare(page, "Content", ["data-other-tab", "never cleared", 40]);
+  });
+
+  journey("Q13 — a part's developer link hides Advanced only while that entry is open", async page => {
+    await openPage(page, saved + "?tab=content", openEntry("section-settings"));
+    await page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.select("q_choice"));
+    await page.locator(openEntry("part-choice") + " [data-developer-link]").waitFor({ state: "attached" });
+    await compare(page, "part on Content", ["data-entry-developer", "never written", 39]);
+    await page.evaluate(() => (globalThis as any).__studio.openSection("Content"));
+    await compare(page, "Section again", ["data-entry-developer", "never cleared", 39]);
+    await page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.select("q_choice"));
+    await compare(page, "return to the clone", ["data-entry-developer", "never written", 39]);
+  });
+
+  journey("Section, Different here, nested Back, deletion and undo", async page => {
+    await openPage(page, saved + "?tab=content&funnel=" + funnel, openEntry("section-settings"),
+      ["data-lg-editor", "never written", 109], ["data-here-open", "never cleared", 21],
+      ["data-no-entry", "never cleared", 463]);
     const select = () => page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.select("q_choice"));
     await select();
-    await page.locator(openEntry("part-choice") + " [data-developer-link]").waitFor({ state: "attached" });
-    await compare(page, "choice", ["data-entry-developer", "never written", 39], ["data-here-open", "never written", 22]);
+    await compare(page, "choice", ["data-here-open", "never written", 22]);
     await press(page, tab("Style"));
     const role = page.locator(here + " select[data-here-role]:enabled");
     await role.waitFor({ state: "attached" });
@@ -445,28 +513,35 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("fixed
     await valueWindow(page);
   });
 
-  journey("frame elements, Screen settings and linked offers with late replies", async page => {
-    await openPage(page, saved + "?tab=content", openEntry("section-settings"), ["data-frame-open", "never cleared", 471]);
-    // Supply the region hit targets independently of the fixture's optional branding.
-    const pickRegion = async (region: string) => {
-      await page.evaluate(region => {
-        const doc = (globalThis as any).document;
-        const hit = doc.createElement("span");
-        hit.dataset.frameRegion = region;
-        doc.getElementById("lg-studio-canvas").appendChild(hit);
-        hit.click();
-        hit.remove();
-      }, region);
-      expect(await page.locator("[data-frame-panel]:not([hidden])").getAttribute("data-frame-element")).toBe(region === "logo" ? "header" : region);
-      await compare(page, region, ["data-frame-open", "never written", 471]);
-    };
+  // Supply the region hit targets independently of the fixture's optional branding.
+  async function pickRegion(page: Page, region: string) {
+    await page.evaluate(region => {
+      const doc = (globalThis as any).document;
+      const hit = doc.createElement("span");
+      hit.dataset.frameRegion = region;
+      doc.getElementById("lg-studio-canvas").appendChild(hit);
+      hit.click();
+      hit.remove();
+    }, region);
+    expect(await page.locator("[data-frame-panel]:not([hidden])").getAttribute("data-frame-element")).toBe(region === "logo" ? "header" : region);
+    await compare(page, region, ["data-frame-open", "never written", 471]);
+  }
+
+  journey("Q12 — a frame hides entries until Screen settings opens", async page => {
+    await openPage(page, saved + "?tab=content", openEntry("section-settings"));
     for (const region of ["header", "logo", "progress", "footer"]) {
-      await pickRegion(region);
+      await pickRegion(page, region);
       if (region !== "footer") {
         await press(page, "[data-frame-screen]");
-        await compare(page, "Screen settings from " + region);
+        await compare(page, "Screen settings from " + region, ["data-frame-open", "never cleared", 471]);
       }
     }
+    await page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.select("q_title"));
+    await compare(page, "part closes footer", ["data-frame-open", "never cleared", 471]);
+  });
+
+  journey("linked offers with late replies and a covered frame", async page => {
+    await openPage(page, saved + "?tab=content", openEntry("section-settings"));
     await press(page, '.studio-funnel [data-insp-screen="screen-settings"]');
     await page.locator(openEntry("screen-settings")).waitFor({ state: "attached" });
     await compare(page, "Screen settings", ["data-funnel-open", "never cleared", 159]);
@@ -488,7 +563,7 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("fixed
     await page.evaluate(() => (globalThis as any).replies.splice(0).forEach((reply: any) => reply({ offer: "old", productOffer: "late" })));
     expect(await page.locator(panel + " iframe").count()).toBe(0);
     await compare(page, "late replies");
-    await pickRegion("header");
+    await pickRegion(page, "header");
     await press(page, offer);
     expect(await page.locator("[data-frame-panel]:not([hidden])").count()).toBe(1);
     await compare(page, "offer covers the open frame", ["data-frame-open", "never written", 471]);
@@ -504,7 +579,7 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("fixed
     await compare(page, "part closes panel");
   });
 
-  journey("zero to live, refresh failure, Save for all, Cancel and Edit a copy", async page => {
+  journey("Q7 — live notice hides Usage & locks through refresh failure, Cancel and Edit a copy", async page => {
     const usage = await kit.send("GET", "/" + saved.replace("/edit", "/usage"));
     expect(usage.live_funnels).toBeGreaterThan(0);
     let mode = "zero";
@@ -542,7 +617,7 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("fixed
     await press(page, dialog + " [data-insp-save-cancel]");
     await page.locator(dialog).waitFor({ state: "detached" });
     expect(await page.locator(notice).count()).toBe(1);
-    await compare(page, "Cancel restores hidden original");
+    await compare(page, "Cancel restores hidden original", ["data-live-notice", "never cleared", 155]);
     expect(await refresh("live")).toBe(true);
     await compare(page, "live again");
     await page.locator("#lg-section-save").click();
@@ -566,6 +641,8 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("fixed
   });
 
   journey("unsaved section, unlinked screen, failed boot and ordinary product picker", async page => {
+    await openPage(page, "developer?section=" + saved.split("/")[1], active);
+    expect(await page.locator("[data-insp-developer]").count()).toBe(0);
     await openPage(page, "sections/new?tab=content", openEntry("section-settings"));
     expect(await page.locator("[data-insp-developer]").count()).toBe(0);
     await press(page, '.studio-funnel [data-insp-screen="screen-settings"]');
