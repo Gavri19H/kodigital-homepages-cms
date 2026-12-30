@@ -481,11 +481,15 @@ it.each([
       await openParents(toggle);
       await toggle.uncheck();
     } else {
-      if (control === "mode") page.once("dialog", dialog => dialog.accept());
       // The Content row drives the vehicle widget. Its original asks group is hidden in Answers come from.
       const selector = control === "mode" ? "[data-checkout-mode]"
         : control.endsWith("answers-come-from") ? "[data-vehicle-source-group]" : '[data-insp-control="' + part + '/' + control + '"]';
       await studioControl(panel.locator(selector)).pick(label);
+      if (control === "mode") {
+        const confirm = page.getByRole("dialog", { name: "Switch to One-tap?", exact: true });
+        await confirm.getByRole("button", { name: "Switch", exact: true }).click();
+        await screen(confirm).toBeHidden();
+      }
     }
     if (!await panel.locator('[data-insp-tab="Style"]').isVisible()) await editor.tab("Style");
     // Changing entry can keep the same primary role. Require a fresh plan even then.

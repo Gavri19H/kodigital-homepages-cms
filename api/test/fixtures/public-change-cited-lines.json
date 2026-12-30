@@ -169,7 +169,9 @@
     "`INSERT INTO leadgen_offer_placements (public_id, offer_id, placement_id, label, is_default)"
   ],
   "POST /api/admin/leadgen/offers/:id/payload-schemas": [
-    "const remapped = await rewriteAnswerMapPaths(c.env.DB, row.id, body[\"renamed_paths\"]);",
+    "body[\"renamed_paths\"],",
+    "...mappingMove(db, offer.id, publicId, renames),",
+    "UPDATE leadgen_section_answer_maps AS m SET offer_payload_field_path = (",
     "`SELECT section_id, COALESCE(MAX(id), 0) AS v"
   ],
   "POST /api/admin/leadgen/offers/:id/payload-schemas/from-example": [

@@ -801,8 +801,10 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])(browse
     ] }]);
     const section = data.sections[0]!;
     // One eligible destination would copy immediately, bypassing the choice.
+    const destinations: string[] = [];
     for (const funnel_name of ["North", "South"]) {
       const target = await kit.send("POST", "/quotes/" + data.id + "/funnels", { funnel_name });
+      destinations.push(target.variants[0].public_id);
       await kit.send("PUT", "/variants/" + target.variants[0].public_id, { pages: [{ slots: [{ kind: "fixed", section_id: section }] }] });
     }
     await markOlderEngine(kit.database as Parameters<typeof markOlderEngine>[0], data.funnel);
@@ -823,8 +825,11 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])(browse
     expect(await page.locator(notice + "[hidden]").count()).toBe(1);
     await compare(page, "refused before picking a copy", ["data-live-notice", "never cleared", 155]);
     await copy.click();
-    const choices = page.locator(notice + ":not([hidden]) [data-insp-copy-picker]:not([hidden]) [data-insp-copy-variants] button");
-    expect(await choices.count()).toBe(2);
+    const chooser = page.getByRole("dialog", { name: "Edit a copy" }).locator("select[data-personal-list]");
+    await chooser.waitFor();
+    expect(await page.locator(notice + ":not([hidden])").count()).toBe(1);
+    const choices = await chooser.locator("option").evaluateAll(options => options.map((o: any) => o.value));
+    expect(choices.sort()).toEqual(destinations.sort());
     await compare(page, "funnel choice replaces Existing funnels", ["data-live-notice", "never written", 155]);
   });
 
@@ -853,11 +858,24 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])(browse
     await openPage(page, quote, "[data-funnel-kebab]");
     await page.locator("[data-funnel-col]", { hasText: "Second way" }).first().locator("[data-funnel-kebab]").click();
     await compare(page, "board menu");
-    await page.locator('[data-board-menu="funnel"] [data-menu-action="delete"]').click();
-    await page.locator("[data-board-guard]").waitFor();
+    const remove = page.locator('[data-board-menu="funnel"] [data-menu-action="delete"]');
+    const question = page.locator("body > dialog.studio-confirm[open]");
+    await remove.click();
+    await question.waitFor();
+    await compare(page, "confirm deletion");
+    await question.getByRole("button", { name: "Cancel", exact: true }).click();
+    await question.waitFor({ state: "detached" });
+    await compare(page, "cancel deletion");
+    // T453 uses the board guard only for a refusal. The default funnel cannot be deleted.
+    await page.locator("[data-funnel-col].is-default [data-funnel-kebab]").click();
+    await remove.click();
+    await question.getByRole("button", { name: "Delete", exact: true }).click();
+    const guard = page.locator("[data-board-guard]");
+    await guard.getByText("Make another funnel the default first.", { exact: true }).waitFor();
     await compare(page, "board guard");
-    await press(page, "[data-board-guard-close]");
-    await compare(page, "cancel guard");
+    await guard.locator("[data-board-guard-close]").click();
+    await guard.waitFor({ state: "hidden" });
+    await compare(page, "close guard");
     for (const place of ["templates", "dyn-variables", "builder", "themes"] as const) {
       for (const button of pressesTo(place)) {
         await press(page, button);
@@ -871,20 +889,26 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])(browse
     });
     await compare(page, "choose theme");
     await press(page, "#lg-theme-preset-apply:enabled");
-    await page.locator("dialog[data-lg-own-values]").waitFor();
-    await compare(page, "own values", ["data-lg-editor", "never written", 55]);
-    await page.locator("dialog[data-lg-own-values]").getByText("Cancel").click();
+    await question.getByText("Keep this funnel's own values on the new theme?", { exact: true }).waitFor();
+    expect(await question.locator(".studio-confirm-items").innerText()).toBe("Accent");
+    await compare(page, "own values", ["data-lg-editor", "never written", 502]);
+    await question.getByRole("button", { name: "Cancel", exact: true }).click();
+    await question.waitFor({ state: "detached" });
     await compare(page, "cancel theme");
-    // The board's own guard is nested. The theme-copy guard mounts on body,
-    // and the older template menu only mounts in classic. Exercise the child
-    // combinators here with both target shapes on the builder sheet.
+    // T367 removed data-lg-own-values from the editor dialog. Keep testing the
+    // older dialog and its backdrop alongside the body-mounted guard and menu.
     await page.evaluate(() => {
-      (globalThis as any).document.body.insertAdjacentHTML("beforeend",
+      const body = (globalThis as any).document.body;
+      body.insertAdjacentHTML("beforeend",
+        '<dialog data-lg-own-values><p>Keep own values?</p><div class="lg-board-guard-foot">' +
+        '<button class="btn-primary">Keep them</button></div></dialog>' +
         '<div hidden class="lg-tpl2-tpl-menu"><button>Rename</button></div>' +
         '<div hidden class="lg-board-guard"><div class="lg-board-guard-panel"><div class="lg-board-guard-body"></div>' +
         '<div class="lg-board-guard-foot"><button class="btn-primary">Continue</button></div></div></div>');
+      body.querySelector("dialog[data-lg-own-values]").showModal();
     });
-    await compare(page, "body-mounted guard and menu");
+    await compare(page, "body-mounted dialog, guard and menu", ["data-lg-editor", "never written", 55]);
+    await page.locator("dialog[data-lg-own-values]").evaluate((el: any) => el.remove());
     await valueWindow(page);
   });
 });

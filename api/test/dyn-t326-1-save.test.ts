@@ -89,7 +89,7 @@ async function trial(s: Stage, i: number, width: number, action: Action) {
       await settle(p);
       const all = p.getByRole("button",{name:"Save for all",exact:true});
       if (await all.isVisible()) await all.click();
-      await p.waitForTimeout(1200);
+      await line(p,"Changed in another window. Copy your change, reload, then save again.").first().waitFor();
       equal("second window retained",state(),remote);
       equal("first window retains draft",await draft(p),typed);
       equal("stale Save cannot succeed",wire.asked.some(r => r.status >= 200 && r.status < 300),false);
@@ -115,16 +115,18 @@ async function trial(s: Stage, i: number, width: number, action: Action) {
     } else if (action === "lost") {
       wire.way = "lost";
       const originalPage = await p.locator("html").elementHandle();
+      const msg = line(p,"Save not confirmed. Try again.");
+      const saved = waitForSectionSaved(p, 15000);
       await button.click();
       const all = p.getByRole("button",{name:"Save for all",exact:true});
       await settle(p);
       if (await all.isVisible()) await all.click();
-      await p.waitForTimeout(1200);
+      await Promise.any([saved, msg.first().waitFor()]);
       // A successful read reloads the editor. Its Save button starts a new edit.
-      if (await line(p,"Save not confirmed. Try again.").isVisible() &&
+      if (await msg.isVisible() &&
           await originalPage!.evaluate(e => e.isConnected).catch(() => false)) await button.click();
-      await p.waitForTimeout(1200);
-      equal("lost confirmation clears",await line(p,"Save not confirmed. Try again.").count(),0);
+      await saved;
+      equal("lost confirmation clears",await msg.count(),0);
     } else {
       let down = true;
       const trace: string[] = [];

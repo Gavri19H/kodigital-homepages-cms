@@ -83,17 +83,28 @@ async function compare(page: Page) {
     else sheet.textContent = repair;
     const unchanged = before === snapshot();
     sheet.textContent = "";
-    // Isolate the shared declaration even in the fixed job. Live lacks it, so add it there as a counterfactual.
-    const rule = [...doc.styleSheets].filter(s => !s.href).flatMap(s => [...s.cssRules]).find(r => r.selectorText === shared);
+    // Release 2 also wraps the shared bar on phones. Keep that protection in
+    // the snapshot above, then isolate the original nowrap overflow control.
+    const rules = [...doc.styleSheets].filter(s => !s.href).flatMap(s => [...s.cssRules]);
+    const mobile = rules.filter(r => r instanceof win.CSSMediaRule && win.matchMedia(r.conditionText).matches)
+      .flatMap(r => [...r.cssRules]).find(r => r.selectorText === shared && r.style.flexWrap === "wrap");
+    if (mobile) mobile.style.removeProperty("flex-wrap");
+    // The Developer rule must still work independently of the shared mobile rule.
+    if (style) sheet.textContent = repair;
+    const repairAlone = before === snapshot();
+    sheet.textContent = "";
+    const rule = rules.find(r => r.selectorText === shared);
     const was = rule?.style.flexWrap;
-    if (rule) rule.style.removeProperty("flex-wrap");
-    const off = boxes();
-    sheet.textContent = shared + "{flex-wrap:nowrap}";
+    if (!rule) sheet.textContent = shared + "{flex-wrap:nowrap}";
     const on = boxes();
+    if (rule) rule.style.removeProperty("flex-wrap");
+    sheet.textContent = "";
+    const off = boxes();
     sheet.remove();
     if (rule) rule.style.flexWrap = was;
+    if (mobile) mobile.style.flexWrap = "wrap";
     if (style) style.textContent = original;
-    return { actual, unchanged, on, off, foundRepair: !!style };
+    return { actual, unchanged, repairAlone, on, off, foundRepair: !!style, foundMobileWrap: !!mobile };
   }, { repair, shared });
 }
 
@@ -105,7 +116,7 @@ it.each([390, 1280, 360])("Developer tools at %ipx", async width => {
       mkdirSync(dir, { recursive: true });
       await page.screenshot({ path: dir + "/" + source + "-" + width + ".png" });
     }
-    const { actual, unchanged, on, off, foundRepair } = await compare(page);
+    const { actual, unchanged, repairAlone, on, off, foundRepair, foundMobileWrap } = await compare(page);
     console.log(JSON.stringify({ source, width, actual, sharedNowrapOnWithoutRepair: on, sharedNowrapOffWithoutRepair: off }));
     if (width === 1280) {
       expect(unchanged, "all header rectangles and computed properties").toBe(true);
@@ -116,6 +127,10 @@ it.each([390, 1280, 360])("Developer tools at %ipx", async width => {
     expect(actual.wrap).toBe("wrap");
     if (source === "candidate") {
       expect(foundRepair).toBe(true);
+      expect(foundMobileWrap).toBe(true);
+      expect(unchanged, "shared mobile rule alone keeps the header identical").toBe(true);
+      expect(repairAlone, "Developer rule alone keeps the header identical").toBe(true);
+      expect(on.wrap).toBe("nowrap");
       expect(on.scrollWidth).toBeGreaterThan(on.clientWidth);
       expect(off.wrap).toBe("wrap");
     }

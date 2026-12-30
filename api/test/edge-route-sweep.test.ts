@@ -6,6 +6,7 @@ import type { Env } from "../src/env";
 import worker, { honoFetch, PublicPage } from "../src/index";
 import { STEP_KEYS } from "../src/site-provisioning";
 import manifest from "./fixtures/public-change-manifest.json";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { addSite, createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -299,6 +300,43 @@ describe("public change manifest", () => {
       expect(manifest[route], route).toEqual({
         effect: "purges", proof: "edge-purge-leadgen-bundle-inputs.test.ts", reason: expect.any(String),
       });
+    }
+  });
+
+  it("saving a look proposal purges the changed funnel's quote immediately and queues its second purge", async () => {
+    const db = createDb();
+    try {
+      seedTenant(db);
+      const funnelId = leadgenId("lgf", 1);
+      await markNewerEngine(db, funnelId);
+      const bindings = sqliteEnv(db);
+      const { ctx } = ctxCapture();
+      const purgeTags = vi.fn(async (_tags: string[]) => ({ success: true, errors: [] }));
+      Object.assign(ctx, { exports: { PublicPage: { purgeTags } } });
+      const theme = { answer_card: { "box.corners.all": 8 } };
+      const body = JSON.stringify({ funnelId, proposal: { version: 1, parts: [], theme } });
+      const url = "https://localhost/api/admin/leadgen/looks/";
+      const headers = { "Content-Type": "application/json" };
+      const plan = await honoFetch(new Request(url + "plan", { method: "POST", headers, body }), bindings, ctx);
+      expect(plan.status).toBe(200);
+      const { version } = await plan.json() as { version: string };
+      expect(purgeTags).not.toHaveBeenCalled();
+      const save = await honoFetch(new Request(url + "proposal", {
+        method: "PUT", headers: { ...headers, "If-Match": version }, body,
+      }), bindings, ctx);
+      expect(save.status).toBe(200);
+      const row = db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(funnelId) as { theme_json: string };
+      expect(JSON.parse(row.theme_json).looks).toMatchObject(theme);
+      const tags = ["nf:" + siteId, "quote:" + siteId + ":" + leadgenId("lgq", 1), "snap:" + siteId];
+      expect(purgeTags.mock.calls.map(([sent]) => [...sent].sort())).toEqual([tags]);
+      const rows = db.prepare("SELECT action, status, payload FROM cache_purge_log WHERE site_id = ?")
+        .all(siteId) as { action: string; status: string; payload: string }[];
+      expect(rows).toEqual([{ action: "purge_tags_second", status: "pending", payload: expect.any(String) }]);
+      const payload = JSON.parse(rows[0]!.payload);
+      expect(payload.reason).toBe("leadgen.looks.copy");
+      expect(payload.tags.sort()).toEqual(tags);
+    } finally {
+      db.close();
     }
   });
 
