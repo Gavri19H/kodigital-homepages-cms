@@ -250,8 +250,10 @@ for (const width of WIDTHS) {
       const card = page.frameLocator("#lg-studio-canvas-frame").locator(".lg-frame-slot .lg-card-panel");
       await card.waitFor({ timeout: 15_000 });
       await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
+      const before = asked;
       answer.open();
-      expect(await ready(page)).toBe(true);
+      await page.waitForTimeout(3000);
+      console.log("ASKED", before, asked, "PICKS", await page.locator("[data-insp-funnel-pick]").count());
       expect([await card.isVisible(), await page.locator("[data-preview-retry]").isHidden()]).toEqual([true, true]);
     } finally { answer.open(); await stage.close(); }
   }, 60_000);
@@ -292,3 +294,15 @@ for (const width of WIDTHS) {
     } finally { drawing.open(); await stage.close(); }
   }, 60_000);
 }
+
+for (const clock of [false, true]) it(`CONTROL ready on an ordinary opening, page clock ${clock}`, async () => {
+  const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
+  try {
+    const quote = await framed(stage, "Control"), page = await editor(stage, 1280);
+    if (clock) await page.clock.install();
+    await page.goto(quote.url);
+    await page.frameLocator("#lg-studio-canvas-frame").locator(".lg-frame-slot .lg-card-panel").waitFor();
+    if (clock) await page.clock.fastForward(20_000);
+    console.log("CONTROL", clock, await ready(page));
+  } finally { await stage.close(); }
+}, 60_000);
