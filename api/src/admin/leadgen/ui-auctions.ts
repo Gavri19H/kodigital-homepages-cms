@@ -2439,7 +2439,7 @@ ${builder ? SEND_TAGGED : ""}  function val(id) { var el = byId(id); return el ?
 
   // dirty tracking on any input/change within the editor
   function markAuctionDirty(event) {
-    if (!event.target.closest('#lg-frr-root')) { markDirty(); }
+    if (!event.target.closest('#lg-frr-root, #lg-frr-quote, #lg-frr-funnel, #lg-frr-variant')) { markDirty(); }
   }
   root.addEventListener('input', markAuctionDirty);
   root.addEventListener('change', markAuctionDirty);
