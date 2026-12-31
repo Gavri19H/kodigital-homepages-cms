@@ -189,6 +189,7 @@ for (const [i, width] of WIDTHS.entries()) describe("piece " + (4 + i), () => {
     const actions = await cards();
     await actions.locator("[data-picture-library]").first().evaluate((e:any) => e.click());
     await picker().waitFor();
+    await picker().getByRole("tab",{name:"Size and crop"}).click();
     const hand = picker().locator("[data-crop-hand]:visible").first();
     expect(await hand.isVisible() && await hand.isEnabled(), "Opened answer Library, expected enabled Crop by hand for this picture").toBe(true);
     await hand.click();
