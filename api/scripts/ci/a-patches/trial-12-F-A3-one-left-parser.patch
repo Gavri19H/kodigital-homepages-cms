@@ -1,0 +1,16 @@
+diff --git a/api/test/helpers/dyn-t181-page.ts b/api/test/helpers/dyn-t181-page.ts
+index dffc0f2..fb44648 100644
+--- a/api/test/helpers/dyn-t181-page.ts
++++ b/api/test/helpers/dyn-t181-page.ts
+@@ -134,9 +134,9 @@ export async function typeSavedValue(p: Page, label: string, value: string) {
+ export const NAMES = ["Price country", "Country", "Currency", "Plan", "Label"];
+ export type Group = [answer: string, sets: string[], odd?: string[]];
+ /** ‘When picked, set’ as a person reads it: one group per answer, only the boxes with something in them. */
+-export const groups = (p: Page): Promise<Group[]> => visible(p, `${PANEL} fieldset`).evaluateAll((l: any[], names: string[]) => l.filter(f => /^\s*".*"\s*$/.test(f.querySelector("legend")?.textContent ?? "")).map(f => {
++export const groups = (p: Page): Promise<Group[]> => visible(p, `${PANEL} [data-l2=sets-rows] fieldset`).evaluateAll((l: any[], names: string[]) => l.map(f => {
+   const boxes = [...f.querySelectorAll("label")].filter((e: any) => e.checkVisibility()).map((e: any) => [e.textContent.trim(), e.querySelector("input")?.value ?? "no box"]);
+-  const own = boxes.map(b => b[0]), out: any = [f.querySelector("legend").textContent.trim().slice(1, -1), boxes.filter(b => b[1]).map(b => b.join(" "))];
++  const own = boxes.map(b => b[0]), out: any = [f.querySelector("legend").textContent.trim(), boxes.filter(b => b[1]).map(b => b.join(" "))];
+   if (JSON.stringify(own) !== JSON.stringify(names)) out.push(own);
+   return out;
+ }), NAMES);
