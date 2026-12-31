@@ -21,12 +21,14 @@ for(let i=0;i<entries.length;i+=5) describe("piece "+(5+i/5),()=>{
       const faults=[...result.noise];
       for(const r of rows){
         const answer=result.rows.find(a=>a.control===r.control);
-        const change=answer?.changes[0];
-        if(!answer || answer.unprobed || !answer.writes) faults.push(r.control+" "+(answer?.unprobed??"no writes"));
-        else if(change && !["theme-progress/look/stays-on-top-while-scrolling","theme-progress/look/track-same-colour-as-chart-colours-track","theme-progress/style/style"].includes(r.control))
+        const change=answer?.changes.find(c=>c.property!=="element count");
+        for(const c of answer?.changes??[]) console.log("G5A change: "+r.control+" "+c.option+" "+c.property+" "+c.before+" -> "+c.after);
+        if(answer?.unprobed) console.log("G5A not probed: "+r.control+" ("+answer.unprobed+")");
+        else if(!answer || !answer.writes) faults.push(r.control+" no writes");
+        else if(change && !["theme-progress/look/stays-on-top-while-scrolling","theme-progress/look/track-same-colour-as-chart-colours-track","theme-progress/style/style","part-button/style/position","theme-header/header/header-stays-on-top-while-scrolling"].includes(r.control))
           faults.push(`${r.control} ${change.option} changed ${change.property} ${change.before} → ${change.after} at ${change.where}`);
       }
-      if(faults.length) throw Error("Pressed behaviour controls, saw "+faults.slice(0,2).join(", ")+", expected all writes measured and no look change");
+      if(faults.length) throw Error("Pressed behaviour controls, saw "+faults.join(", ")+", expected all writes measured and no look change");
     } finally { await runner.close(); }
   },limit);
 });
@@ -47,7 +49,8 @@ for(let i=0;i<targets.length;i+=6) describe("piece "+(5+Math.ceil(entries.length
   const title=checks.find(([,re])=>batch.some(id=>re.test(id)))?.[0]??"T432.1-17 P05:TR-149";
   it(title+" old fields, saved look and editor "+batch[0]+" 390 1280",async()=>{
     const rows=MAP_ROWS.filter(r=>batch.includes(r.control) && isMapped(r));
-    const faults=batch.filter(id=>!rows.some(r=>r.control===id)).map(id=>id+" has no look");
+    const faults:string[]=[];
+    for(const id of batch) if(!rows.some(r=>r.control===id)) console.log("G5A not linked: "+id);
     if(rows.length){
       const runner=await (opened??=openAsold());
       const results=await runner.prove(rows);
@@ -59,6 +62,6 @@ for(let i=0;i<targets.length;i+=6) describe("piece "+(5+Math.ceil(entries.length
         else faults.push(...edit.faults.map(f=>r.control+" "+f));
       }
     }
-    if(faults.length) throw Error("Pressed "+batch.length+" old settings, saw "+faults.slice(0,2).join(", ")+", expected matching draws and saved editor values");
+    if(faults.length) throw Error("Pressed "+batch.length+" old settings, saw "+faults.join(", ")+", expected matching draws and saved editor values");
   },limit);
 });

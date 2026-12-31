@@ -1146,7 +1146,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const chips = row.querySelector('[data-look-control="chips"]');
       if (chips) chips.setAttribute("aria-label", row.querySelector("[data-part-caption]")?.textContent || "Choose");
       const key = row.dataset.lookKey;
-      if (panel.isAnswerHeight?.(data.role, key)) {
+      if (key) {
         const picked = () => {
           const fields = Array.from<any>(row.querySelectorAll("button, select, input"))
             .filter(el => !el.disabled && !el.matches("[data-look-reset],[data-look-desktop]") && el.getClientRects().length);

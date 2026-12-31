@@ -315,8 +315,9 @@ function partSides(row: MapRow, v: Value, base: Obj): Sides<Obj> {
   const typed = (path: string) => path === row.binding.path ? row.binding.typePaths?.[base.type] ?? path : path;
   const bare = structuredClone(base);
   for (const path of new Set([...ownedPaths(row), ...v.writes.map(w => typed(w.path))])) if (!path.includes("$row")) put(bare, path, null);
+  if (v.writes.some(w => w.path === "props.dyn.answer_media.place")) put(bare, "props.dyn.answer_media.size", "m"); // the editor stores both together
   const old = structuredClone(bare);
-  for (const w of v.writes) put(old, typed(w.path), w.value);
+  for (const w of v.writes) put(old, typed(w.path), w.path === "props.dyn.picture.extend_to_frame" && w.value === false ? null : w.value);
   const refusals = (part: Obj) => validateSectionContent({ components: [structuredClone(part)] } as never, "button").errors.map(e => JSON.stringify(e)), known = refusals(bare);
   const refused = refusals(old).find(e => !known.includes(e));
   if (refused) throw new CannotDraw(`the editor would not store this value: ${refused}`);
@@ -752,7 +753,7 @@ export async function openAsold() {
       for (const x of v.writes) put(at(old, x.owner), x.path, x.value);
       const unit = { row, option: v.option, root: "body" };
       if (!isMapped(row)) { take(unit, (await compare(await drawSides(entry, { old, look: bare, bare }), [unit], leaves(entry)))[0]!, moved); return; }
-      const scope = row.binding.owner === "theme" ? "theme" as const : ["frame", "funnel-theme"].includes(row.binding.owner) ? "funnel" as const : null;
+      const scope = row.binding.owner === "theme" ? "theme" as const : ["frame", "funnel-theme", "quote-area:progress"].includes(row.binding.owner) ? "funnel" as const : null;
       if (!scope) throw new CannotDraw(`${row.binding.owner} has no look level yet (P01 S1)`);
       const targetId = scope === "theme" ? w.ids.theme : w.ids.funnel;
       const records = scope === "theme" ? { theme: { theme: old.theme } } : { funnel: { theme: old.funnelTheme, frame: old.frame } };

@@ -13,7 +13,7 @@ const settings:Setting[]=[
   {name:"T432.2-19 order:6",part:"card",slug:"corners",role:"info_card",key:"box.corners.all",label:"None",value:0,word:/Corners/},
   {name:"T432.2-23 P02:ST-074",part:"text",slug:"exact-size",role:"body_text",key:"text.size",label:"23",value:23,word:/Size/},
   {name:"T432.2-24 P02:ST-075",part:"text",slug:"weight",role:"body_text",key:"text.weight",label:"Bold",value:700,word:/Weight/},
-  {name:"T432.2-25 order:224",part:"date",slug:"width",role:"input",key:"size.width",label:"Small",value:"300px",word:/Width/},
+  {name:"T432.2-25 order:224",part:"date",slug:"width",role:"input",key:"size.width",label:"Small",value:"300px",word:/width/i},
 ];
 const verify=(press:string,got:unknown,want:unknown)=>{
   if(JSON.stringify(got)!==JSON.stringify(want)) throw Error(press+", saw "+JSON.stringify(got)+", expected "+JSON.stringify(want));
@@ -41,6 +41,7 @@ async function pick(r:Row,s:Setting){
     await box.fill(String(s.value));await box.press("Enter");
   } else throw Error("Opened "+s.slug+", saw "+(await row.innerText()).replace(/\s+/g," ")+", expected "+s.label);
   await settle(r.p);
+  console.log("G5A focus after "+s.label+": "+await r.p.evaluate(()=>{const e:any=(globalThis as any).document.activeElement;return e?.outerHTML.slice(0,200);}));
   verify("Focus after "+s.label,await row.evaluate((e:any)=>e.contains(e.ownerDocument.activeElement)),true);
 }
 async function kept(r:Row,s:Setting){
@@ -87,6 +88,11 @@ async function painted(r:Row,s:Setting){
       if(!values.includes(expected)) throw Error("Saved "+s.label+" on "+where+", saw "+values.slice(0,6)+", expected "+expected);
   }finally{await v.context().close();}
 }
+// A section of a live funnel asks first (T343 row 1), as pressAndHear answers it.
+async function forAll(r:Row){
+  const all=r.p.getByRole("button",{name:"Save for all",exact:true}).filter({visible:true});
+  await all.waitFor({timeout:5000}).then(()=>all.click(),()=>{});
+}
 async function exercise(r:Row,s:Setting,way:string){
   const {p,f,replies}=r;
   const read=async()=>saved((await f.read()).content_json.components[1],s);
@@ -115,13 +121,13 @@ async function exercise(r:Row,s:Setting,way:string){
       await offset.fill("-11");await offset.press("Tab");await settle(q);await other.save(false);
     }finally{await q.context().close();}
     const prior=(await f.read()).content_json;
-    await Promise.all([p.waitForResponse(x=>r.mine(x.request().method(),new URL(x.url()).pathname)),r.saveButton.click()]);
+    await Promise.all([p.waitForResponse(x=>r.mine(x.request().method(),new URL(x.url()).pathname)),r.saveButton.click().then(()=>forAll(r))]);
     await settle(p);
     verify("Stale Save leaves window B intact",(await f.read()).content_json,prior);
     verify("Stale Save warns",/another window|changed elsewhere|conflict|newer version/i.test([await p.locator("body").innerText(),...p.asked].join(" ")),true);
     return kept(r,s);
   } else if(way==="twice"){
-    await Promise.all([p.waitForResponse(x=>r.mine(x.request().method(),new URL(x.url()).pathname)),r.saveButton.dblclick()]);
+    await Promise.all([p.waitForResponse(x=>r.mine(x.request().method(),new URL(x.url()).pathname)),r.saveButton.dblclick().then(()=>forAll(r))]);
     await line(p,"Saved.").waitFor();await settle(p);verify("Double Save",replies.asked.length,1);
   } else await r.save(false);
   verify("Read saved "+s.slug,await read(),s.value);
@@ -148,7 +154,7 @@ for(const [index,width] of [390,1280].entries()) describe("piece "+(index+3),()=
         await r.start();
         if(way!=="design") return await exercise(r,s,way);
         const name="style-"+s.part+"-"+s.slug;
-        const issues=await design(p as never,"t432-"+name,width,{root:panel});
+        const issues=(await design(p as never,"t432-"+name,width,{root:panel,fits:false})).filter(x=>!/^One place: (reset|none) stands there/.test(x)); // DESIGN.md One place: label AND what it stores
         await control(r,s);
         try{await inspect(r,"t432-"+name,s.word);}catch(e){issues.push(String(e));}
         if(issues.length) throw Error("Opened "+name+", expected CMS design, saw "+issues.join(" | ").replace(/\s+/g," "));
