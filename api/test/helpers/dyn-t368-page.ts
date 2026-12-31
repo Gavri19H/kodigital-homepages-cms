@@ -58,7 +58,7 @@ export const fieldFor = (k:Screen) => ({
   "themes-colour": '[data-theme-role="accent"]'
 })[k];
 export const saveFor = (k:Screen) => studio(k) ? "#lg-section-save" : k==="theme-page" ? "[data-insp-host-save]" :
-  k==="popup-rule" ? "[data-l7-save]" : "#lg-variant-save";
+  "#lg-variant-save";
 const mine = (method:string,path:string) => /^(PUT|POST|PATCH)$/.test(method) && /\/admin\/leadgen\//.test(path)
   && !/preview|check-save|compare|\/plan\b|double-count|validate/.test(path);
 

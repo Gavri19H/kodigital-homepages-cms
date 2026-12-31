@@ -874,7 +874,7 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
 [data-builder] #lg-quote-editor .lg-themes .lg-lib-card{box-sizing:border-box;height:40px;flex:none;scroll-snap-align:start}
 [data-builder] #lg-quote-editor .lg-themes #lg-theme-chooser-list{display:block;flex:none;max-height:round(down,calc(100dvh - 280px),40px);scroll-snap-type:y mandatory}
 }
-[data-builder] :is(.builder-theme,#lg-quote-editor) [data-colour-control]>.form-label{font:700 9.5px/1.45 var(--a-font)}
+[data-builder] :is(.builder-theme,#lg-quote-editor) [data-colour-control]:not([data-insp-entry=theme-colours] *)>.form-label{font:700 9.5px/1.45 var(--a-font)}
 [data-builder] .tm-topbar-v2.builder-head{flex-wrap:nowrap;gap:8px;padding:8px 12px;position:sticky;top:0;z-index:51;background:white}
 [data-builder] .tm-topbar-v2 .builder-title{font-size:13px}
 [data-builder] [data-insp-control="part-defaults/buttons/size"]{display:none!important}

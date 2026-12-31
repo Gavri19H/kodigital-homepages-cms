@@ -35,12 +35,21 @@ async function value(v:View) {
   const b=await readColour(await field(v));
   return v.k==="theme-page"?String(b.label).toLowerCase():v.k==="themes-colour"?b.colour:b.value;
 }
+// The colours this funnel really draws, read from the page's own choices.
+async function otherRole(v:View,names:string[],before:unknown) {
+  const row=await field(v);
+  for(const name of names) {
+    const drawn=await row.locator('[data-role-pick="'+name+'"]').first().evaluate((e:any)=>"#"+(e.ownerDocument.defaultView.getComputedStyle(e).backgroundColor.match(/\d+/g)||[]).slice(0,3).map((x:string)=>Number(x).toString(16).padStart(2,"0")).join(""));
+    if(drawn!==before)return name;
+  }
+  throw new Error("no other colour to choose than "+before);
+}
 async function edit(v:View,other=false) {
   const before=await value(v);
   const code=other?"#643210":own;
   // Each case starts with the previous case's committed palette.
   const target=v.k==="themes-colour"?
-    (other?["text","error","success"]:["success","error","text"]).find(role=>roles[role]?.toLowerCase()!==before && roles[role])!:
+    await otherRole(v,other?["text_primary","error","success"]:["success","error","text_primary"],before):
     v.k==="theme-page"?(before===code.toLowerCase()?"#154876":code):
     v.k==="popup-rule"?(other?"text_primary":before==="page_background"?"button_primary_bg":"page_background"):other?"error":before==="success" || before===roles.success?.toLowerCase()?"accent":"success";
   await choose(v,target);

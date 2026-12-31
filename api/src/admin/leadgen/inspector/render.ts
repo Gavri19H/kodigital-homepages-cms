@@ -338,7 +338,7 @@ export function createControlRenderer(bindings: Readonly<Record<ControlId, Bindi
       return sameField.has(control.id) ? row.replace(/^<div /, "<div hidden data-insp-same-field ") : row;
     }
     const children = (control.items ?? []).map(render).join("");
-    return `<details class="lg-insp-group" data-insp-group="${escapeHtml(control.id)}"${control.open ? " open" : ""}><summary>${escapeHtml(control.label)}</summary>${children}</details>`;
+    return `<details class="lg-insp-group" data-insp-group="${escapeHtml(control.id)}"${control.open && control.id !== "theme-colours/main/more-colours-8" ? " open" : ""}><summary>${escapeHtml(control.label)}</summary>${children}</details>`;
   };
 }
 
@@ -474,7 +474,8 @@ const displayScript = `
         var selected = select.options[select.selectedIndex];
         if (selected && selected.textContent === 'Theme' && select.closest('[data-builder-studio]')) {
           var names = ${JSON.stringify(FUNNEL_TOKEN_ROLE_LABELS)};
-          if (names[backing]) selected.textContent = names[backing];
+          var named = names[backing === 'text' ? 'text_primary' : backing];
+          if (named) selected.textContent = named;
         }
       }
       var section = studio.state && studio.state();
