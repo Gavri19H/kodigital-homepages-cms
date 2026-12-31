@@ -1,0 +1,16 @@
+--- a/api/src/admin/leadgen/studio/messages.ts
++++ b/api/src/admin/leadgen/studio/messages.ts
+@@ -73,7 +73,12 @@
+     title.textContent = step.title;
+     dialog.appendChild(title);
+     const body = document.createElement("p");
+-    body.textContent = step.body;
++    step.body.split("\n").forEach(function (line) {
++      const row = document.createElement("span");
++      row.style.display = "block";
++      row.textContent = line;
++      body.appendChild(row);
++    });
+     dialog.appendChild(body);
+     if (step.items && step.items.length) {
+       const list = document.createElement("div");

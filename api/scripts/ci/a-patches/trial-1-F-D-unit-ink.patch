@@ -1,0 +1,11 @@
+--- a/api/src/admin/leadgen/panel-pieces.ts
++++ b/api/src/admin/leadgen/panel-pieces.ts
+@@ -50,7 +50,7 @@
+ ${entry}>summary:hover{background:var(--a-tint);box-shadow:none}
+ ${entry}>summary::after{content:"▸"!important;margin-left:auto;color:#6B7688;font-size:10px}
+ ${entry}[open]>summary::after{content:"▾"!important}
+-${unit}{display:inline-flex;align-items:center;gap:4px;flex:none;box-sizing:border-box;width:68px!important;border:1px solid #D6DDE8;border-radius:7px!important;padding:0 5px 0 8px;background:white;color:#6B7688;font:400 11.5px/1.45 var(--a-font)}
++${unit}{display:inline-flex;align-items:center;gap:4px;flex:none;box-sizing:border-box;width:68px!important;border:1px solid #D6DDE8;border-radius:7px!important;padding:0 5px 0 8px;background:white;color:#6B7486;font:400 11.5px/1.45 var(--a-font)}
+ ${unit}:focus-within{outline:2px solid var(--a-navy)}
+ ${unit}>input[type=number]{flex:1;width:0!important;min-width:0!important;border:0!important;padding:6px 0!important;background:transparent;font:400 12px/1.45 var(--a-font)!important}
+ ${number}{box-sizing:border-box;width:68px;border-radius:7px;font-weight:400;padding:6px 5px 6px 8px}

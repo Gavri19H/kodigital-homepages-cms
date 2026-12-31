@@ -1,0 +1,18 @@
+--- a/api/test/dyn-look-b4-panel-look.test.ts
++++ b/api/test/dyn-look-b4-panel-look.test.ts
+@@ -109,8 +109,13 @@
+       if (PICTURES) await page.screenshot({ path: `${PICTURES}/${place.replace(/ /g, "-").toLowerCase()}-${width}-${group}.png` });
+     }
+     if (place !== "Style tab") {
+-      const kinds = await page.locator("[data-look-kind]").evaluateAll(list => list.map(el => { const r = (el as any).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)].join(); }));
+-      expect(new Set(kinds).size, "the kinds stand below each other, all of one width").toBe(1);
++      const heads = page.locator("[data-look-strip] [data-look-kind-toggle]");
++      const roles = await heads.evaluateAll(els => els.map(el => el.getAttribute("data-look-kind-toggle")));
++      expect(roles.length).toBeGreaterThan(1);
++      expect(await page.locator("[data-look-kind]").evaluateAll(els => els.map(el => el.getAttribute("data-look-kind")))).toEqual(roles);
++      expect(await heads.evaluateAll(els => new Set(els.map(el => Math.round(el.getBoundingClientRect().top))).size)).toBe(1);
++      expect(await page.locator('[data-look-strip] [aria-expanded="true"]').getAttribute("data-look-kind-toggle")).toBe("button");
++      expect(await page.locator("[data-look-kind]:visible").getAttribute("data-look-kind")).toBe("button");
+     }
+     expect(wrong).toEqual([]);
+     if (style) expect(columns, "T115 gives each Style setting its own row").toBe(1);

@@ -1,0 +1,11 @@
+--- a/api/test/dyn-t430-1-parts.test.ts
++++ b/api/test/dyn-t430-1-parts.test.ts
+@@ -22,6 +22,8 @@
+         const errors:string[]=[];
+         for (const [name,value] of [["Number size","Huge"],["Exact number size",70],["Number size","Large"]] as const) {
+           const r=TABLE.highlight!.find(x=>x.name===name)!;
++          await p.locator(`[data-outline-qid="${one.q}"] [data-outline-row]`).first().evaluate((e:any)=>e.click());
++          await p.locator(`[data-outline-qid="${one.q}"][data-outline-selected]`).first().waitFor({state:"attached"});
+           await tab(p,r);
+           await press(p,r,value);
+           if(await p.locator("#lg-section-save").isEnabled()) await save(p);

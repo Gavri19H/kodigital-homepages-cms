@@ -1,0 +1,29 @@
+--- a/api/src/admin/leadgen/quotes-tabs/funnel.ts
++++ b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+@@ -7329,8 +7329,17 @@
+   // caller owns where the server's message is rendered (the ruled dialog
+   // renders it INSIDE itself and stays open); omitted → the pre-existing
+   // board-level inline banner, unchanged.
++  var sharedLost = false;
+   function saveSharedSlots(putSlots, nearEl, onError) {
+     if (boardSaveBlocked(nearEl)) { return; }
++    if (sharedLost) {
++      req('GET', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page').then(function (r) {
++        if (!r.ok) return;
++        sharedLost = false;
++        saveSharedSlots(putSlots, nearEl, onError);
++      }, function () {});
++      return;
++    }
+     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }${inspectorHost ? ", BOARD.shared_page_tag" : ""}).then(function (res) {
+       if (!res.ok) {
+         // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
+@@ -7347,7 +7356,7 @@
+         showInlineErr(nearEl, firstFieldError(res.body), res.body); return;`}
+       }
+       reloadPage();
+-    }${inspectorHost ? ", function () { suppressNextLibClick = false; (onError || function (msg) { showInlineErr(nearEl, msg); })('Save not confirmed. Try again.'); }" : ""});
++    }${inspectorHost ? ", function () { sharedLost = true; suppressNextLibClick = false; (onError || function (msg) { showInlineErr(nearEl, msg); })('Save not confirmed. Try again.'); }" : ""});
+   }
+   // Fill a <select> with the quote's sections (BOARD.sections); optional blank
+   // first option "Choose a section…". Used by both shared-slot editors.

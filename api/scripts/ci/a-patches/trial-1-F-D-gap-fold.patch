@@ -1,0 +1,11 @@
+--- a/api/test/helpers/dyn-t232-page.ts
++++ b/api/test/helpers/dyn-t232-page.ts
+@@ -20,7 +20,7 @@
+ export const THE_PLACES: Place[] = [
+   { name: "Section, Content, as a pop-up", root: SIDE, screen: "section-popup", open: side(section, "Content", true), folds: ["Screen look", "Colours", "Colours > All 14 colours", "Advanced"], last: 906, tabs: SECTION },
+   { name: "Section, Timing", root: SIDE, screen: "section-timing", open: side(section, "Timing"), folds: ["Parts"], last: 900, tabs: SECTION },
+-  { name: "Card, Style", root: SIDE, screen: "card-style", open: side(w => chooseRow(w.page, "p_card", "part-card"), "Style"), folds: ["Size", "Colour", "Corners", "Border", "Shadow", "Spacing", "Spacing > Gap after page", "Position", "More"], last: 900, tabs: PART },
++  { name: "Card, Style", root: SIDE, screen: "card-style", open: side(w => chooseRow(w.page, "p_card", "part-card"), "Style"), folds: ["Size", "Colour", "Corners", "Border", "Shadow", "Spacing", "Spacing > Gap after", "Spacing > Gap after > Other parts", "Position", "More"], last: 900, tabs: PART },
+   { name: "Choice, Content", root: SIDE, screen: "choice-content", open: side(w => chooseRow(w.page, "p_choice", "part-choice"), "Content"), folds: ["Answer units", "Answer message", "More", "After", "Advanced", "More of Red one", "More of Green one"], last: 900, tabs: PART },
+   { name: "Page frame, Background", root: FRAME, screen: "frame-background", open: async w => { await enter(w); await go(w, "Layout Background"); await w.page.waitForTimeout(300); }, folds: ["Size and place"], last: 900 },
+ ];

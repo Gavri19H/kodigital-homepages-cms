@@ -1,0 +1,22 @@
+--- a/api/test/dyn-look-p01-b6-allrefused.test.ts
++++ b/api/test/dyn-look-p01-b6-allrefused.test.ts
+@@ -10,7 +10,7 @@
+ 
+ const origin = "https://editor.invalid";
+ const api = "/api/admin/leadgen";
+-const bad = { "text.size": 999, "text.weight": 1000 };
++const bad = { "text.size": 999, "text.letter_spacing": 1000 };
+ type Reply = { error: string; refused: { key: string; reason: string }[] };
+ 
+ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retries both edits without saving", async width => {
+@@ -55,6 +55,10 @@
+   expect(await panel.locator("[data-here-role]").inputValue()).toBe("headline");
+   const row = (key: string) => panel.locator('[data-look-key="' + key + '"]');
+   const field = (key: string) => row(key).locator("[data-look-input] input");
++  const weights = row("text.weight").locator('select[aria-label="Text weight"]');
++  await revealSetting(weights);
++  expect(await weights.locator('option[value="look:400"]').textContent()).toBe("Regular");
++  expect(await weights.locator('option[value="look:1000"]').count()).toBe(0);
+   const save = page.locator("#lg-section-save");
+   const said = page.locator("#lg-section-error");
+   const status = panel.locator("[data-look-status]");

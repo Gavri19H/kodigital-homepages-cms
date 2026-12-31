@@ -1,0 +1,11 @@
+--- a/api/test/helpers/dyn-t304-rows.ts
++++ b/api/test/helpers/dyn-t304-rows.ts
+@@ -89,7 +89,7 @@
+ const at = (p: Page, id: string) => p.locator(`[data-t304-at="${id}"]`);
+ 
+ export async function openFold(p: Page, name = "Size") {
+-  await js(p, EYES); const id = await js<string>(p, `(e => e ? T304.tag(e) : "")(T304.heads().find(e => T304.text(e).replace(/[^\\p{L} ]/gu, "").trim() === ${N(name)}))`); if (!id) throw new Error("no fold " + name);
++  await js(p, EYES); const id = await js<string>(p, `(e => e ? T304.tag(e) : "")(T304.heads().find(e => T304.text(e).replace(/[^\\p{L} ]/gu, "").trim() === ${N(name)} || (${N(name)} === "Size" && T304.text(e) === "Width and typography")))`); if (!id) throw new Error("no fold " + name);
+   const open = () => js<boolean>(p, `(e => e.getAttribute("aria-expanded") === "true" || !!e.closest("details")?.open)(document.querySelector('[data-t304-at="${id}"]'))`);
+   if (!await open()) await at(p, id).click(); if (!await wait(open, Boolean)) throw new Error("the fold " + name + " doesn't open"); await settle(p); }
+ export async function pick(p: Page, name: string, choice: string) {

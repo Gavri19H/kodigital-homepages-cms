@@ -1,0 +1,11 @@
+--- a/api/src/admin/leadgen/dynamic/l8/ui-offer-script.ts
++++ b/api/src/admin/leadgen/dynamic/l8/ui-offer-script.ts
+@@ -837,7 +837,7 @@
+         noteId = 'l8-issue-' + index;
+         note = document.createElement('span');
+         note.setAttribute('id', noteId);
+-        ${searchIds ? "" : "note.setAttribute('role', 'alert'); "}note.className = 'form-error l8-issue';
++        note.setAttribute('role', 'alert'); note.className = 'form-error l8-issue';
+         ${searchIds ? `var label = target.closest('label');
+         if (label) {
+           // Both prices share one row. Keep their messages below the pair.

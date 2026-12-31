@@ -1,0 +1,29 @@
+--- a/api/test/helpers/dyn-t283-payment.ts
++++ b/api/test/helpers/dyn-t283-payment.ts
+@@ -98,7 +98,7 @@
+   if (now.open.length !== (opened ? 1 : 0) || opened && !now.open[0]!.includes(opened)) found.push({ rule: "Minimal", says: `open folds ${N(now.open)} instead of ${N(opened)}` });
+   found.push(...await ask<Finding[]>(page, `const out=[];
+     const loose=boxes.find(e=>e.name==='test_user_ids'&&!e.closest('details')); if (loose) out.push({rule:'Minimal',says:'the rare setting Test user IDs stands open among the common ones at '+Math.round(rect(loose).top)+' px'});
+-    for (const e of boxes) { const b=rect(e), words=[e.getAttribute('aria-label'),...[...(e.labels||[])].flatMap(l=>[own(l),...[...l.querySelectorAll('*')].map(own)])].filter(Boolean);
++    for (const e of boxes) { const b=rect(e), words=[e.getAttribute('aria-label'),...[...((e.matches('[role=group][aria-label="Inserted variables"]') && e.previousElementSibling?.matches('input[data-dyn-pick-only]') ? e.previousElementSibling : e).labels||[])].flatMap(l=>[own(l),...[...l.querySelectorAll('*')].map(own)])].filter(Boolean);
+       if (!says.some(s=>words.includes(s.t)&&rect(s.e).top<=b.bottom&&b.top-rect(s.e).top<=60)) out.push({rule:'Clear',says:'no name is drawn at '+(e.name||e.getAttribute('aria-label')||e.tagName)}); }
+     // A card that scrolls sideways by itself hides from judge() what stands past its edge.
+     for (const e of root.querySelectorAll('*')) if (!e.matches('input,textarea,select')&&drawn(e)&&/auto|scroll/.test(getComputedStyle(e).overflowX)&&e.scrollWidth>e.clientWidth+1) { const f=e.closest('details');
+@@ -113,7 +113,7 @@
+   "Words": ["its name far too long", "const n=[...word.childNodes].find(n=>n.nodeType===3&&n.data.trim()),was=n.data;n.data=NAME+' that is used for this offer';undo.push(()=>{n.data=was})"],
+   "Controls": ["its box as an open list or a slider", "if(box.matches('select')){box.setAttribute('size','4');undo.push(()=>box.removeAttribute('size'))}else{const v=box.value,t=box.getAttribute('type');box.type='range';undo.push(()=>{t===null?box.removeAttribute('type'):box.setAttribute('type',t);box.value=v})}"],
+   "Look": ["its box in magenta", "hard(box,'background-color','#ff00ff')"],
+-  "Minimal": ["the common setting App address two windows further down", "const a=named('App address'),l=boxes.find(e=>[...(e.labels||[])].some(l=>l.contains(a))||e.getAttribute('aria-label')==='App address');for (const e of [a,l]) {hard(e,'position','relative');hard(e,'top','200vh')}"],
++  "Minimal": ["the common setting App address two windows further down", "const a=named('App address'),l=boxes.find(e=>[...((e.matches('[role=group][aria-label="Inserted variables"]') && e.previousElementSibling?.matches('input[data-dyn-pick-only]') ? e.previousElementSibling : e).labels||[])].some(l=>l.contains(a))||e.getAttribute('aria-label')==='App address');for (const e of [a,l]) {hard(e,'position','relative');hard(e,'top','200vh')}"],
+   "Phone and computer": ["its box twice as wide as the window", "for (const [k,v] of [['width','200vw'],['max-width','none'],['min-width','200vw']]) hard(box,k,v)"],
+   "Clear": ["its name taken away", "hard(word,'visibility','hidden')"],
+ };
+@@ -122,7 +122,7 @@
+   const missed: string[] = [], width = page.viewportSize()!.width, name = ABOUT[screen];
+   for (const rule of RULES) {
+     const [what, put] = FAULTS[rule], old = await all(page, screen);
+-    await ask<void>(page, `const undo=window.__t283=[], NAME=${N(name)}, word=named(NAME), box=boxes.find(e=>[...(e.labels||[])].some(l=>l.contains(word))||e.getAttribute('aria-label')===NAME); ${SET} ${put};`);
++    await ask<void>(page, `const undo=window.__t283=[], NAME=${N(name)}, word=named(NAME), box=boxes.find(e=>[...((e.matches('[role=group][aria-label="Inserted variables"]') && e.previousElementSibling?.matches('input[data-dyn-pick-only]') ? e.previousElementSibling : e).labels||[])].some(l=>l.contains(word))||e.getAttribute('aria-label')===NAME); ${SET} ${put};`);
+     await settle(page);
+     const red = fresh(await all(page, screen), old).filter(f => f.rule === rule).pop();
+     await page.evaluate("(() => { for (const f of window.__t283.reverse()) f(); })()"); await settle(page);

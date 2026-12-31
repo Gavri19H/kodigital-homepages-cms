@@ -1,0 +1,23 @@
+diff --git a/api/test/helpers/dyn-look-editor-save.ts b/api/test/helpers/dyn-look-editor-save.ts
+--- a/api/test/helpers/dyn-look-editor-save.ts
++++ b/api/test/helpers/dyn-look-editor-save.ts
+@@ -565,13 +565,17 @@
+       }
+       continue;
+     }
+-    const ctx = { look: values.a.values, afterRole: null };
++    // The planted columns on this answer grid are a track-count test. Supply check 7's prerequisite
++    // to both the saved and competing expectations without introducing a second key to measure.
++    const context = row.control === "part-choice/style/answers-per-row" && key === "place.columns"
++      ? { "place.layout": "grid" as const, ...values.a.values } : values.a.values;
++    const ctx = { look: context, afterRole: null };
+     const bad = els.map(el => ({ el, want: alpha(check.want(v, el, ctx)), drawn: drawnOf(check, el, v) })).filter(r => r.want !== undefined && r.want !== r.drawn);
+     if (!bad.length) continue;
+     reported.add(check.props.join());
+     const first = bad.find(r => r.el.visible) ?? bad[0]!;
+     const b = values.b[key];
+-    const fromB = level !== "none" && b !== undefined && alpha(check.want(b, first.el, { look: { ...values.a.values, ...values.b }, afterRole: null })) === first.drawn;
++    const fromB = level !== "none" && b !== undefined && alpha(check.want(b, first.el, { look: { ...context, ...values.b }, afterRole: null })) === first.drawn;
+     problems.push(`${where}: saved "${values.a.label}" (${key} = ${show(v)}), so ${check.props.join(" / ")} should be "${first.want}", ` +
+       `but it draws "${first.drawn}" on ${bad.length} of ${els.length} ${row.role} element(s)` +
+       (fromB ? ` — the ${level === "part" ? "part's new key" : level === "funnel" ? "funnel's own look" : "saved theme's look"} (${key} = ${show(b)})` : ""));
