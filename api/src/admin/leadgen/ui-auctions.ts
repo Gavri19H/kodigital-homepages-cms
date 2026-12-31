@@ -2166,7 +2166,7 @@ function auctionEditorHtml(
     // condition builder) + RELOCATED_RULES_SCRIPT (the relocated editor's OWN
     // picker + REST-driven CRUD) power the panel mounted above.
     scripts: auctionEditorScript(!!extra.canPickCappedOffer, !!extra.native) + (answerPicker ? SIM_ANSWER_PICKER_SCRIPT : "") + RULES_BUILDER_SCRIPT +
-      (extra.native ? renderRelocatedRulesScript(!!extra.defaultVersionPublicId, true) + extra.native.scripts :
+      (extra.native ? renderRelocatedRulesScript(true, true) + extra.native.scripts :
         extra.defaultVersionPublicId ? RELOCATED_RULES_SCRIPT_WITH_VERSION : RELOCATED_RULES_SCRIPT),
   });
 }
