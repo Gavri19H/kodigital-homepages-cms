@@ -1,0 +1,22 @@
+diff --git a/api/test/dyn-t453-1-questions.test.ts b/api/test/dyn-t453-1-questions.test.ts
+index b61b66ac5..2bd9eced3 100644
+--- a/api/test/dyn-t453-1-questions.test.ts
++++ b/api/test/dyn-t453-1-questions.test.ts
+@@ -100,7 +100,7 @@ describe("piece 3", () => {
+     afterAll(async () => { await w?.close(); });
+     async function archive() {
+       const p = w.page;
+-      await p.locator("[data-studio-more-toggle]").click({ timeout: 4000 });
++      await p.locator('.builder-context > summary[title="More actions"]').click({ timeout: 4000 });
+       await p.locator("#lg-section-archive").click({ timeout: 4000 });
+       return p;
+     }
+@@ -124,7 +124,7 @@ describe("piece 3", () => {
+     it("T453.1-10 S0:ASK-PARTS " + width, T, () => check("Archive › Cancel", async bad => {
+       const p = await archive();
+       if (await measure(p, "archive", width, bad, { title: "Archive this section?", action: "Archive" })) {
+-        bad.push(await answer(p, "Cancel"), await focusBack(p, p.locator("[data-studio-more-toggle]")));
++        bad.push(await answer(p, "Cancel"), await focusBack(p, p.locator('.builder-context > summary[title="More actions"]')));
+       }
+     }));
+     it("T453.1-11 S0:ASK-RAW-DATA " + width, T, () => check("Finish › Continue › Advanced › Edit raw data", async bad => {

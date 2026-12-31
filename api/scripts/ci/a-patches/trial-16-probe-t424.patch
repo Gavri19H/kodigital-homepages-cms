@@ -1,0 +1,23 @@
+diff --git a/api/test/dyn-t424-1-frame.test.ts b/api/test/dyn-t424-1-frame.test.ts
+index bb0495a02..5cd38b6b2 100644
+--- a/api/test/dyn-t424-1-frame.test.ts
++++ b/api/test/dyn-t424-1-frame.test.ts
+@@ -91,9 +91,17 @@ describe("piece 7",()=>{
+           if(place==="Layout Logo"){
+             const logo=page.locator('select[data-frame-key="header.logo_source"]:visible').first();
+             const original=await logo.inputValue();
++            await page.evaluate(()=>{const w=window as any;w.__p=[];const t0=performance.now();
++              const say=(x:string)=>w.__p.length<14&&w.__p.push(Math.round(performance.now()-t0)+" "+x);
++              const d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value")!;
++              const key=(e:any)=>e.dataset&&e.dataset.frameKey==="header.logo_source";
++              Object.defineProperty(HTMLSelectElement.prototype,"value",{configurable:true,get(){return d.get!.call(this)},set(v){if(key(this))say("set "+v+" was "+d.get!.call(this)+" @"+(new Error().stack||"").split("\n").slice(2,7).map(x=>x.trim().replace(/https?:\/\/[^/]+/,"").slice(0,90)).join(" < "));d.set!.call(this,v)}});
++              new MutationObserver(l=>l.forEach(m=>m.addedNodes.forEach((n:any)=>{if(n.querySelector&&(key(n)||n.querySelector('select[data-frame-key="header.logo_source"]')))say("new select node in "+(m.target as any).className)}))).observe(document.body,{childList:true,subtree:true});
++              document.addEventListener("change",e=>{if(key(e.target))say("change to "+(e.target as any).value)},true);
++            });
+             await logo.selectOption("manual");
+             const file=page.locator('[data-media-field]:visible:has([data-frame-key="header.logo_media_id"]) button:visible').first();
+-            await file.waitFor();
++            await file.waitFor({timeout:6000}).catch(async()=>{throw new Error("PROBE "+JSON.stringify(await page.evaluate(()=>(window as any).__p)))});
+             if(await file.isEnabled())fields.push("Logo file");
+             await logo.selectOption(original);
+           }

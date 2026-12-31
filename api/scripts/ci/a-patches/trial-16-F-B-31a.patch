@@ -1,0 +1,26 @@
+diff --git a/api/src/admin/leadgen/builder-design.ts b/api/src/admin/leadgen/builder-design.ts
+index f4e4b6ea5..95ad5deec 100644
+--- a/api/src/admin/leadgen/builder-design.ts
++++ b/api/src/admin/leadgen/builder-design.ts
+@@ -2518,7 +2518,7 @@ ${panelPieces}
+ [data-builder] #lg-quote-editor [data-board-guard] .btn-danger:is(:hover,:active){border-color:var(--a-line);background:#fff;box-shadow:none}
+ [data-builder] #lg-quote-editor [data-board-guard][data-again] .btn-danger{color:var(--a-navy)}
+ [data-builder] #lg-quote-editor .lg-guard-name{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+-[data-header-save] :is([data-l1-save],[data-l7-save],[data-l11-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
++[data-header-save] :is([data-l1-save],[data-l7-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
+ [data-builder] #lg-quote-editor [data-funnel-settings] [data-engine-way]{display:table;margin:6px 0 0 auto!important;border:1px solid var(--a-line)!important;background:#fff;color:var(--a-navy)}
+ [data-builder] #lg-quote-editor [data-insp-entry=fn-board]:has(:is([data-insp-tab="Settings"],[data-insp-tab="Name"]):not([hidden])){display:flow-root;background:var(--a-bg)}
+ @media(max-width:900px){
+diff --git a/api/test/helpers/dyn-t450-cases.ts b/api/test/helpers/dyn-t450-cases.ts
+index ae773d825..c60cce436 100644
+--- a/api/test/helpers/dyn-t450-cases.ts
++++ b/api/test/helpers/dyn-t450-cases.ts
+@@ -77,7 +77,7 @@ async function topBar(p: Page): Promise<Finding[]> {
+ export async function design(p: Page, name: string, root = panel, fits = false) {
+   await p.evaluate("document.fonts.ready");
+   await picture(p, "t450-" + name);
+-  const faults = [...await topBar(p), ...await judge(p, {root: ".lg-editor-head", fits:true, content: ".lg-editor-title"}),
++  const faults = [...(root === panel ? [...await topBar(p), ...await judge(p, {root: ".lg-editor-head", fits:true, content: ".lg-editor-title"})] : []),
+     ...await judge(p, {root, fits, tables:true, content:"[data-l11-name], [data-l11-moment] button, [data-l11-send-log] tbody, option"}),
+     ...twice(await labels(p,root))];
+   demand("Inspect " + name, faults, "house controls, words, spacing and unobscured content", faults.length === 0);

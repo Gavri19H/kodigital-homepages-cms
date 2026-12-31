@@ -1,0 +1,28 @@
+diff --git a/api/test/dyn-t444-1-auction.test.ts b/api/test/dyn-t444-1-auction.test.ts
+index 30ac0a4f0..c57f8016c 100644
+--- a/api/test/dyn-t444-1-auction.test.ts
++++ b/api/test/dyn-t444-1-auction.test.ts
+@@ -136,11 +136,12 @@ async function buckets(c: Checks, p: Page) {
+   });
+ }
+ 
+-async function rename(c: Checks, p: Page, w: World, width: Width) {
++async function rename(c: Checks, h: Parameters<typeof toAuction>[0], w: World, width: Width) {
++  const { p } = h;
+   const path = "/auctions/" + w.auction;
+   const field = visible(p, '[data-insp-input][aria-label="Name"]');
+   const stored = async () => String((await w.s.send("GET", path)).auction_name);
+-  const reload = async () => { await p.reload(); await mark(p); await choose(p, /^Settings$/); };
++  const reload = async () => { await p.reload(); await toAuction(h); await mark(p); await choose(p, /^Settings$/); };
+   await choose(p, /^Settings$/);
+   await c.see(6, "Settings → Name → Save", "new name immediately in head and after reload", async () => {
+     await field.fill("Summer 61"); await field.press("Tab");
+@@ -176,7 +177,7 @@ for (const [i, width] of widths.entries()) describe("piece " + (4 + i), () => {
+       const h = await open(w, width, "offer-rules");
+       await toAuction(h); await top(h.p);
+       await c.see(4, "Auction", "eight tabs", async () => { await layout(c, h.p, width); return []; });
+-      await c.see(6, "Settings", "auction name", async () => { await rename(c, h.p, w, width); return []; });
++      await c.see(6, "Settings", "auction name", async () => { await rename(c, h, w, width); return []; });
+       await c.see(8, "Who goes where", "Edit bucket", async () => { await buckets(c, h.p); return []; });
+     } finally { await w.close(); }
+   }, 180000);
