@@ -1,0 +1,10 @@
+--- a/api/test/dyn-t430-1-parts.test.ts
++++ b/api/test/dyn-t430-1-parts.test.ts
+@@ -55,6 +55,7 @@
+       it(title(index===11?15:10,width)+" "+entry,async()=>{
+         const e=await startEditor();
+         try{
++          if(index===11){const card=structuredClone(e.part(entry));delete card.props.round_corners;e.setPart(entry,card);}
+           await e.open(entry,width); await e.tab("Style");
+           const style=e.page.locator(`[data-insp-entry="${entry}"] [data-insp-tab="Style"]`);
+           await chooseElement(style,role);

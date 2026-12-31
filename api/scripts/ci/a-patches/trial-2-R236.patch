@@ -1,0 +1,23 @@
+--- a/api/test/dyn-look-b3-saved-not-drawn.test.ts
++++ b/api/test/dyn-look-b3-saved-not-drawn.test.ts
+@@ -73,7 +73,19 @@
+         return [first, await both()];
+       }, place as "page" | "play");
+       const usual = await states(plain);
+-      expect(usual[0]!.rest).toMatchObject([{ cursor: false, "border-bottom": "3px solid rgb(18, 52, 86)" }]);
++      const rest = usual[0]!.rest[0]!;
++      expect(rest.cursor).toBe(false);
++      const border = String(rest["border-bottom"]);
++      console.log("B3 resting border", place, width, border);
++      expect(border).toMatch(/^3px solid /);
++      const pixel = await onPage([ROOT(plain.question_id)], lookFixture({parts:[plain]}), width, async page =>
++        page.evaluate((ink:string) => {
++          const c = (globalThis as any).document.createElement("canvas").getContext("2d");
++          c.fillStyle = ink;
++          c.fillRect(0,0,1,1);
++          return Array.from(c.getImageData(0,0,1,1).data);
++        },border.slice("3px solid ".length)),place as "page"|"play");
++      expect(pixel).toEqual([18,52,86,255]);
+       expect(usual[0]!.clicked).toMatchObject([{ cursor: true }]);
+       expect(usual[0]!.clicked[0]!["border-bottom"], "the cursor shows in the border").not.toBe(usual[0]!.rest[0]!["border-bottom"]);
+       expect(await states(node)).toEqual(usual);

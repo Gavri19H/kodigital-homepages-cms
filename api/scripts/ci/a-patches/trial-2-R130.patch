@@ -1,0 +1,119 @@
+diff --git a/api/test/dyn-t133-1-menu.test.ts b/api/test/dyn-t133-1-menu.test.ts
+--- a/api/test/dyn-t133-1-menu.test.ts
++++ b/api/test/dyn-t133-1-menu.test.ts
+@@ -99,7 +99,7 @@ for (const width of [1280, 390]) describe(`T133.1 ${width}px`, () => {
+     await js(page, `(() => { const t = document.createTreeWalker(T133.dialog(), 4); for (let n; (n = t.nextNode());) n.data = n.data.replace(/Winter/, "Page 1"); })()`); const red = await faults(); expect(red.length, "blind for a page that isn't named").toBeGreaterThan(0); noteBreak("State", `delete question ${width}: Winter not named`, red[0]!.slice(0, 200));
+     await page.keyboard.press("Enter"); expect(await until(page, () => js<boolean>(page, "!!T133.dialog()"), x => !x, 4000), "Enter closes the question").toBe(false); await page.waitForTimeout(500);
+     expect([w.writes, names()], "Enter sends nothing").toEqual([[], ["East", "West"]]);
+-    await item(w, "Delete"); await question(); await press(page, /^Delete for good$/, "T133.dialog()"); await until(page, names, n => n.length === 1); await enter(w, ["East"]);
++    await item(w, "Delete"); await question(); await press(page, /^Delete$/, "T133.dialog()"); await until(page, names, n => n.length === 1); await enter(w, ["East"]);
+     expect([names(), w.sections()]).toEqual([["East"], ["Welcome", "Details", "Finish", "Extra"]]); expect(w.writes.map(x => x.method)).toEqual(["DELETE"]);
+     // 17d8be2389: reopen the section list from the surviving column.
+     const stored = w.kit.database.prepare("SELECT section_name FROM leadgen_sections WHERE section_name = 'Finish' AND status != 'archived'").all();
+@@ -113,7 +113,7 @@ for (const width of [1280, 390]) describe(`T133.1 ${width}px`, () => {
+     expect(await finish.isVisible(), "Finish still stands in the library").toBe(true);
+   });
+   it(`T133.1 row 7 ${width} Delete on East, the default, is refused and nothing is deleted`, T, async () => {
+-    const page = await open(width), before = w.store(); await item(w, "Delete", "East"); await question(); await press(page, /^Delete for good$/, "T133.dialog()");
++    const page = await open(width), before = w.store(); await item(w, "Delete", "East"); await question(); await press(page, /^Delete$/, "T133.dialog()");
+     const n = await until(page, () => js<number>(page, `T133.at("Make another funnel the default first.").length`), x => x > 0, 6000); expect(n, "the line of case A; there stands: " + await there(page, "T133.dialog()")).toBe(1);
+     expect(w.store() === before, "nothing is deleted").toBe(true);
+   });
+diff --git a/api/test/dyn-t133-3-refused.test.ts b/api/test/dyn-t133-3-refused.test.ts
+--- a/api/test/dyn-t133-3-refused.test.ts
++++ b/api/test/dyn-t133-3-refused.test.ts
+@@ -17,14 +17,14 @@ const REPLIES: [Reply, string | RegExp][] = [["400", REFUSED], ["field", REFUSED
+ 
+ for (const width of [1280, 390]) describe(`T133 refused ${width}px`, () => {
+   for (const c of REFUSALS) if (width === 1280 || c.world.rule) it(`T133 case A ${width} ${c.name}: refused with its line, nothing deleted`, T, async () => {
+-    const page = await open(width, c.world), before = w.store(); await ask(c.funnel); await press(page, /^Delete for good$/, D);
++    const page = await open(width, c.world), before = w.store(); await ask(c.funnel); await press(page, /^Delete$/, D);
+     clean("the line", await message(page, c.line)); expect(w.replies.filter(r => r.method === "DELETE").map(r => r.status), "answered").toEqual([409]); expect(w.store() === before, "nothing deleted").toBe(true);
+     await js(page, `document.body.append(Object.assign(document.createElement("p"), { textContent: ${JSON.stringify(c.line)} }))`); const red = await message(page, c.line); expect(red.length).toBeGreaterThan(0); noteBreak("State", `case A ${width} ${c.name}: the line twice`, red[0]!.slice(0, 200));
+   });
+   if (width === 1280) it("T133 case B seven switched-off rules: the first three and 4 more; after the delete they lead nowhere", T, async () => {
+     const page = await open(width, { seven: true }); await ask(); const t = await until(page, () => js<string>(page, `T133.text(${D})`), x => /4 more/.test(x), 5000);
+     expect(t).toMatch(/First rule.*Second rule.*Third rule.*and 4 more/); expect(t).not.toMatch(/(Fourth|Fifth|Sixth|Seventh) rule/);
+-    await press(page, /^Delete for good$/, D); await until(page, () => w.funnels().length, n => n === 1); expect(w.funnels().map(f => f.funnel_name)).toEqual(["East"]); expect(w.rules().map(r => [r.rule_name, r.status, r.target_funnel_id])).toEqual(["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh"].map(n => [n + " rule", "disabled", null]));
++    await press(page, /^Delete$/, D); await until(page, () => w.funnels().length, n => n === 1); expect(w.funnels().map(f => f.funnel_name)).toEqual(["East"]); expect(w.rules().map(r => [r.rule_name, r.status, r.target_funnel_id])).toEqual(["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh"].map(n => [n + " rule", "disabled", null]));
+   });
+   // S0-0579. West: Winter, a long name, Harvest and garden 3, one without a name, Harvest and garden 5; its second version: Spring. Five named pages, three shown.
+   if (width === 1280) it("T133 case B2 (S0-0579) five named pages in two versions: the first three and 2 more, a long name ends in … with its whole name as title", T, async () => {
+@@ -58,7 +58,7 @@ for (const width of [1280, 390]) describe(`T133 refused ${width}px`, () => {
+     clean("R3", wrong); expect(w.writes).toEqual([]);
+   });
+   if (width === 1280) it("T133 R4 a delete answered with 500 says that nobody knows whether West is still there", T, async () => {
+-    const page = await open(width); await ask(); w.answer = { to: /^DELETE/, as: "500", times: 1 }; await press(page, /^Delete for good$/, D); clean("R4", await message(page, "No answer from the server. Reload the page to see whether “West” is still there.")); expect(w.writes.map(x => x.method), "sent once").toEqual(["DELETE"]);
++    const page = await open(width); await ask(); w.answer = { to: /^DELETE/, as: "500", times: 1 }; await press(page, /^Delete$/, D); clean("R4", await message(page, "No answer from the server. Reload the page to see whether “West” is still there.")); expect(w.writes.map(x => x.method), "sent once").toEqual(["DELETE"]);
+   });
+   if (width === 1280) it("T133 R5 Tab leaves the open menu: it is gone, and the arrows, Home and End aren't taken by it", T, async () => {
+     const page = await open(width); await js(page, "T133.more('West').focus()"); await page.keyboard.press("Enter"); expect(await until(page, () => js<boolean>(page, "!!T133.menu()"), Boolean, 3000), "the menu is open").toBe(true);
+diff --git a/api/test/dyn-t133-5-design.test.ts b/api/test/dyn-t133-5-design.test.ts
+--- a/api/test/dyn-t133-5-design.test.ts
++++ b/api/test/dyn-t133-5-design.test.ts
+@@ -9,7 +9,7 @@ type Rule = (typeof RULES)[number];
+ type Part = "head" | "menu" | "dialog" | "settings" | "name";
+ interface Screen { name: string; part: Part; world?: Options; funnel?: string; do?: (w: World) => Promise<unknown>; line?: string }
+ const ask = async (w: World, name = "West") => { await item(w, "Delete", name); if (!await until(w.page, () => js<boolean>(w.page, "!!T133.dialog()"), Boolean, 6000)) throw new Error("no question; there stands: " + await there(w.page)); await w.page.waitForTimeout(400); };
+-const refuse = async (w: World, name?: string) => { await ask(w, name); await press(w.page, /^Delete for good$/, "T133.dialog()"); };
++const refuse = async (w: World, name?: string) => { await ask(w, name); await press(w.page, /^Delete$/, "T133.dialog()"); };
+ const N = "T133.name()";
+ const SCREENS: Screen[] = [
+   { name: "screens-funnel", part: "head", world: { versions: true } }, { name: "screens-actions", part: "menu", do: w => openMenu(w) }, { name: "screens-delete", part: "dialog", do: w => ask(w) },
+diff --git a/api/test/dyn-look-b5-delete-asks.test.ts b/api/test/dyn-look-b5-delete-asks.test.ts
+--- a/api/test/dyn-look-b5-delete-asks.test.ts
++++ b/api/test/dyn-look-b5-delete-asks.test.ts
+@@ -63,7 +63,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
+   const open = async (path: string) => { page = await context.newPage(); await page.goto(ORIGIN + path); await page.waitForTimeout(1_000); };
+   const deletes = () => sent.filter(line => line.startsWith("DELETE"));
+   const funnels = () => (db.prepare("SELECT funnel_name FROM leadgen_funnels ORDER BY id").all() as { funnel_name: string }[]).map(row => row.funnel_name);
+-  const guard = () => page.locator("[data-board-guard]");
++  const guard = () => page.locator("dialog.studio-confirm[open], [data-board-guard]:visible");
+   const press = async (name: string) => {
+     await page.locator(`[data-funnel-col]`, { hasText: name }).first().locator("[data-funnel-kebab]").click();
+     await page.locator('[data-board-menu="funnel"] [data-menu-action="delete"]').click();
+@@ -75,8 +75,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
+     await guard().waitFor();
+     const words = (await guard().innerText()).replace(/\s+/g, " ");
+     for (const part of ["Second way", "1 version", "1 page with 1 screen", "gone for good", "stay in Sections"]) expect(words).toContain(part);
+-    expect(await guard().locator("button:visible").allInnerTexts()).toEqual(["Cancel", "Delete for good"]);
+-    const box = (await guard().locator(".lg-board-guard-panel").boundingBox())!;
++    expect(await guard().locator("button:visible").allInnerTexts()).toEqual(["Cancel", "Delete"]);
++    const box = (await guard().boundingBox())!;
+     expect([box.x >= 0, box.x + box.width <= width]).toEqual([true, true]);
+     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/delete-${width}.png` });
+     await page.keyboard.press("Enter");
+@@ -84,7 +84,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
+     expect([deletes(), funnels()]).toEqual([[], ["Harbour funnel", "Second way"]]);
+ 
+     await press("Second way");
+-    await guard().getByRole("button", { name: "Delete for good" }).click();
++    await guard().getByRole("button", { name: "Delete" }).click();
+     await expect.poll(funnels).toEqual(["Harbour funnel"]);
+     expect(deletes()).toHaveLength(1);
+   });
+@@ -95,7 +95,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
+     await open(`/admin/leadgen/quotes/${quote.public_id}/edit`);
+     for (const [name, reason] of [["Second way", "Stop its A/B test first."], ["Harbour funnel", "Make another funnel the default first."]] as const) {
+       await press(name);
+-      await guard().getByRole("button", { name: "Delete for good" }).click();
++      await guard().getByRole("button", { name: "Delete" }).click();
+       await expect.poll(() => guard().innerText()).toContain(reason);
+       expect(await guard().locator("button:visible").allInnerTexts()).toEqual(["Close"]);
+       await guard().getByRole("button", { name: "Close" }).click();
+@@ -143,13 +143,13 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
+     await guard().waitFor();
+     expect(await guard().innerText()).toContain("Switched-off rules left without a funnel:"); expect((await guard().innerText()).replace(/\s+/g, " ")).toContain("“Evening visitors”.");
+     await context.route("**/api/admin/leadgen/funnels/*", route => route.request().method() === "DELETE" ? route.abort() : route.fallback());
+-    await guard().getByRole("button", { name: "Delete for good" }).click();
++    await guard().getByRole("button", { name: "Delete" }).click();
+     await page.getByText("No answer from the server. Reload the page to see whether “Second way” is still there.").waitFor();
+     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/silent-${width}.png` });
+     await context.route("**/api/admin/leadgen/quotes/*/routing-rules", route => route.abort());
+     await press("Second way");
+     await guard().getByText("Its rules couldn’t be read. Try again.").waitFor(); // T133: the question opens and offers no Delete
+-    expect(await guard().getByRole("button", { name: "Delete for good" }).count()).toBe(0);
++    expect(await guard().getByRole("button", { name: "Delete" }).count()).toBe(0);
+     expect(funnels()).toEqual(["Harbour funnel", "Second way"]);
+   });
+ 

@@ -1,0 +1,49 @@
+diff --git a/api/test/dyn-look-p01-join-shadow-cursor.test.ts b/api/test/dyn-look-p01-join-shadow-cursor.test.ts
+--- a/api/test/dyn-look-p01-join-shadow-cursor.test.ts
++++ b/api/test/dyn-look-p01-join-shadow-cursor.test.ts
+@@ -39,7 +39,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("from one shadow number
+       await page.goto("https://editor.invalid/admin/leadgen/quotes/61/edit?inspector=2#tab=templates");
+       await page.locator('[data-template-view="settings"]').click();
+       await page.locator('[data-insp-screen="part-defaults"]').click();
+-      await page.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').click();
++      await page.locator('[data-insp-entry="part-defaults"] select[data-defaults-list]').selectOption({ label: "Answers" });
+       await panel.locator("[data-look-kind-toggle]").click();
+       await panel.locator("[data-look-tab-toggle]").first().waitFor();
+       const box = panel.locator('[data-look-tab="box"]');
+diff --git a/api/test/dyn-look-p01-save-callers.test.ts b/api/test/dyn-look-p01-save-callers.test.ts
+--- a/api/test/dyn-look-p01-save-callers.test.ts
++++ b/api/test/dyn-look-p01-save-callers.test.ts
+@@ -294,7 +294,7 @@ it("B6 · one theme panel Save draws the button fill on the visitor page at 390
+ 
+   const url = editor + "/admin/leadgen/themes?embed=1&theme=" + encodeURIComponent(id) + "&screen=part-defaults";
+   expect((await page.goto(url))?.status()).toBe(200);
+-  await page.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').click();
++  await page.locator('[data-insp-entry="part-defaults"] select[data-defaults-list]').selectOption({ label: "Answers" });
+   const button = page.locator('[data-look-kind="button"]');
+   await button.locator("[data-look-kind-toggle]").click();
+   await button.locator('[data-look-tab-toggle="box"]').click();
+diff --git a/api/test/dyn-look-p01-save-cleared.test.ts b/api/test/dyn-look-p01-save-cleared.test.ts
+--- a/api/test/dyn-look-p01-save-cleared.test.ts
++++ b/api/test/dyn-look-p01-save-cleared.test.ts
+@@ -176,7 +176,7 @@ it("B1d · clearing a required look saves the new-theme default", async () => {
+   const chips = kind.locator(`[data-look-preset="${preset.control}"], ${folded}`);
+   const picked = () => chips.locator('[data-look-chip][aria-pressed="true"]:visible').allTextContents();
+   async function openSize() {
+-    await page.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').click();
++    await page.locator('[data-insp-entry="part-defaults"] select[data-defaults-list]').selectOption({ label: "Answers" });
+     await kind.locator("[data-look-kind-toggle]").click();
+     await kind.locator('[data-look-tab-toggle="size"]').click();
+     await chips.waitFor({ state: "visible" });
+diff --git a/api/test/dyn-look-b2-number-drawn.test.ts b/api/test/dyn-look-b2-number-drawn.test.ts
+--- a/api/test/dyn-look-b2-number-drawn.test.ts
++++ b/api/test/dyn-look-b2-number-drawn.test.ts
+@@ -85,7 +85,8 @@ describe("a number of the funnel's settings on the visitor's page", () => {
+     const key = id.endsWith("/width-on-desktop") ? "section_slot.max_width_px" : "mobile.side_margin_px";
+     const box = frame ? page.locator(`[data-tplbox-panel="background"] input[data-frame-key="${key}"]`)
+       : page.locator(`[data-insp-control="${id}"] input[data-insp-input]`);
+-    if (!frame) await page.locator(`[data-insp-entry="${screen}"] [data-insp-tab-btn="${settings ? "Buttons" : "Look"}"]`).click();
++    if (settings) await page.locator('[data-insp-entry="part-defaults"] select[data-defaults-list]').selectOption({ label: "Buttons" });
++    else if (!frame) await page.locator(`[data-insp-entry="${screen}"] [data-insp-tab-btn="Look"]`).click();
+     await box.waitFor({ state: "attached" });
+     await openParents(box);
+     await box.waitFor();

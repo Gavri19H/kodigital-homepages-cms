@@ -1,0 +1,24 @@
+diff --git a/api/test/helpers/dyn-t133-page.ts b/api/test/helpers/dyn-t133-page.ts
+--- a/api/test/helpers/dyn-t133-page.ts
++++ b/api/test/helpers/dyn-t133-page.ts
+@@ -43,7 +43,7 @@ const EYES = String.raw`window.T133 = (() => {
+   const head = name => { const m = more(name); if (!m) return null; let p = m.parentElement, h = p; const other = e => press(/^[+＋] ?(section|page|add page|add section)$/i, e).length || q(CLICK, e).filter(isMore).length > 1; while (p && !other(p)) { h = p; p = p.parentElement; } return mark("head", h); };
+   /** Everything of a funnel's column that stands above its first page: its ⋯, its name, chips, buttons. */
+   const above = name => { const m = more(name); if (!m) return []; let c = m; while (c && !press(/^[+＋] ?Add page$/i, c).length) c = c.parentElement; if (!c) return []; const next = q(CLICK, c).filter(e => e !== m && isMore(e)).map(e => box(e).top), low = Math.min(...next, ...press(/^[+＋] ?Add page$/i, c).map(e => box(e).top)); return q("*", c).filter(e => box(e).bottom <= low + 1); };
+-  const menu = () => mark("menu", holder([press(/^Duplicate$/), press(/^Delete$/), press(/^Move left$/)]));
++  const menu = () => mark("menu", holder([press(/^Duplicate$/), press(/^Delete$/), press(/^Move (left|right)$/)]));
+   const lines = () => { const m = menu(); return m ? q("[role=menuitem], [role=menuitemcheckbox], button, a[href]", m).filter(e => !e.parentElement.closest("[role=menuitem], button, a[href]")).map(e => { const s = getComputedStyle(e); return { text: text(e), pad: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat), color: rgb(s.color) }; }) : []; };
+   const dialog = () => mark("dialog", (press(/^(Delete for good|Clear|Use( it| this)?|Save anyway)$/).pop() || press(/^Close$/).pop())?.closest("dialog, [role=dialog], [role=alertdialog], [data-board-guard]") || q("dialog[open], [role=dialog], [role=alertdialog]").pop() || null);
+   const nameOf = e => { const by = (e.getAttribute("aria-labelledby") || "").split(/\s+/).map(i => i && document.getElementById(i)).filter(Boolean); return [...by.map(text), ...[...(e.labels || [])].map(l => own(l) || text(l)), clean(e.getAttribute("aria-label"))].filter(Boolean); };
+diff --git a/api/test/dyn-t133-1-menu.test.ts b/api/test/dyn-t133-1-menu.test.ts
+--- a/api/test/dyn-t133-1-menu.test.ts
++++ b/api/test/dyn-t133-1-menu.test.ts
+@@ -11,7 +11,7 @@ type Line = { text: string; pad: number[]; color: string };
+ async function menuFaults(funnel: string): Promise<string[]> {
+   const lines = await js<Line[]>(w.page, "T133.lines()"), out: string[] = [];
+   // T223 names the current theme and template. Only West starts with the centered template.
+-  const expected = MENU.map(name => name === "Theme" ? "Theme Default theme" :
++  const expected = MENU.filter(name => name !== (funnel === "East" ? "Move left" : "Move right")).map(name => name === "Theme" ? "Theme Default theme" :
+     name === "Template" && funnel === "West" ? "Template Centered card" : name);
+   if (JSON.stringify(lines.map(l => l.text)) !== JSON.stringify(expected)) out.push("the lines are " + lines.map(l => l.text).join(", "));
+   for (const l of lines) { if (JSON.stringify(l.pad) !== "[4,7,4,7]") out.push(`${l.text} is padded ${l.pad}`); if ((l.color === "#c0392b") !== (l.text === "Delete")) out.push(`${l.text} is ${l.color}`); }

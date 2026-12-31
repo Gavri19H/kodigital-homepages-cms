@@ -1,0 +1,11 @@
+--- a/api/test/dyn-t436-1-motion.test.ts
++++ b/api/test/dyn-t436-1-motion.test.ts
+@@ -175,7 +175,7 @@
+  it("T436.1-2 P04:R4-08 Animation design "+width,async()=>{
+    const {p,one}=await editor();await reload(p);await animation(p,one.q);await group(p,"Exit");
+    const bad:string[]=[];await design(p,bad,"motion-exit",PART,true);
+-   const read=async()=>await vis(p,"button").filter({hasText:/^Exit$/}).count()===1?[]:["Exit is not reachable"];
++   const read=async()=>await vis(p,"button").filter({hasText:/^Exit$/}).count()===1?[]:["Clear: Exit is not reachable"];
+    bad.push(...await read());
+    const fault=await plant(p as never,"Clear","Exit cannot be reached",read,
+      'document.querySelectorAll("button").forEach(b=>{if(b.innerText==="Exit"){b.setAttribute("data-t436","");b.style.display="none"}})',

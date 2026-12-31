@@ -1,0 +1,23 @@
+diff --git a/api/test/dyn-t459-1-pictures.test.ts b/api/test/dyn-t459-1-pictures.test.ts
+--- a/api/test/dyn-t459-1-pictures.test.ts
++++ b/api/test/dyn-t459-1-pictures.test.ts
+@@ -189,6 +189,7 @@ for (const [i, width] of WIDTHS.entries()) describe("piece " + (4 + i), () => {
+     const actions = await cards();
+     await actions.locator("[data-picture-library]").first().evaluate((e:any) => e.click());
+     await picker().waitFor();
++    await picker().getByRole("tab",{name:"Size and crop"}).click();
+     const hand = picker().locator("[data-crop-hand]:visible").first();
+     expect(await hand.isVisible() && await hand.isEnabled(), "Opened answer Library, expected enabled Crop by hand for this picture").toBe(true);
+     await hand.click();
+diff --git a/api/src/admin/leadgen/inspector/widgets/ai-pictures.ts b/api/src/admin/leadgen/inspector/widgets/ai-pictures.ts
+--- a/api/src/admin/leadgen/inspector/widgets/ai-pictures.ts
++++ b/api/src/admin/leadgen/inspector/widgets/ai-pictures.ts
+@@ -898,7 +898,7 @@ const pictureCropScript = String.raw`
+       if (key === '__pending__') key = '';
+       var local = !!key && !/^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(key);
+       context = { node: node, key: key, row: row, site: site, local: local,
+-        editable: local && node && node.type === 'ImageBlock' && (!target || !target.input ||
++        editable: local && node && (choice || node.type === 'ImageBlock') && (!target || !target.input ||
+           target.input.id === 'lg-imageblock-media' || ref === pictureRef ||
+           // FIX-X8: the panel's own Picture row (a new upload is its picture before the part is collected).
+           !!(target.input.hasAttribute && target.input.hasAttribute('data-insp-media-key') &&

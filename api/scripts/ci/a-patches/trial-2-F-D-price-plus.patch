@@ -1,0 +1,66 @@
+diff --git a/api/test/dyn-t231-offer-words.test.ts b/api/test/dyn-t231-offer-words.test.ts
+--- a/api/test/dyn-t231-offer-words.test.ts
++++ b/api/test/dyn-t231-offer-words.test.ts
+@@ -53,7 +53,7 @@ async function more(at: Locator) {
+ }
+ async function add(p: Page) {
+   await tab(p, "Prices");
+-  await (await byName(p, "Add price list")).click();
++  await (await byName(p, "+ Add price list")).click();
+   await prices(p).waitFor();
+   await settle(p);
+ }
+@@ -258,7 +258,7 @@ async function design(p: Page, screen: Screen, state = "") {
+   const id = screen === "offer-id-check";
+   const area = id ? head : root;
+   const region = { root: area, panelSpacing: !id, tables: !id, tabs: await visibleWords(p.locator(area + " [role=tab]:visible")) };
+-  const anchor = id ? saleRow(p) : screen === "offer-plan-more" ? product(p) : state === "empty" ? await byName(p,"Add price list") : nameBox(p);
++  const anchor = id ? saleRow(p) : screen === "offer-plan-more" ? product(p) : state === "empty" ? await byName(p,"+ Add price list") : nameBox(p);
+   await toTop(anchor);
+   if (id) await anchor.scrollIntoViewIfNeeded();
+   await settle(p); await picture(p,file); await toTop(anchor);
+@@ -441,7 +441,7 @@ for (const width of [390,1280] as const) describe(width + "px", () => {
+     await add(p);
+     await nameBox(p).fill("Summer ".repeat(11) + "end");
+     for (let i=2; i<=7; i++) {
+-      await (await byName(p,"Add price list")).click();
++      await (await byName(p,"+ Add price list")).click();
+       const next = prices(p).nth(i-1).locator("[name=list_name]:visible");
+       await next.waitFor(); await next.fill("Sale " + i);
+     }
+diff --git a/api/test/dyn-t261-1-look.test.ts b/api/test/dyn-t261-1-look.test.ts
+--- a/api/test/dyn-t261-1-look.test.ts
++++ b/api/test/dyn-t261-1-look.test.ts
+@@ -52,7 +52,7 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
+     await s.tall("offer-new-more");
+     const state = { ...STATE.NEW, need: [...STATE.NEW.need, "remove"] };
+     await holds(s, "NEW More", state);
+-    await s.pressable("Add product").click(); await s.pressable("Add price list").click(); await s.rest();
++    await s.pressable("Add product").click(); await s.pressable("+ Add price list").click(); await s.rest();
+     expect(await s.page.locator("[data-l8-product]:visible").count(), "SET-UP: two products").toBe(2);
+     await s.tall("FULLEST-new");
+     await holds(s, "NEW fullest", state);
+diff --git a/api/test/helpers/dyn-t264-more-offer.ts b/api/test/helpers/dyn-t264-more-offer.ts
+--- a/api/test/helpers/dyn-t264-more-offer.ts
++++ b/api/test/helpers/dyn-t264-more-offer.ts
+@@ -48,7 +48,7 @@ export async function closeMores(page: Page) {
+   await expect.poll(() => open.count()).toBe(0);
+ }
+ export async function addList(page: Page) {
+-  await page.locator("button:visible").filter({ hasText: /^\s*Add price list\s*$/ }).click();
++  await page.locator("button:visible").filter({ hasText: /^\s*\+ Add price list\s*$/ }).click();
+   await typeIn(page, box(page, "List name"), "Sale");
+ }
+ export async function coupon(page: Page, plan: string, id = "SALE1") {
+diff --git a/api/test/helpers/dyn-t273-refused-offer.ts b/api/test/helpers/dyn-t273-refused-offer.ts
+--- a/api/test/helpers/dyn-t273-refused-offer.ts
++++ b/api/test/helpers/dyn-t273-refused-offer.ts
+@@ -141,7 +141,7 @@ export async function plantedTwo(w: World, name: string, said: string, screen: s
+ }
+ /** A second list, named Extra, below Sale. */
+ export async function addExtra(page: Page) {
+-  await page.locator("button:visible").filter({ hasText: /^\s*Add price list\s*$/ }).click();
++  await page.locator("button:visible").filter({ hasText: /^\s*\+ Add price list\s*$/ }).click();
+   await typeIn(page, box(page, "List name", 1), "Extra");
+ }
+ /** Opens the More of a box and types into it. */

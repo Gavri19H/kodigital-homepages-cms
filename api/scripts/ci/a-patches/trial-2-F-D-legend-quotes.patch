@@ -1,0 +1,24 @@
+diff --git a/api/test/helpers/dyn-t181-page.ts b/api/test/helpers/dyn-t181-page.ts
+--- a/api/test/helpers/dyn-t181-page.ts
++++ b/api/test/helpers/dyn-t181-page.ts
+@@ -119,7 +119,7 @@ export async function openTable(p: Page) {
+   await there("The full answers table", visible(p, `${TABLE} [data-choice-field=label]`));
+ }
+ /** One box of ‘When picked, set’, by the answer's name over it and its own name. */
+-export const setBox = (p: Page, answer: string, name: string) => visible(p, `${PANEL} fieldset`).filter({ has: p.locator("legend").filter({ hasText: new RegExp(`^\\s*"${answer}"\\s*$`) }) })
++export const setBox = (p: Page, answer: string, name: string) => visible(p, `${PANEL} fieldset`).filter({ has: p.locator("legend").filter({ hasText: new RegExp(`^\\s*${answer}\\s*$`) }) })
+   .locator("label").filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }).locator("input");
+ export async function typeOver(p: Page, box: Locator, words: string) {
+   await press(p, box); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.press("Backspace"); await p.keyboard.type(words, { delay: 5 });
+diff --git a/api/test/dyn-t29-4-price-country.test.ts b/api/test/dyn-t29-4-price-country.test.ts
+--- a/api/test/dyn-t29-4-price-country.test.ts
++++ b/api/test/dyn-t29-4-price-country.test.ts
+@@ -11,7 +11,7 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
+ async function country(page: Awaited<ReturnType<typeof screenPage>>) {
+   const panel = page.tab.locator('[data-insp-entry]:visible');
+   await panel.locator('[data-insp-tab-btn="Content"]').click();
+-  const uk = panel.locator("fieldset").filter({ has: page.tab.locator("legend").filter({ hasText: '"UK"' }) });
++  const uk = panel.locator("fieldset").filter({ has: page.tab.locator("legend").filter({ hasText: /^UK$/ }) });
+   return studioControl(uk.getByLabel("Price country", { exact: true })).reveal();
+ }
+ 

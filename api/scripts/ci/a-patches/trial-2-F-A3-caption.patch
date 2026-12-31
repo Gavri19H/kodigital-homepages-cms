@@ -1,0 +1,28 @@
+diff --git a/api/test/dyn-look-b6-button-names.test.ts b/api/test/dyn-look-b6-button-names.test.ts
+--- a/api/test/dyn-look-b6-button-names.test.ts
++++ b/api/test/dyn-look-b6-button-names.test.ts
+@@ -43,9 +43,10 @@ describe.skipIf(!hasSqlite)("three buttons on one screen", () => {
+     const note = page.locator("[data-l4-extra-continue]").first();
+     for (const [i, name] of names.entries()) {
+       await rows.nth(i).evaluate(el => (el as unknown as { click(): void }).click());
+-      const tag = page.frameLocator("iframe.studio-canvas-frame").locator("[data-selection-chrome]", { hasText: "Button" });
++      const caption = ["Continue", "Skip a screen", "Open a link"][i]!;
++      const tag = page.frameLocator("iframe.studio-canvas-frame").locator("[data-selection-chrome]", { hasText: caption });
+       // T118 (97afef7e6) keeps the distinguishing words in Layers alone.
+-      await expect.poll(() => tag.allTextContents(), { timeout: 10_000 }).toEqual(["Button"]);
++      await expect.poll(() => tag.allTextContents(), { timeout: 10_000 }).toEqual([caption]);
+       expect(await note.isVisible(), name + ": no word about hidden").toBe(false);
+       if (process.env.BUTTON_PICTURES) await page.screenshot({ path: `${process.env.BUTTON_PICTURES}/buttons-${width}-${i + 1}.png` });
+     }
+diff --git a/api/test/dyn-t200-1-names.test.ts b/api/test/dyn-t200-1-names.test.ts
+--- a/api/test/dyn-t200-1-names.test.ts
++++ b/api/test/dyn-t200-1-names.test.ts
+@@ -11,7 +11,7 @@ const copy = {
+   three: "Read every word that stands below this small line of text today",
+   meadow: "Meadow",
+ };
+-const kinds = { group: "Group", one: "Text", two: "Text", three: "Text", card: "Card", meadow: "Text", subtitle: "Subtitle", next: "Button" };
++const kinds = { group: "Group", one: "Text", two: "Text", three: "Text", card: "Card", meadow: "Text", subtitle: "Subtitle", next: "Continue" };
+ type Part = keyof typeof kinds;
+ const top = "[data-studio-topbar]", rail = ".studio-cell-library", canvas = ".studio-cell-canvas", inspector = ".studio-cell-inspector";
+ const frame = "#lg-studio-canvas-frame", section = "[data-outline-current-section]", tiles = "#lg-add-parts-panel [data-part-id]";

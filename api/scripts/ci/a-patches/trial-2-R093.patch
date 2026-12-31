@@ -1,0 +1,11 @@
+--- a/api/src/admin/leadgen/looks-copy/studio.ts
++++ b/api/src/admin/leadgen/looks-copy/studio.ts
+@@ -678,7 +678,7 @@
+     const slotOnly = entry === "part-divider" && props.variant !== "line" ||
+       entry === "part-trust" && props.dyn?.trust_look?.show === "logos" ||
+       entry === "part-checkout" && props.show?.plans === false;
+-    const role = slotOnly ? "slot" : text ? text.kinds[props.role || "heading"] || text.role
++    const role = entry === "part-tick-box" ? "answer_tick" : slotOnly ? "slot" : text ? text.kinds[props.role || "heading"] || text.role
+       : (choices.find(choice => !beside.includes(choice.role) && !hidden.includes(choice.role)) || choices[0]!).role;
+     // Save still needs these rows. Offer only the missing elements, and use their original
+     // props for both the panel read and the correction, without changing the draft's kind.

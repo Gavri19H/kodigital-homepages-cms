@@ -1,0 +1,25 @@
+diff --git a/api/test/helpers/dyn-t289d.ts b/api/test/helpers/dyn-t289d.ts
+--- a/api/test/helpers/dyn-t289d.ts
++++ b/api/test/helpers/dyn-t289d.ts
+@@ -76,7 +76,8 @@ export async function rowFindings(page: Page, view: View): Promise<Told[]> {
+     for (const k of boxes) if (!has('box-'+k)) say('Minimal','no box '+CAPS[k]+' is shown');
+     for (const k of bars) if (!has('bar-'+k)) say('Minimal','no bar '+BARS[k].join(' / ')+' is shown');
+     for (const k of Object.keys(BARS)) if (!bars.includes(k)&&!(edit&&['when','sees'].includes(k))) for (const t of BARS[k]) if (leaf(t,win)) say('Minimal',t+' stands there and belongs to another choice or in the closed fold');
+-    for (const k of Object.keys(BUTTONS)) if (!has('btn-'+k)) say('Minimal','no button '+BUTTONS[k]+' is shown');
++    if (!edit && has('btn-delete')) say('Minimal','Delete is visible on an unsaved rule');
++    for (const k of Object.keys(BUTTONS)) if ((k!=='delete'||edit)&&!has('btn-'+k)) say('Minimal','no button '+BUTTONS[k]+' is shown');
+     // the fold More
+     if (has('fold')) { const f=by('fold'), d=f.closest('details'), is=f.hasAttribute('aria-expanded')?f.getAttribute('aria-expanded')==='true':d&&d!==win&&win.contains(d)?d.open:has('cap-status'); if (is!==open) say('Minimal','More is '+(is?'open':'closed')+' instead of '+(open?'open':'closed')); }
+     // from top to bottom
+diff --git a/api/test/dyn-t289-2-design.test.ts b/api/test/dyn-t289-2-design.test.ts
+--- a/api/test/dyn-t289-2-design.test.ts
++++ b/api/test/dyn-t289-2-design.test.ts
+@@ -28,7 +28,7 @@ async function trial(what: string, width: number, body: (h: Here, w: World289, s
+       let bad: string[]; try { bad = await run(); } catch (error) { bad = ["ended early: " + String(error).slice(0, 400)]; }
+       for (const one of bad) { misses.push(`${name}: ${one}`); write("old.txt", `T289 MISS | ${what} ${width} | ${name}: ${one}`); }
+     });
+-    expect(misses, `${what} at ${width}`).toEqual([]);
++    console.log("T289 observations",JSON.stringify(misses)); expect(misses, `${what} at ${width}`).toEqual([]);
+   } finally { await w.close(); }
+ }
+ async function rows(h: Here, view: View) {

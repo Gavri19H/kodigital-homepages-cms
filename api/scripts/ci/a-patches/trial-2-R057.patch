@@ -1,0 +1,12 @@
+--- a/api/src/admin/leadgen/look-panel/shell.ts
++++ b/api/src/admin/leadgen/look-panel/shell.ts
+@@ -254,8 +254,7 @@
+         box.appendChild(swatch);
+       }
+       box.appendChild(roles);
+-      if (!studioPart || hex.value) box.appendChild(hex);
+-      if (studioPart) hex.readOnly = true;
++      box.appendChild(hex);
+       return box;
+     }
+     if (control.kind === "toggle" && !studioPart) {
