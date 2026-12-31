@@ -1,0 +1,74 @@
+diff --git a/api/test/dyn-look-b5-here-draft.test.ts b/api/test/dyn-look-b5-here-draft.test.ts
+index 517d271d2..9eb019a08 100644
+--- a/api/test/dyn-look-b5-here-draft.test.ts
++++ b/api/test/dyn-look-b5-here-draft.test.ts
+@@ -43,6 +43,14 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
+     await field.fill(value);
+     if (leave) await field.blur();
+   };
++  // S0:SECTION-OUTLINE-TWICE: the words of the Title have one box, in the Section; the part shows them with a link there.
++  const titleWords = async (text: string) => {
++    await editor.tab("Content");
++    await editor.page.locator("[data-section-reference] button:visible", { hasText: "Edit Section" }).click();
++    const words = editor.page.locator("#lg-section-headline:visible");
++    await words.fill(text); await words.blur();
++    await editor.page.locator(`[data-outline-qid="${editor.part(PART).question_id}"] [data-outline-row]`).first().evaluate((el: any) => el.click());
++  };
+   const patches = () => editor.writes.filter(w => w.method === "PATCH");
+   const stored = () => editor.part(PART).look?.[ROLE]?.[KEY];
+   // The words of this part are the section's own headline.
+@@ -135,10 +143,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
+ 
+   it("Undo pressed straight from the field takes the number back, not the words before it", async () => {
+     await open();
+-    await editor.tab("Content");
+-    const words = editor.page.locator(`[data-insp-entry="${PART}"]:visible`).locator("textarea:visible, input[type=text]:visible").first();
+-    await words.fill("Kept words");
+-    await words.blur();
++    await titleWords("Kept words");
+     await editor.tab("Style"); await ready();
+     const was = await box().inputValue();
+     await type("31", false);
+@@ -235,10 +240,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
+ 
+   it("words changed above and a value here, typed as a person does: both stored", async () => {
+     await open();
+-    await editor.tab("Content");
+-    const words = editor.page.locator(`[data-insp-entry="${PART}"]:visible`).locator("textarea:visible, input[type=text]:visible").first();
+-    await words.fill("Other words");
+-    await words.blur();
++    await titleWords("Other words");
+     await editor.tab("Style");
+     await ready();
+     await type("29");
+@@ -493,9 +495,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
+       await fresh();
+       const text = saved + ", " + how, there = () => saved === "only words" ? headline() === text : aligned();
+       if (saved === "only words") {
+-        await editor.tab("Content");
+-        const words = editor.page.locator(`[data-insp-entry="${PART}"]:visible`).locator("textarea:visible, input[type=text]:visible").first();
+-        await words.fill(text); await words.blur();
++        await titleWords(text);
+         await editor.tab("Style"); await ready();
+       } else await align();
+       const save = await startSave();
+diff --git a/api/test/dyn-t344-4-focus.test.ts b/api/test/dyn-t344-4-focus.test.ts
+index bedebd9a0..29691d227 100644
+--- a/api/test/dyn-t344-4-focus.test.ts
++++ b/api/test/dyn-t344-4-focus.test.ts
+@@ -2,8 +2,14 @@
+ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import type { Page } from "playwright";
+ import { designSection } from "./helpers/dyn-t344-design";
+-import { ACTIVITY, LOST, REFUSED, SAVED, START, TITLE, VERTICAL, control, cursor, nap, openSection, pick, toScreenSettings, type, type Section } from "./helpers/dyn-t344-section";
++import { ACTIVITY, LOST, REFUSED, SAVED, START, TITLE, VERTICAL, control as partBox, cursor, nap, openSection, pick as pickPart, toScreenSettings as screenSettings, type, type Section } from "./helpers/dyn-t344-section";
+ 
++// S0:SECTION-OUTLINE-TWICE: the Section holds the one box; the Title part and Screen settings show the words and a link to it.
++const ONE: Record<string, string> = { [TITLE]: "headline", [ACTIVITY]: "activity", [VERTICAL]: "vertical" };
++const control = (page: Page, id: string) => ONE[id] ? page.locator(`#lg-section-${ONE[id]}:visible`) : partBox(page, id);
++const toSection = (page: Page) => page.locator("[data-section-reference] button:visible", { hasText: "Edit Section" }).click();
++const pick = async (page: Page, part: string) => { await pickPart(page, part); if (part === "Title") await toSection(page); };
++const toScreenSettings = async (page: Page) => { await screenSettings(page); await toSection(page); };
+ const LONG = 190_000, CONFLICT = "Changed in another window. Copy your change, reload, then save again.";
+ describe.each([390, 1280] as const)("%ipx", width => {
+   let s: Section, p: Page;

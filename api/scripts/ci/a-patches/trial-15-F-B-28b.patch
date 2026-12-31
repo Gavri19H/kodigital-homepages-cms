@@ -1,0 +1,13 @@
+diff --git a/api/src/admin/leadgen/quotes-tabs/funnel.ts b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+index a78caac8b..24478043c 100644
+--- a/api/src/admin/leadgen/quotes-tabs/funnel.ts
++++ b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+@@ -10072,7 +10072,7 @@ function boardPlacementScript(): string {
+   function syncRename(col) {
+     var pub = col.getAttribute('data-funnel-public-id');
+     var busy = sendingPages || drawingPages || activityBusy || names[pub] && names[pub].busy;
+-    disableBoardControl(col.querySelector('[data-funnel-name]'), busy);
++    disableBoardControl(col.querySelector('[data-funnel-name]'), activityBusy || names[pub] && names[pub].busy);
+     if (menuCtx && menuCtx.funnelPub === pub) disableBoardControl(menusRoot.querySelector('[data-menu-action="rename"]'), busy);
+   }
+   var activityBusy = false;

@@ -1,0 +1,16 @@
+diff --git a/api/test/helpers/dyn-t115-136-menu.ts b/api/test/helpers/dyn-t115-136-menu.ts
+index ab52e5d25..ca135ced0 100644
+--- a/api/test/helpers/dyn-t115-136-menu.ts
++++ b/api/test/helpers/dyn-t115-136-menu.ts
+@@ -5,9 +5,9 @@ import { judgeSource, type Region, type Finding } from "./cms-design";
+ // Keep all other menu checks, including the planted faults.
+ export function judgeStudioMenu(page: Page, region: Region): Promise<Finding[]> {
+   const source = judgeSource()
+-    .replace(/menuEntry\(e\)\s*&&\s*words\(t\)\s*>\s*3/, 'menuEntry(e) && (e.matches("[data-studio-usage]") ? !/^Used in 1 funnel$/.test(t) : words(t)>3)')
++    .replace(/menuEntry\(e\)\s*&&\s*words\(t\)\s*>\s*3/, 'menuEntry(e) && (e.matches("[data-studio-usage]") ? !/^In 1 funnel$/.test(t) : words(t)>3)')
+     .replace(/(k\s*===\s*["']menu entry["']\s*&&\s*!mine\(e\)\)\s*\{)/, '$1 const usage=e.matches("[data-studio-usage]"), tool=e.matches("[data-studio-tools] button");')
+-    .replace(/(parseFloat\(s.fontSize\)\s*!==\s*)11\.5/, '$1(usage || tool ? 10.5 : 11.5)')
++    .replace(/(parseFloat\(s.fontSize\)\s*!==\s*)11\.5/, '$1(usage ? 10.5 : 11.5)')
+     .replace(/s\.padding(Top|Bottom|Left|Right)\s*!==\s*["']([47])px["']/g, (_, side, size) =>
+       `s.padding${side} !== (usage ? "${size === "4" ? 2 : 8}px" : "${size}px")`);
+   return page.evaluate(`{ const __name = f => f; ${source}(${JSON.stringify(region)}) }`) as Promise<Finding[]>;

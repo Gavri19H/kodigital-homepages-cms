@@ -1,0 +1,39 @@
+diff --git a/api/src/admin/leadgen/builder-design.ts b/api/src/admin/leadgen/builder-design.ts
+index f4e4b6ea5..95ad5deec 100644
+--- a/api/src/admin/leadgen/builder-design.ts
++++ b/api/src/admin/leadgen/builder-design.ts
+@@ -2518,7 +2518,7 @@ ${panelPieces}
+ [data-builder] #lg-quote-editor [data-board-guard] .btn-danger:is(:hover,:active){border-color:var(--a-line);background:#fff;box-shadow:none}
+ [data-builder] #lg-quote-editor [data-board-guard][data-again] .btn-danger{color:var(--a-navy)}
+ [data-builder] #lg-quote-editor .lg-guard-name{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+-[data-header-save] :is([data-l1-save],[data-l7-save],[data-l11-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
++[data-header-save] :is([data-l1-save],[data-l7-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
+ [data-builder] #lg-quote-editor [data-funnel-settings] [data-engine-way]{display:table;margin:6px 0 0 auto!important;border:1px solid var(--a-line)!important;background:#fff;color:var(--a-navy)}
+ [data-builder] #lg-quote-editor [data-insp-entry=fn-board]:has(:is([data-insp-tab="Settings"],[data-insp-tab="Name"]):not([hidden])){display:flow-root;background:var(--a-bg)}
+ @media(max-width:900px){
+diff --git a/api/src/admin/leadgen/dynamic/l11/plan-script.ts b/api/src/admin/leadgen/dynamic/l11/plan-script.ts
+index dca6ffa0b..49b4c153e 100644
+--- a/api/src/admin/leadgen/dynamic/l11/plan-script.ts
++++ b/api/src/admin/leadgen/dynamic/l11/plan-script.ts
+@@ -1210,7 +1210,8 @@ ${inline ? String.raw`      copyTable.hidden = !rows.length;
+           matches[kind][select.getAttribute('data-l11-source-ref')] = select.value;
+         });
+         copyMessage('${inline ? 'Checking' : 'Checking the matched cells'}\u2026');
+-        fetch(url + '/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' },
++        var limit = new AbortController(); setTimeout(function () { limit.abort(); }, 15000);
++        fetch(url + '/preview', { signal: limit.signal, method: 'POST', headers: { 'Content-Type': 'application/json' },
+           body: JSON.stringify({ matches: matches }) }).then(function (response) {
+           if (!response.ok) throw new Error('Could not check the matches. Choose the saved funnel again to retry.');
+           return response.json();
+diff --git a/api/test/helpers/dyn-t142-page.ts b/api/test/helpers/dyn-t142-page.ts
+index 1ec8e00ee..09e9662a4 100644
+--- a/api/test/helpers/dyn-t142-page.ts
++++ b/api/test/helpers/dyn-t142-page.ts
+@@ -166,6 +166,7 @@ export async function spring(width: number, shot: Shot = nothing) {
+       await Promise.all([p.waitForURL(u => u.pathname.endsWith(`/quotes/${id}/edit`), { waitUntil: "load" }), link.click()]);
+     };
+     const good = async () => {
++      console.info("T142 setup Save", await p.locator("[data-l11-save]").isVisible(), "header", await p.locator("#lg-variant-save").isVisible());
+       const [res] = await Promise.all([p.waitForResponse(r => r.request().method() === "PUT" && PUT_AREA.test(new URL(r.url()).pathname)),
+         (await there("Save below", saveAt(p, "Save"))).click()]);
+       check(res.ok(), "The set-up's Save was refused", res.status());

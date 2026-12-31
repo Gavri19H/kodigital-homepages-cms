@@ -1,0 +1,13 @@
+diff --git a/api/test/helpers/dyn-t246-steps.ts b/api/test/helpers/dyn-t246-steps.ts
+index 8978cfecc..2f9da404a 100644
+--- a/api/test/helpers/dyn-t246-steps.ts
++++ b/api/test/helpers/dyn-t246-steps.ts
+@@ -64,7 +64,7 @@ export async function draft(r: Rig): Promise<Sent[]> {
+   const chip = page.locator('[role=group][aria-label="Funnel status"], [role=radiogroup][aria-label="Funnel status"]').locator("button, [role=radio]").filter({ visible: true, hasText: /^\s*Draft\s*$/ }).first();
+   if (!await chip.count()) throw new Error("no Draft at Funnel status; " + await words(page)); await chip.click();
+   for (let i = 0; i < 25 && r.sent.length === from; i++) {
+-    const yes = page.getByRole("button", { name: /^(Turn off|Set to Draft|Switch to Draft|Change to Draft|Continue|Yes.*)$/ }).filter({ visible: true }).first();
++    const yes = page.getByRole("button", { name: /^(Turn off|Make draft|Set to Draft|Switch to Draft|Change to Draft|Continue|Yes.*)$/ }).filter({ visible: true }).first();
+     if (await yes.count()) { await yes.click(); break; } await page.waitForTimeout(100);
+   }
+   return quiet(r, from);

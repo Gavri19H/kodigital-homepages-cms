@@ -1,0 +1,35 @@
+diff --git a/api/src/admin/leadgen/builder-design.ts b/api/src/admin/leadgen/builder-design.ts
+index f4e4b6ea5..95ad5deec 100644
+--- a/api/src/admin/leadgen/builder-design.ts
++++ b/api/src/admin/leadgen/builder-design.ts
+@@ -2518,7 +2518,7 @@ ${panelPieces}
+ [data-builder] #lg-quote-editor [data-board-guard] .btn-danger:is(:hover,:active){border-color:var(--a-line);background:#fff;box-shadow:none}
+ [data-builder] #lg-quote-editor [data-board-guard][data-again] .btn-danger{color:var(--a-navy)}
+ [data-builder] #lg-quote-editor .lg-guard-name{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+-[data-header-save] :is([data-l1-save],[data-l7-save],[data-l11-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
++[data-header-save] :is([data-l1-save],[data-l7-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
+ [data-builder] #lg-quote-editor [data-funnel-settings] [data-engine-way]{display:table;margin:6px 0 0 auto!important;border:1px solid var(--a-line)!important;background:#fff;color:var(--a-navy)}
+ [data-builder] #lg-quote-editor [data-insp-entry=fn-board]:has(:is([data-insp-tab="Settings"],[data-insp-tab="Name"]):not([hidden])){display:flow-root;background:var(--a-bg)}
+ @media(max-width:900px){
+diff --git a/api/src/admin/leadgen/dynamic/l11/connector-rows.ts b/api/src/admin/leadgen/dynamic/l11/connector-rows.ts
+index b07058c37..60532b313 100644
+--- a/api/src/admin/leadgen/dynamic/l11/connector-rows.ts
++++ b/api/src/admin/leadgen/dynamic/l11/connector-rows.ts
+@@ -48,7 +48,7 @@ export const ROWS_SHELL = String.raw`
+     add.textContent = '+ Connection';
+     foot.appendChild(add);
+     foot.appendChild(find('[data-l11-status]'));
+-    foot.appendChild(find('[data-l11-save]')).textContent = 'Save data';
++    foot.appendChild(find('[data-l11-save]'));
+     bar.parentNode.removeChild(bar);
+     var site = make('details', { 'data-l11-site': '', 'class': 'l11-fold' });
+     site.appendChild(make('summary', {}, 'Site connections'));
+@@ -234,7 +234,7 @@ export const ROWS_OPEN = String.raw`
+     var place = inside ? editor.querySelector('[data-l11-last]') : find('[data-l11-foot]');
+     if (save.parentNode !== place) place.appendChild(save);
+     if (status.parentNode !== place) place.insertBefore(status, save);
+-    save.textContent = 'Save data';
++    save.textContent = 'Save';
+   }
+   function openDialog(box) {
+     box.hidden = false;

@@ -1,0 +1,13 @@
+diff --git a/api/src/admin/leadgen/ui-section-studio.ts b/api/src/admin/leadgen/ui-section-studio.ts
+index 04b1a7c0f..1100856f2 100644
+--- a/api/src/admin/leadgen/ui-section-studio.ts
++++ b/api/src/admin/leadgen/ui-section-studio.ts
+@@ -12169,7 +12169,7 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
+     var header = document.querySelector('${inspector ? "[data-builder-scope]" : "[data-studio-scope-header]"}');${inspector ? `
+     var count = document.querySelector('[data-used-count]');
+     var used = document.querySelector('[data-studio-usage]');
+-    if (used && usageQuoteCount !== null) used.textContent = 'In ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');
++    if (used && usageQuoteCount !== null) used.textContent = 'Used in ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');
+     if (count) count.textContent = usageQuoteCount === null ? '' : '· ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');` : ""}
+     if (!header) { return; }
+     var node = selectedNode();

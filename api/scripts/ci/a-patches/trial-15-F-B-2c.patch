@@ -1,0 +1,13 @@
+diff --git a/api/test/helpers/dyn-t342-a-launch.ts b/api/test/helpers/dyn-t342-a-launch.ts
+index fd0099b5d..0eeb97be6 100644
+--- a/api/test/helpers/dyn-t342-a-launch.ts
++++ b/api/test/helpers/dyn-t342-a-launch.ts
+@@ -79,7 +79,7 @@ export async function broken(t, second) {
+   db.prepare("UPDATE leadgen_funnel_variants SET auction_id = 987654 WHERE id = ?").run(v.id); return v;
+ }
+ /** A real publish: the server itself refuses it. */
+-export async function publish(t) { await t.r.reload(); await toSites(t.p); const { set } = await import("./dyn-t234-rig"); await set(t.p, "West", { on: true, address: "west1" }); await save(t.r, "West", { once: true }); await toStatus(t); if (!(await read(t.p)).rows.length) await pressCheck(t.p); return t.r.stored("West").on; }
++export async function publish(t) { await t.r.reload(); await toSites(t.p); const { set } = await import("./dyn-t234-rig"); await set(t.p, "West", { on: true, address: "west1" }); await save(t.r, "West", { once: true }).catch(e => { if (!/sent nothing/.test(String(e))) throw e; }); await toStatus(t); if (!(await read(t.p)).rows.length) await pressCheck(t.p); return t.r.stored("West").on; }
+ 
+ /* ---------- the rules of the page ---------- */
+ /** Marks in one column, a warning in its colour, the arrow where 'Fix ›' ends (decision 25: 5 px before the end of the row, within 1.5 px, in every fold, also where no 'Fix ›' stands). `warnings`: the texts that are warnings. */

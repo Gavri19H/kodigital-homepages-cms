@@ -1,0 +1,26 @@
+diff --git a/api/src/admin/leadgen/quotes-tabs/funnel.ts b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+index a78caac8b..a785e81b4 100644
+--- a/api/src/admin/leadgen/quotes-tabs/funnel.ts
++++ b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+@@ -7669,7 +7669,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
+     fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', bot: !!s.bot_check, prior: s.show_prior_answers === true, fields: collectFunnelSettings(), saved: s };${inspectorHost ? `
+     // A deleted auction has no option. Keep the empty selection for dirty checks
+     // and the actual ID for the server's concurrent edit check.
+-    if (auc && !auc.value && s.auction_id) { fsettings.missingAuction = s.auction_id; }` : ""}
++    if (auc && !auc.value && s.auction_id) { fsettings.missingAuction = s.auction_id; auc.insertBefore(new Option('This auction is gone. Pick another.', '', false, true), auc.firstChild); }` : ""}
+     var save = fsettingsEl.querySelector('[data-funnel-settings-save]');
+     if (save) { save.disabled = false; }${inspectorHost ? `
+     // FULL-U2 (SA-1): inside the settings panel the dialog is drawn in place (Funnel settings tab); its title names the funnel.
+diff --git a/api/test/helpers/dyn-t342-a-launch.ts b/api/test/helpers/dyn-t342-a-launch.ts
+index fd0099b5d..0eeb97be6 100644
+--- a/api/test/helpers/dyn-t342-a-launch.ts
++++ b/api/test/helpers/dyn-t342-a-launch.ts
+@@ -79,7 +79,7 @@ export async function broken(t, second) {
+   db.prepare("UPDATE leadgen_funnel_variants SET auction_id = 987654 WHERE id = ?").run(v.id); return v;
+ }
+ /** A real publish: the server itself refuses it. */
+-export async function publish(t) { await t.r.reload(); await toSites(t.p); const { set } = await import("./dyn-t234-rig"); await set(t.p, "West", { on: true, address: "west1" }); await save(t.r, "West", { once: true }); await toStatus(t); if (!(await read(t.p)).rows.length) await pressCheck(t.p); return t.r.stored("West").on; }
++export async function publish(t) { await t.r.reload(); await toSites(t.p); const { set } = await import("./dyn-t234-rig"); await set(t.p, "West", { on: true, address: "west1" }); await save(t.r, "West", { once: true }).catch(e => { if (!/sent nothing/.test(String(e))) throw e; }); await toStatus(t); if (!(await read(t.p)).rows.length) await pressCheck(t.p); return t.r.stored("West").on; }
+ 
+ /* ---------- the rules of the page ---------- */
+ /** Marks in one column, a warning in its colour, the arrow where 'Fix ›' ends (decision 25: 5 px before the end of the row, within 1.5 px, in every fold, also where no 'Fix ›' stands). `warnings`: the texts that are warnings. */

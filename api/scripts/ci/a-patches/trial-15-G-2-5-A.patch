@@ -1,0 +1,23 @@
+diff --git a/api/src/admin/leadgen/dynamic/l11/plan-script.ts b/api/src/admin/leadgen/dynamic/l11/plan-script.ts
+index dca6ffa0b..74c3645fb 100644
+--- a/api/src/admin/leadgen/dynamic/l11/plan-script.ts
++++ b/api/src/admin/leadgen/dynamic/l11/plan-script.ts
+@@ -1115,7 +1115,8 @@ ${inline ? String.raw`      resetCopy();
+     function preview(proposal, sourcePopups, url, current) {
+       var target = proposal.target;
+       var connectors = access.get().connectors;
+-      ${inline ? String.raw`var stored = save.storedConnections();
++      ${inline ? String.raw`var drafted = connectors;
++      var stored = save.storedConnections();
+       connectors = stored.filter(function (old) {
+         return connectors.some(function (item) { return item.id === old.id && item.kind === old.kind; });
+       });` : ""}
+@@ -1250,7 +1251,7 @@ ${inline ? String.raw`      copyTable.hidden = !rows.length;
+       commit = function () {
+         var area = access.get();
+         if (!additions) return;
+-        if (area.connectors !== connectors) {
++        if (area.connectors !== ${inline ? 'drafted' : 'connectors'}) {
+           loadSource();
+           return;
+         }

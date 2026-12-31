@@ -1,0 +1,24 @@
+diff --git a/api/test/dyn-t445-1-pages.test.ts b/api/test/dyn-t445-1-pages.test.ts
+index c73982c3d..a7518f5d8 100644
+--- a/api/test/dyn-t445-1-pages.test.ts
++++ b/api/test/dyn-t445-1-pages.test.ts
+@@ -257,9 +257,11 @@ describe("piece 14",()=>{
+         const share=(await s.send("GET",path+"/buckets")).items[0].shares[0].public_id;
+         const p=await s.open(width,width===390?844:900);
+         await p.goto(EDITOR+"/admin/leadgen/auction/"+auction.public_id+"/edit");
++        await p.locator('[data-insp-tab-btn="Who goes where"]').filter({visible:true}).first().click();
+         await p.locator("[data-bucket-edit]").first().click();
+         await p.locator("#lg-bk-form [data-bk-share-open]").first().click();
+         await p.waitForURL(url=>url.searchParams.get("share")===share);
++        await p.locator('[data-insp-tab-btn="Who goes where"]').filter({visible:true}).first().click();
+         await p.locator("#lg-a-share-add-rule").click();
+         await p.locator('[data-chips-for="lg-r-level"] [data-insp-option="carrier"]').click();
+         await p.locator('[data-chips-for="lg-r-action"] [data-insp-option="exclude"]').click();
+@@ -270,6 +272,7 @@ describe("piece 14",()=>{
+         await p.locator("#lg-r-priority").fill("1");
+         const button=p.locator("#lg-a-rule-add");
+         await Promise.all([p.waitForEvent("load"),button.click()]);
++        await p.locator('[data-insp-tab-btn="Who goes where"]').filter({visible:true}).first().click();
+         await p.locator("[data-edit-rule]").first().click();
+         await p.locator("#lg-r-priority").waitFor();
+         const writes:string[]=[];
