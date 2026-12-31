@@ -100,7 +100,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         jump.textContent = "Button wait › Timing";
         jump.className = "studio-timing-link";
         jump.setAttribute("data-button-timing", "");
-        panel.querySelector('[data-insp-tab="Content"]').prepend(jump);
+        fields[0].before(jump);
         fields.forEach((field: any) => hold(field, true));
       }
     }

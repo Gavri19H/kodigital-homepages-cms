@@ -46,7 +46,7 @@ export async function world(entries: readonly string[], touch = false) {
         if(e==="part-checkout")delete settings.checkout_width; // Remove the independent narrow desktop card cap.
         if(e==="part-legal")delete settings.stick;
         if(e==="part-email")delete settings.field_appearance;
-        if(e==="part-beforeafter"){delete settings.compare.height_px; Object.assign(settings.compare,{look:"slider",caption_weight:"bold"});}
+        if(e==="part-beforeafter")delete settings.compare.height_px;
       }
       if(beside.includes(e)) c.splice(e==="part-create-account"?c.length:2,0,text("sibling","Next part"));
       if(e==="part-popup"||e==="part-exit-offer"){

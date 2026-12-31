@@ -349,7 +349,7 @@ async function reveal(width: number, declined: boolean) {
       page.on("response", async r => {
         const path = new URL(r.url()).pathname;
         if (r.status() === 401) unauthorized.push(path);
-        if (/\/lg\/dyn\/(?:l8\/offer|pay\/(?:stripe|prepare))/.test(path)) responses.push(await r.json().catch(() => null));
+        if (/\/lg\/dyn\/(?:l8\/offer|pay\/stripe)/.test(path)) responses.push(await r.json().catch(() => null));
       });
       page.on("request", r => {
         if (/answers?|submit/.test(new URL(r.url()).pathname)) answers.push(new URL(r.url()).pathname);

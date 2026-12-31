@@ -22,10 +22,10 @@ function requireInstalledRows() {
   expect(positions).toEqual(["top", "under_header", "above_unit", "in_card"]);
   for (const [id, path, role, key, values] of [
     ["look/position", "progress.position", "progress_row", "place.region", positions],
-    ["look/position-on-phones", "mobile.progress_position", "progress_row", "place.region@phone", positions],
+    ["look/position-on-phones", "mobile.progress_position", "progress_row", "place.region@phone", ["top", "under_header"]],
     ["look/show-the-label-e-g-step-2-of-5", "progress.show_label", "progress_label", "place.variant", [true, false]],
   ] as const) {
-    const rows = rowsForKey(role, key).filter(row => row.binding.path === path);
+    const rows = rowsForKey(role, key);
     expect(rows, path).toMatchObject([{ control: "theme-progress/" + id, entry: "theme-progress",
       kind: "look", look_kind: "preset", role, look: [key], desktop: false, owner: "S5", why: "",
       binding: { kind: "scalar", owner: "frame", path } }]);

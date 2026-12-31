@@ -26,8 +26,7 @@ describe.skipIf(!hasSqlite)("the Checkout panels as drawn", () => {
     it("2. the list Changes is filled after an edit, and not shown", async () => {
       await show("part-headline", width);
       const list = editor.page.locator('section[aria-labelledby="lg-insp-changes-title"]').first();
-      await editor.page.locator('[data-insp-entry="part-headline"]:visible [data-section-reference]').getByRole("button", { name: "Edit Section" }).click();
-      await editor.page.locator("#lg-section-headline").fill("Another made-up title");
+      await editor.page.locator('[data-insp-control="part-headline/content/headline"]').first().locator("input, textarea").first().fill("Another made-up title");
       await expect.poll(() => list.locator("[data-insp-changes] li").count(), { message: "the page still has the change, beside 'Everything else'" }).toBeGreaterThan(1);
       expect(await list.isVisible()).toBe(false);
     }, 60_000);

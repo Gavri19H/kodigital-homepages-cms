@@ -26,10 +26,10 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   }), T);
 
   it("T283.1 row 2 Payment settings and Value forecast: words, kinds and gaps [S0:OFFER-PAYMENT-SETTINGS-WORDS, S0:FORECAST-LABELS]", offer("T283.1 row 2", async (w, miss) => {
-    const { page } = w, three = ["Default", "Embedded", "Redirect"]; await fold(page, "Payment settings"); const s = await settingsNow(page);
+    const { page } = w, three = ["Provider default", "Embedded checkout", "Redirect to PayPro"]; await fold(page, "Payment settings"); const s = await settingsNow(page);
     if (s.first?.[0] !== "Fallback offer" || !near(s.first?.[1], 9)) miss(`under the title stands ${N(s.first)} px instead of Fallback offer 9 px`);
     if (width === 1280 ? N(s.bar?.words) !== N(three) || s.bar?.rows !== 1 || !!s.list : N(s.list) !== N(three) || !!s.bar) miss(`PayPro delivery is bar ${N(s.bar)}, list ${N(s.list)} instead of one ${width === 1280 ? "bar" : "list"} of ${N(three)}`);
-    const says = await picked(page, "PayPro delivery"); if (N(says) !== N(["Default"])) miss(`PayPro delivery says ${N(says)}`);
+    const says = await picked(page, "PayPro delivery"); if (N(says) !== N(["Provider default"])) miss(`PayPro delivery says ${N(says)}`);
     const from = s.names.indexOf("PayPro delivery"), next = s.names.slice(from, from + 4), want = ["PayPro delivery", "Test user IDs", IDS_HINT, "PayPro page template"];
     if (from < 0 || N(next) !== N(want)) miss(`from PayPro delivery on ${N(next)} instead of ${N(want)}`);
     if (!near(s.under, 6) || N(s.hints) !== N([IDS_HINT])) miss(`the hint under Test user IDs: ${N(s.under)} px, words ${N(s.hints)}, instead of 6 px, ${N(IDS_HINT)}`);
@@ -42,20 +42,20 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     const { page } = w, stored = async () => { const o = await w.stored(); return { ids: kept(o, "test_user_ids"), delivery: kept(o, "paypro").flatMap(p => kept(p, "delivery")) }; };
     const save = async (why: string) => { const n = await pressSave(w); if (n !== 1) miss(`${why}: ${n} requests instead of one`); if (!/Saved\./.test(await page.locator("body").innerText())) miss(`${why}: no ‘Saved.’, red lines ${N(await redLines(page))}`); };
     const again = async () => { await w.reload(); await showPayment(page); await fold(page, "Payment settings"); };
-    await fold(page, "Payment settings"); await typeKeys(page, ids(page), IDS); await choose(page, "PayPro delivery", "Redirect");
+    await fold(page, "Payment settings"); await typeKeys(page, ids(page), IDS); await choose(page, "PayPro delivery", "Redirect to PayPro");
     if (!await within(() => template(page).isEnabled(), 3000)) miss("PayPro page template is closed after the choice");
     else { await typeKeys(page, template(page), "t283"); const took = await template(page).inputValue(); if (took !== "t283") miss(`PayPro page template takes ${N(took)} instead of t283`); await typeKeys(page, template(page), ""); }
     await save("first SAVE"); const first = await stored();
     if (N(first) !== N({ ids: [["buyer_1", "Buyer-2"]], delivery: ["redirect"] })) miss(`stored ${N(first)} instead of two IDs and redirect`);
     await again(); const seen = [await ids(page).inputValue(), await picked(page, "PayPro delivery")];
-    if (N(seen) !== N([IDS, ["Redirect"]])) miss(`after the reload ${N(seen)}`);
+    if (N(seen) !== N([IDS, ["Redirect to PayPro"]])) miss(`after the reload ${N(seen)}`);
     if (await dots(page)) miss("the unsaved dot stands there after the reload");
     await typeKeys(page, ids(page), "other"); if (!await within(async () => await dots(page) === 1, 3000)) miss(`‘other’ brings ${await dots(page)} unsaved dots instead of one`);
     await typeKeys(page, ids(page), IDS); if (!await within(async () => await dots(page) === 0, 3000)) miss("the old words don't take the unsaved dot away");
-    await typeKeys(page, ids(page), ""); await choose(page, "PayPro delivery", "Default"); await save("last SAVE"); await again();
+    await typeKeys(page, ids(page), ""); await choose(page, "PayPro delivery", "Provider default"); await save("last SAVE"); await again();
     const last = await stored(), end = [await ids(page).inputValue(), await picked(page, "PayPro delivery")];
     if (last.ids.length || last.delivery.length) miss(`at the end still stored: ${N(last)}`);
-    if (N(end) !== N(["", ["Default"]])) miss(`at the end the page shows ${N(end)}`);
+    if (N(end) !== N(["", ["Provider default"]])) miss(`at the end the page shows ${N(end)}`);
   }), T);
 
   it("T283.1 row 4 a wrong Payment forecast address in the closed fold is refused at its box [S0]", offer("T283.1 row 4", async (w, miss) => {
@@ -80,8 +80,8 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   design("offer-payment-forecast", ({ page }) => fold(page, "Value forecast"), async ({ page }) => { await edge(title(page, "Value forecast"), "start"); await shot(page, "offer-payment-forecast"); });
   design("offer-payment-rates", async w => { await startRate(w); await w.reload(); await showRates(w.page); }, async ({ page }) => { await edge(title(page, "Currency display"), "start"); await shot(page, "offer-payment-rates"); });
 
-  it(`Design FULLEST ${width}: two test IDs, Redirect, the forecast address refused (DESIGN.md)`, offer("FULLEST", async (w, miss) => {
-    const { page } = w; await fold(page, "Payment settings"); await typeKeys(page, ids(page), IDS); await choose(page, "PayPro delivery", "Redirect"); await refuse(w, false);
+  it(`Design FULLEST ${width}: two test IDs, Redirect to PayPro, the forecast address refused (DESIGN.md)`, offer("FULLEST", async (w, miss) => {
+    const { page } = w; await fold(page, "Payment settings"); await typeKeys(page, ids(page), IDS); await choose(page, "PayPro delivery", "Redirect to PayPro"); await refuse(w, false);
     if (!(await redLines(page)).includes(REFUSED)) miss(`the address is not refused, red lines ${N(await redLines(page))}`);
     await middle(forecastAddress(page)); await shot(page, "FULLEST"); await edge(plus(page), "end"); await shot(page, "FULLEST-end");
     for (const line of await page.getByText(REFUSED, { exact: true }).filter({ visible: true }).all()) {

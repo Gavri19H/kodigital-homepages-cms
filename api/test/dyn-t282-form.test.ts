@@ -81,7 +81,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await fillRow3(world);
     await sayOutline(world, "row 3 filled");
     const unit = await picked(page, "Period unit"), mode = await picked(page, "Mode");
-    if (unit.words !== "One-time") bad.push(`Period unit shows ${JSON.stringify(unit)} instead of One-time`);
+    if (unit.words !== "One time") bad.push(`Period unit shows ${JSON.stringify(unit)} instead of One time`);
     if (mode.words !== "Test") bad.push(`Mode shows ${JSON.stringify(mode)} instead of Test`);
     await shot(page, `row3-filled-${width}`);
     const p = await pressSave(world, "App address");

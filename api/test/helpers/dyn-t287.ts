@@ -8,7 +8,7 @@ import { openAll, readings, writeReading } from "./dyn-t276";
 import { notWhole, settle } from "./dyn-t276-pieces";
 
 const N = JSON.stringify;
-export const FIRST = "Enter text or a reply field like {response:title}.", PICK = "Send a test first, then pick from its reply.", SAVE_WORDS = "Save the reading";
+export const FIRST = "What each card shows: a text or a field of the reply.", PICK = "Send a test first, then pick from its reply.", SAVE_WORDS = "Save the reading";
 export const NAMES = ["Card list", "Partner key", "Partner name", "Logo", "Bid", "Bid currency", "Click link", "Tracking id", "Headline", "Subheadline", "Small print", "Paid by"];
 export const WORDS = [FIRST, ...NAMES, "Reply fields", PICK, SAVE_WORDS];
 export const STORED = { carriers_path: "matches", fields: { provider_id: "result.a", headline: "Fast, easy", subheadline: ["a.b", "c.d"] } };

@@ -43,13 +43,38 @@ for (const [i, width] of [390, 1280].entries()) {
       try {
         const q = await t.funnel({password:false}), p = await t.operator(width);
         t.put(q,[post],[cell("email_given","join")]);
-        await p.route(endpoint, route=>route.fulfill({json:{media_platforms:[{...older,enabled:true}]}}));
-        await t.connectors(p,q); await expand(p);
-        const list = details(p).locator("[data-l11-postbacks]");
-        expect(await list.locator(".l11-postback").first().innerText()).toContain(token);
-        expect(await list.locator(".l11-postback").first().innerText()).toContain(address);
-        expect(await list.locator(".l11-postback .is-on").innerText()).toBe("On");
-        expect(await list.getByRole("button").count()).toBe(0);
+        await t.connectors(p,q);
+        await expand(p);
+        const add = button(p,/^\+?\s*Add(?: platform| postback)?$/i);
+        expect(await add.isVisible(), "Open Postbacks → expected + Add").toBe(true);
+        await add.click();
+        const name = input(p,/^Platform$/i);
+        if (await name.evaluate((el:any) => el.tagName === "SELECT")) await name.selectOption(token);
+        else await name.fill(token);
+        await input(p,/^(Postback( address| URL)?|Address)$/i).fill(address);
+        await event(p).fill("Signup");
+        await input(p,/^(Value )?multiplier$/i).fill("1.5");
+        await design(p,site,"new-postback",true);
+        const read = () => t.send("GET",path + "/" + token).then(r => r.media_platform);
+        await submit(p).click();
+        await expect.poll(read).toMatchObject(older);
+        await t.connectors(p,q); await expand(p); await change(p);
+        expect(await event(p).inputValue()).toBe("Signup");
+        const longest = "Conversion" + "W".repeat(50);
+        await event(p).fill(longest);
+        await input(p,/^(Value )?multiplier$/i).fill("2");
+        await input(p,/^(Postback( address| URL)?|Address)$/i).fill(address + "&origin=editor");
+        await design(p, site, "edited-postback",true);
+        await submit(p).click();
+        await expect.poll(read).toMatchObject({event_name:longest, value_multiplier:2, postback_url_template:address + "&origin=editor"});
+        await t.connectors(p,q);
+        await edit(p,"Post");
+        const selector = p.locator("[data-l11-editor]:visible").getByLabel(/^Platform$/i);
+        await selector.selectOption(token);
+        await done(p); await save(p);
+        await expect.poll(async () => JSON.stringify((await t.stored(q)).connectors)).toContain(token);
+        await t.connectors(p,q); await edit(p,"Post");
+        expect(await selector.inputValue()).toBe(token);
       } finally { await t.close(); }
     },120000);
 

@@ -770,8 +770,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     ui.pay.textContent = text(label, { amount: total.pay }) +
       (revised && label === "pay_amount" && req.texts?.pay_amount && !req.texts.pay_amount.includes("{amount}") ? " " + total.pay : "");
     ui.showCharge(total.beside);
-    if (selection.use_fallback && revised) showRevisedTotal();
-    else stateCharge();
+    stateCharge();
     return install();
   }
   const { attempt, token } = returned;

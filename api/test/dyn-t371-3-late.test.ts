@@ -51,7 +51,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
       p = await openAt(s, SECTIONS + "/new", width, "#lg-section-save", async q => { a = await answers(s, q, create, cut); });
       await name(p).fill("Lake");
       await p.getByRole("textbox", { name: "Title", exact: true }).filter({ visible: true }).first().fill("Travel");
-      await put(p, "Activity", "Quote funnel"); await put(p, "Vertical", "finance"); await add(p, "button");
+      await put(p, "Activity", "quote_funnel"); await put(p, "Vertical", "finance"); await add(p, "button");
       const field = (q: Tab) => at(q, '[data-insp-control="part-button/content/label"] :is(input,textarea)');
       await tab(p, "Content"); await field(p).fill("Next"); await mark(p);
       const first = p.waitForRequest(r => create(r.method(), new URL(r.url()).pathname));

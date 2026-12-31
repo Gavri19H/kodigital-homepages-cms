@@ -13,13 +13,11 @@ const fourWeekly = (from: number) => { const out: string[] = []; for (let day = 
 const RECORD: Partial<Record<Name, string[]>> = {
   A: [
     "GET /v1/prices/price_fixture1w |  | key none | version 2025-10-29.clover",
-    "GET /v1/prices/price_fixture4w |  | key none | version 2025-10-29.clover",
     "GET /v1/customers/search?query=metadata%5B%27userId%27%5D%3A%27000000000000000000000001%27&limit=2 |  | key none | version 2025-10-29.clover",
     "POST /v1/customers | email=buyer%40example.com&metadata%5Bfunnel_source%5D=join&metadata%5Bsite_host%5D=shop.t20.test&metadata%5BuserId%5D=000000000000000000000001&metadata%5Borigin%5D=movetogether-payment&metadata%5BsignupIp%5D=192.0.2.7 | key pw-cust-000000000000000000000001 | version 2025-10-29.clover",
     "GET /v1/subscriptions?customer=cus_fixture1&status=all&limit=100&expand%5B%5D=data.latest_invoice |  | key none | version 2025-10-29.clover",
     "POST /v1/subscriptions | items%5B0%5D%5Bprice%5D=price_fixture1w&description=One+week+subscription&payment_behavior=default_incomplete&payment_settings%5Bsave_default_payment_method%5D=on_subscription&expand%5B%5D=latest_invoice.confirmation_secret&expand%5B%5D=pending_setup_intent&metadata%5Bfunnel_source%5D=join&metadata%5Bsite_host%5D=shop.t20.test&metadata%5Bcard_funding%5D=credit&metadata%5Bab_variant%5D=unset&metadata%5BuserId%5D=000000000000000000000001&metadata%5BplanId%5D=100000000000000000000002&metadata%5Bcategory%5D=primary&metadata%5Borigin%5D=movetogether-payment&metadata%5Bplan_type%5D=1_week_trial&metadata%5Btransitions_to%5D=100000000000000000000001&metadata%5BpwAttemptId%5D=<id1>&customer=cus_fixture1 | key pw-sub-000000000000000000000001-100000000000000000000002-<id1> | version 2025-10-29.clover",
     "GET /v1/subscriptions/sub_fixture1?expand%5B%5D=latest_invoice&expand%5B%5D=default_payment_method&expand%5B%5D=schedule |  | key none | version 2025-10-29.clover",
-    "GET /v1/payment_intents/pi_fixture2?expand%5B%5D=latest_charge |  | key none | version 2025-10-29.clover",
     "GET /v1/subscriptions?customer=cus_fixture1&status=all&expand%5B%5D=data.latest_invoice&limit=100 |  | key none | version 2025-10-29.clover",
     "GET /v1/subscription_schedules?customer=cus_fixture1&limit=100 |  | key none | version 2025-10-29.clover",
     "POST /v1/subscription_schedules | from_subscription=sub_fixture1 | key pw-fin-<id2> | version 2025-10-29.clover",
@@ -28,13 +26,11 @@ const RECORD: Partial<Record<Name, string[]>> = {
   ],
   B: [
     "GET /v1/prices/price_fixture12w |  | key none | version 2025-10-29.clover",
-    "GET /v1/prices/price_fixture4w |  | key none | version 2025-10-29.clover",
     "GET /v1/customers/search?query=metadata%5B%27userId%27%5D%3A%27000000000000000000000001%27&limit=2 |  | key none | version 2025-10-29.clover",
     "POST /v1/customers | email=buyer%40example.com&metadata%5Bfunnel_source%5D=join&metadata%5Bsite_host%5D=shop.t20.test&metadata%5BuserId%5D=000000000000000000000001&metadata%5Borigin%5D=movetogether-payment&metadata%5BsignupIp%5D=192.0.2.7 | key pw-cust-000000000000000000000001 | version 2025-10-29.clover",
     "GET /v1/subscriptions?customer=cus_fixture1&status=all&limit=100&expand%5B%5D=data.latest_invoice |  | key none | version 2025-10-29.clover",
     "POST /v1/subscriptions | items%5B0%5D%5Bprice%5D=price_fixture12w&description=Twelve+weeks+subscription&payment_behavior=default_incomplete&payment_settings%5Bsave_default_payment_method%5D=on_subscription&expand%5B%5D=latest_invoice.confirmation_secret&expand%5B%5D=pending_setup_intent&metadata%5Bfunnel_source%5D=join&metadata%5Bsite_host%5D=shop.t20.test&metadata%5Bcard_funding%5D=credit&metadata%5Bab_variant%5D=unset&metadata%5BuserId%5D=000000000000000000000001&metadata%5BplanId%5D=100000000000000000000003&metadata%5Bcategory%5D=primary&metadata%5Borigin%5D=movetogether-payment&metadata%5Bplan_type%5D=12_week&metadata%5Btransitions_to%5D=100000000000000000000001&metadata%5BpwAttemptId%5D=<id1>&customer=cus_fixture1 | key pw-sub-000000000000000000000001-100000000000000000000003-<id1> | version 2025-10-29.clover",
     "GET /v1/subscriptions/sub_fixture1?expand%5B%5D=latest_invoice&expand%5B%5D=default_payment_method&expand%5B%5D=schedule |  | key none | version 2025-10-29.clover",
-    "GET /v1/payment_intents/pi_fixture2?expand%5B%5D=latest_charge |  | key none | version 2025-10-29.clover",
     "GET /v1/subscriptions?customer=cus_fixture1&status=all&expand%5B%5D=data.latest_invoice&limit=100 |  | key none | version 2025-10-29.clover",
     "GET /v1/subscription_schedules?customer=cus_fixture1&limit=100 |  | key none | version 2025-10-29.clover",
     "POST /v1/subscription_schedules | from_subscription=sub_fixture1 | key pw-fin-<id2> | version 2025-10-29.clover",

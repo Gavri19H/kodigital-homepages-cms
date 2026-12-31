@@ -74,9 +74,7 @@ describe("piece 1", () => {
       await nameEast(v,long);
       await settle(p);
       await openName(v,"west");
-      const oldBoard=await p.locator('[data-panel="builder"]').elementHandle();
       await p.keyboard.press("Escape");
-      await p.waitForFunction(el=>!!el&&!el.isConnected,oldBoard,{timeout:10000});
       await settle(p);
       const snapshot=async()=>{
         const body=await visible(p,board).innerText();

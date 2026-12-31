@@ -1212,12 +1212,6 @@ leadgenPublicRouter.get("/lg/runtime/dyn/:file", c => {
   // until republished (scripts/build-dyn-legacy.ts).
   const current = file === LG_DYN_ENGINE_FILE ? LG_DYN_ENGINE_JS :
     Object.values(LG_DYN_PACKS).find(pack => pack.file === file)?.js;
-  // F-IA-C4 diagnostic only. Bypass the new sticky footer branch in the served L3 pack.
-  if (current && file === LG_DYN_PACKS["l3-stick"]!.file) {
-    const guard = 'i.classList.contains("lg-continue")&&!i.hasAttribute("data-lg-stick-overlay")';
-    if (current.split(guard).length !== 2) throw new Error("Expected one L3 bottom footer branch");
-    return runtimeScript(current.replace(guard, "false"));
-  }
   return runtimeScript(current ?? (Object.hasOwn(LG_DYN_LEGACY_FILES, file) ? LG_DYN_LEGACY_FILES[file] : undefined));
 });
 leadgenPublicRouter.get("/lg/config/:funnel_variant_id", (c) => serveLeadgenConfig(c));

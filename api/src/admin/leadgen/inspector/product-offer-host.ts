@@ -211,13 +211,8 @@ export const productOfferHost = String.raw`
       function guard(event) {
         if (event.detail > 1) { event.preventDefault(); event.stopImmediatePropagation(); }
       }
-      // The second mouse press can transfer focus before its click is dispatched.
-      document.addEventListener('mousedown', guard, true);
       document.addEventListener('click', guard, true);
-      setTimeout(function () {
-        document.removeEventListener('mousedown', guard, true);
-        document.removeEventListener('click', guard, true);
-      }, 500);
+      setTimeout(function () { document.removeEventListener('click', guard, true); }, 500);
       refuse([stopped], standing());
       (stopped.focus || stopped.target).focus({ preventScroll: true });
       return Promise.resolve({ saved: [], failed: [{ owner: owner, message: stopped.message }] });

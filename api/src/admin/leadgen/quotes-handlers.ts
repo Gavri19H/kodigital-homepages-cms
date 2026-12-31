@@ -6087,10 +6087,7 @@ export async function updateVariantRuleHandler(c: AdminContext): Promise<Respons
   if (body["status"] !== undefined && body["enabled"] === undefined) {
     delete merged["enabled"];
   }
-  const sameCalendar = JSON.stringify(merged.conditions_json) === existing.conditions_json &&
-    (merged.conditions_json as {groups?: {field?: string}[]})?.groups?.some(g => g?.field === "date_et");
-  const { rule, errors } = prepareOneRule(sameCalendar ? { ...merged, conditions_json: { groups: [] } } : merged, redirectAllowlist(c.env), existing.priority);
-  if (sameCalendar && rule) Object.assign(rule, { conditionsJson: existing.conditions_json, conditionsHash: existing.conditions_hash });
+  const { rule, errors } = prepareOneRule(merged, redirectAllowlist(c.env), existing.priority);
   const record = storedVariantRule(existing);
   const invalid = async (fields: FieldErrors) => {
     const guard = await guardRecord(c, record.stored);

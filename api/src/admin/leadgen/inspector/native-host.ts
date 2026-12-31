@@ -82,7 +82,6 @@ export function renderNativeHost(page: NativePage, title?: string, total: number
 [data-insp-native] [data-insp-root] .studio-tabs,.lg-insp-native .studio-tabs[role=tablist]{display:flex;flex-wrap:nowrap!important;overflow-x:auto;gap:3px}
 .lg-insp-native .studio-tabs [data-insp-tab-btn]{flex:none;white-space:nowrap}
 [data-insp-native="traffic-split"] :is([data-chips-for],.btn-group,.lg-date-presets,[role=group]){display:flex;flex-wrap:wrap;gap:3px}
-[data-insp-native="traffic-split"] :is([data-insp-form=joined],.lg-date-presets,[role=group],.btn-group,[data-chips-for],:has(>button+button)){column-gap:3px!important}
 ${page === "traffic-split" ? `body[data-area] .lg-bk-err{background:transparent;border:none;padding:0;color:#C0392B;font-size:14px}
 ` : page === "lead-offer" ? `body[data-area] [data-region-rule]{display:flex;flex-wrap:wrap;gap:8px}
 body[data-area] [data-region-rule] select{flex:1 0 115px;min-width:0}` : ""}

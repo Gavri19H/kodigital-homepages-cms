@@ -116,7 +116,7 @@ export const module = {
     .studio-preview-controls:has([data-preview-retry][hidden])>[data-preview-status]{min-height:0;line-height:12px;white-space:nowrap}
     [data-builder-studio] [data-studio-canvas-preview-error]{color:#C0392B;font-size:11.5px;font-weight:600;flex:none}
     @media(max-width:640px){
-      [data-builder-studio] [data-studio-canvas-preview-error]{position:static;background:white;padding:6px;justify-content:center}
+      [data-builder-studio] [data-studio-canvas-preview-error]{position:fixed;bottom:0;left:0;right:0;z-index:30;background:white;padding:6px;justify-content:center}
       [data-builder-studio][data-preview-error] .studio-cell-inspector{padding-bottom:56px}
     }
     @media(min-width:901px){
@@ -203,7 +203,7 @@ export const module = {
         section.style.setProperty('--lg-stick-width', rect.width + 'px');
         // The scriptless canvas pin is fixed. Give it the sticky footer's containing block.
         var stuck = doc.defaultView.getComputedStyle(pin).getPropertyValue('--lg-rest-edge');
-        if (stuck) {
+        if (stuck || (pin.matches('.lg-continue:not([data-lg-stick-overlay])') && pin.closest('.lg-question-card,.lg-continue-slot'))) {
           var parent = pin.parentElement;
           if (parent.matches('[data-selection-wrap]')) parent = parent.parentElement;
           if (parent.matches('.lg-el,.lg-continue-slot')) parent = parent.parentElement;

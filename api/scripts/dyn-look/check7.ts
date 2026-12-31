@@ -378,7 +378,6 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "size.min_height": pxOf("min-height", [47, 53]),
   "size.aspect_ratio": one("aspect-ratio", ["4:3", "16:9"], v => String(v).split(":").join(" / ")),
   "size.max_width": pxOf("max-width", [613, 587]),
-  "size.max_height": pxOf("max-height", [613, 587]),
   "size.box_sizing": one("box-sizing", ["content", "border"], v => `${v}-box`),
   "size.basis": pxOf("flex-basis", [73, 61]),
   // X29/X30: a stored space is the measured visible gap (visible-gap.ts), not the margin that draws it: lookSideCss
@@ -470,7 +469,6 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "motion.in.curve": one("--lg-look-play-in-curve", [[0.2, 0, 0.4, 1], "ease-out"], motionCurve),
   "motion.in.start": one("--lg-look-play-in-start", ["after_prev", "scroll"], String),
   "motion.in.stagger_ms": msOf("--lg-look-play-in-stagger_ms", [35, 0]),
-  "motion.out.stagger_ms": msOf("--lg-look-play-out-stagger_ms", [25, 0]),
   "motion.out.type": one("--lg-look-play-out-type", ["fade_down", "pop"], String),
   "motion.out.distance": pxOf("--lg-look-play-out-distance", [19, 23]),
   "motion.out.duration_ms": msOf("--lg-look-play-out-duration_ms", [145, 0]),

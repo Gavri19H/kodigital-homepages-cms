@@ -93,8 +93,7 @@ async function came(row: number, setup: Setup, from: number, more: Record<string
 }
 /** The receipt: the amount the shop's own answer to the finished purchase names, and every amount on the last screen. */
 function receipt(from: number): string[] {
-  const told = shop!.replies.flatMap(({ path, status, sent, body }) => /finali[sz]e/.test(path) && status === 200
-    && JSON.parse(sent).verify_return !== true ? [/"amountCents":(\d+)/.exec(body)?.[1]] : []);
+  const told = shop!.replies.flatMap(({ path, status, body }) => /finali[sz]e/.test(path) && status === 200 ? [/"amountCents":(\d+)/.exec(body)?.[1]] : []);
   const read = shop!.shown.slice(from).filter(one => one.includes(THANKS)).flatMap(amounts);
   return [...new Set([...told.map(cents => cents ? dollars(Number(cents)) : "no amount"), ...read])];
 }
@@ -207,8 +206,9 @@ describe.skipIf(!hasBrowser && !process.env.T12_BROWSER)("T12.1 back from the ba
     side.plans[0]!.price.regular = LATER;
     await shop!.later(61_000);
     const from = await answer(false);
-    const first = await settle(15_000, ["pay", "retry", "thanks"]);
+    const first = await settle(15_000, ["retry", "thanks"]);
     const said = await text();
+    if (first.what === "retry") await button(RETRY).click();
     await page.waitForTimeout(300);
     const pay = await settle(15_000, ["pay"]);
     const label = pay.what === "pay" ? await button(PAY).innerText() : "";
@@ -216,7 +216,7 @@ describe.skipIf(!hasBrowser && !process.env.T12_BROWSER)("T12.1 back from the ba
     const seen = await came(7, plain(one), from, { first: first.what, said: said.replace(/\s+/g, " ").slice(0, 300), label });
     expect(before).toBe(0);
     expect(seen.end).toBe("no thanks");
-    expect(first.what).toBe("pay");
+    expect(first.what).toBe("retry");
     expect(said).toMatch(REFUSED);
     expect(amounts(label)).toEqual([dollars(LATER)]);
     // And the press charges what the button said.

@@ -119,8 +119,6 @@ function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): 
     if (title.parentElement !== parent) {
       if (dialog && parent === dialog) title.setAttribute("role", "status");
       else title.removeAttribute("role");
-      (title as HTMLElement).style.cssText = parent === home ? "" :
-        "position:absolute;top:12px;left:5%;width:90%;z-index:2;pointer-events:auto;overflow-wrap:anywhere";
       parent.prepend(title);
     }
   };
