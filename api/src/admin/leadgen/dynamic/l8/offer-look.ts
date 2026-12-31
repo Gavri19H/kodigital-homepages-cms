@@ -53,6 +53,8 @@ export const offerLookScript = String.raw`  function fold(card) {
     form.querySelector('[name=payment_forecast_url]').placeholder = 'Choose On to enter an address';
     form.querySelectorAll('[name^=paypro_p]').forEach(function (input) { input.placeholder = 'Choose a PayPro delivery first'; });
     var fallback = form.querySelector('[name=fallback_offer_id]');
+    fallback.setAttribute('data-personal-list', '');
+    fallback.style.textOverflow = 'ellipsis';
     function title() { fallback.title = fallback.selectedOptions[0].textContent; }
     fallback.addEventListener('change', title);
     title();
