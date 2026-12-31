@@ -93,7 +93,7 @@ describe("piece 4",()=>{
         await choice.click();
       }
       if(mode==="other window"){
-        await s.send("PATCH",path,{previous:activity?{activity:"Insurance"}:{verticals_json:["Home","Travel"]},changes:activity?{activity:"Readers"}:{verticals_json:["Travel"]}});
+        await s.send("PATCH","/dyn/r6-p15"+path,{previous:activity?{activity:"Insurance"}:{verticals_json:["Home","Travel"]},changes:activity?{activity:"Readers"}:{verticals_json:["Travel"]}});
       }
       const save=visible(p,"#lg-variant-save");
       if(mode==="twice")await double(save);else await save.click();
@@ -137,7 +137,7 @@ for(const kind of ["ab","ruled"] as const)describe(kind==="ab"?"piece 5":"piece 
       await set.selectOption(ids[4]!);
       if(kind==="ruled")await dialog.locator("[data-ruled-value]").fill("NY");
       if(mode==="twice")errors.push(...await design(p,root,"shared-"+kind));
-      if(mode==="other window")await s.send("PUT",path,{slots:[{kind:"fixed",section_id:ids[3]}]});
+      if(mode==="other window")await s.send("PUT",path,{slots:[{kind:"fixed",section_id:ids[2]}]});
       if(mode==="twice")await double(save);else await save.click();
       await idle(p);
       if(mode==="refused"||mode==="offline"){
@@ -148,7 +148,7 @@ for(const kind of ["ab","ruled"] as const)describe(kind==="ab"?"piece 5":"piece 
       await retries(p,save,mode,log,errors);
       const stored=await read();
       if(mode==="other window"){
-        if(!stored.includes(ids[3]!)||stored.includes(ids[4]!))errors.push("overwrote concurrent change");
+        if(!stored.includes(ids[2]!)||stored.includes(ids[4]!))errors.push("overwrote concurrent change");
         return;
       }
       if(!stored.includes(ids[4]!)||!stored.includes(ids[0]!))errors.push("stored slot missing Welcome or Spare");

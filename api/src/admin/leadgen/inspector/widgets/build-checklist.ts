@@ -1,4 +1,4 @@
-import { CLASSIC_ELIGIBILITY_REASON_LABELS, LEADGEN_ELIGIBILITY_REASON_LABELS } from "../../ui-offers";
+import type { LeadgenDynamicIneligibilityReason } from "../../../../leadgen/validation";
 import { escapeHtml } from "../../../templates/layout";
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { PREFLIGHT_BLOCK_CODE_LABELS } from "../../quotes-tabs/shared";
@@ -6,6 +6,28 @@ import { registerInspectorWidget } from "../adapter";
 import { CATALOGUE } from "../catalogue.generated";
 
 export const WIDGET_ID = "build-checklist";
+
+const LEADGEN_ELIGIBILITY_REASON_LABELS: Readonly<Record<string, string>> = {
+  no_active_schema: "No active fields",
+  schema_validation_errors: "Check fields",
+  test_untested: "Not tested",
+  test_failed: "Test failed",
+  endpoint_missing: "Missing live address",
+  invalid_headers: "Check request headers",
+  carrier_parse_missing: "Missing response rules",
+  carrier_parse_invalid: "Check response rules",
+} satisfies Record<LeadgenDynamicIneligibilityReason, string>;
+
+export const CLASSIC_ELIGIBILITY_REASON_LABELS: Readonly<Record<string, string>> = {
+  no_active_schema: "No active payload schema",
+  schema_validation_errors: "Active payload schema has validation errors",
+  test_untested: "Provider test has not been run yet",
+  test_failed: "Last provider test failed",
+  endpoint_missing: "No endpoint configured for the live (production) environment",
+  invalid_headers: "A request header cannot resolve (empty name or missing macro/secret reference)",
+  carrier_parse_missing: "Response parsing (carrier parse) is not configured",
+  carrier_parse_invalid: "Response parsing (carrier parse) configuration is invalid",
+};
 
 const checklist = CATALOGUE.find(entry => entry.id === "scr-build-path")!.controls
   .find(control => control.tab === "Checklist" && control.t === "list")!;
