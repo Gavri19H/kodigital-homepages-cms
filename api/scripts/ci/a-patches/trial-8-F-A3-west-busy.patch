@@ -1,0 +1,28 @@
+diff --git a/api/test/dyn-t255-2-close.test.ts b/api/test/dyn-t255-2-close.test.ts
+index 557e2ad..ba656b1 100644
+--- a/api/test/dyn-t255-2-close.test.ts
++++ b/api/test/dyn-t255-2-close.test.ts
+@@ -173,6 +173,23 @@ async function tryOpen(v: Visit, who: "west"|"east") {
+     nameOf(${who === "west" ? "W" : "E"}).e.setAttribute("data-t255-name","");
+   })()`);
+   const it = v.p.locator("[data-t255-name]");
++  if (who === "west" && await it.getAttribute("aria-disabled") === "true" && !(await covers(it)).inert) {
++    // Exercise both handlers while the activity reply is held. A normal Locator click waits for enabled.
++    const before = await look(v), sent = toWest(v).length, stored = v.row(v.west).funnel_name;
++    const stillLocked = async () => {
++      await settle(v.p);
++      const now = await look(v);
++      check(!now.open.west && now.shown.west === before.shown.west &&
++        !await it.evaluate((e: any) => e.isContentEditable || e.matches('[data-editing="1"]')) &&
++        v.row(v.west).funnel_name === stored && toWest(v).length === sent,
++        "West stays closed and unchanged until the activity reply", now);
++    };
++    await it.click({force:true, timeout:2000});
++    await stillLocked();
++    await it.press("Enter");
++    await stillLocked();
++    return false;
++  }
+   return tries(v, who + "'s name", it, async () => {
+     await it.click({timeout:2000});
+     const saw = await until(v.p, () => look(v), l => l.open[who], 2000);

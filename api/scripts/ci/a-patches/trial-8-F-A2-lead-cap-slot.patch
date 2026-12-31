@@ -1,0 +1,28 @@
+diff --git a/api/src/admin/leadgen/inspector/native-host.ts b/api/src/admin/leadgen/inspector/native-host.ts
+index 6c077e4..0c62668 100644
+--- a/api/src/admin/leadgen/inspector/native-host.ts
++++ b/api/src/admin/leadgen/inspector/native-host.ts
+@@ -748,6 +748,11 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
+       function () { return !/^(\/[^/].*|https:\/\/.+)?$/.test(logoBox.value.trim()); });
+     ['input', 'change'].forEach(function (type) { logoBox.addEventListener(type, logoNote.check); });
+   }
++  var zone = host.querySelector('#lg-edit-cap-timezone');
++  var cap = host.querySelector('[data-insp-control="scr-lead-offer/who-can-get-it/daily-cap"] input[type=checkbox]');
++  function zoneMissing() { return !!(zone && cap && cap.checked && !zone.value); }
++  var zoneNote = zone && boxNote(zone, zone.closest('[data-insp-control]') || zone, zone.closest('[data-insp-entry]'), 'lg-cap-zone-error', zoneMissing);
++  if (zoneNote) zone.addEventListener('change', zoneNote.check);
+   // The boxes the server can refuse, in the order of the page, with the page's own words.
+   var serverBoxes = [
+     { key: 'clickout_meta_value', note: clickValue && clickValue.note, words: 'Fixed value: enter a price, or pick Lead.' },
+@@ -869,6 +874,11 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
+       leadPrices.forEach(function (price) { price.take(); });
+       leadPrices.forEach(function (price) { price.clear(); });
+       if (logoNote) logoNote.clear();
++      if (zoneMissing()) {
++        var message = 'Choose a time zone for the daily cap.';
++        zoneNote.stop(message);
++        return Promise.resolve({ saved: [], failed: [{owner:'lead-offer', message:message}] });
++      }
+       for (var i = 0; i < leadPrices.length; i++) {
+         var stopped = leadPrices[i].refused();
+         if (!stopped || !leadPrices[i].shown()) continue;

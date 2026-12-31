@@ -1,0 +1,12 @@
+diff --git a/api/test/helpers/dyn-t302.ts b/api/test/helpers/dyn-t302.ts
+index 076997b..140d2bb 100644
+--- a/api/test/helpers/dyn-t302.ts
++++ b/api/test/helpers/dyn-t302.ts
+@@ -249,6 +249,6 @@ export async function plantAll(p: Page, screen: string, width: number, faults: P
+ /* ---------- design ---------- */
+ /** T289's judge for the window's older parts, this file's for the conditions. The page behind the window isn't judged. */
+ export async function designTold(p: Page, screen: string, address: boolean, width: number): Promise<(string | Finding302)[]> {
+-  await settle(p); await markOld(p); const it = address ? place(p, screen) : placeOf(p, screen as never), all = await judgeView(p, it, address ? "redirect before" : "new");
++  await settle(p); await markOld(p); const it = address ? place(p, screen) : placeOf(p, screen as never), all = await judgeView(p, it, address ? "redirect before" : screen === "offer-rule-edit" ? "new, More opened" : "new");
+   return [...all.map(t => ({ rule: t.rule as Rule8, says: t.says })), ...conditionTold(await read(p), width)];
+ }

@@ -1,0 +1,12 @@
+diff --git a/api/src/admin/leadgen/builder-design.ts b/api/src/admin/leadgen/builder-design.ts
+index f4e4b6e..74986e8 100644
+--- a/api/src/admin/leadgen/builder-design.ts
++++ b/api/src/admin/leadgen/builder-design.ts
+@@ -624,6 +624,7 @@ body[data-lg-editor=studio] :is([data-part-card-confirm],.studio-reason) >button
+ [data-builder] #lg-quote-editor .builder-context .lg-publish-chip{font-weight:600}
+ [data-builder] #lg-quote-editor .builder-context .lg-publish-chip[data-publish-verdict=blocked]{background:none;color:#C0392B}
+ [data-builder] #lg-quote-editor .builder-context .lg-publish-chip[data-publish-verdict=ok]{background:none;color:#1F8A5B}
++[data-builder] #lg-quote-editor .builder-context .lg-publish-chip[data-publish-verdict=ok][data-publish-warnings]:not([data-publish-warnings="0"]){color:#8A5A00}
+ [data-builder] #lg-quote-editor .builder-context .builder-crumb{padding:3px 5px}
+ [data-builder] #lg-quote-editor .builder-context>.builder-pop>:is(button,a,.lg-editor-pubid),
+ [data-builder] #lg-quote-editor .builder-context>.builder-pop>details>summary{padding:4px 7px}

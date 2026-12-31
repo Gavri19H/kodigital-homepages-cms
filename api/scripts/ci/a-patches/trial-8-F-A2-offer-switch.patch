@@ -1,0 +1,26 @@
+diff --git a/api/src/admin/leadgen/ui-rules-builder.ts b/api/src/admin/leadgen/ui-rules-builder.ts
+index 5f94ae2..24065f3 100644
+--- a/api/src/admin/leadgen/ui-rules-builder.ts
++++ b/api/src/admin/leadgen/ui-rules-builder.ts
+@@ -4959,8 +4959,9 @@ ${allowFallback ? TRIM_ROWS + OFFER_RULE_ROWS + `  // The bars show what the lis
+   });
+   // An address with its switch off would be stored nowhere: Save rule refuses it, and this line goes once that is not so any more.
+   var ADDRESS_OFF = 'Allowed URL: switch on \u201cOn approved list\u201d or empty the box.';
++  var OFFER_OFF = 'This offer needs an allowed URL. ' + ADDRESS_OFF;
+   function addressOff() { return typeEl.value === 'redirect_direct_offer' && !isAfterTiming() && !allowlistedEl.checked && redirectUrlEl.value.trim() !== ''; }
+-  function clearAddressOff() { if (!modalError.hidden && modalError.textContent === ADDRESS_OFF && !addressOff()) { showModalError(win && win.sent ? UNSURE : ''); } }
++  function clearAddressOff() { if (!modalError.hidden && (modalError.textContent === ADDRESS_OFF || modalError.textContent === OFFER_OFF) && !addressOff()) { showModalError(win && win.sent ? UNSURE : ''); } }
+   modal.addEventListener('change', function () { paintBars(); nameOffer(); clearAddressOff(); });
+ ` : ""}  function isAfterTiming() { return !!(timingAfterEl && timingAfterEl.checked); }
+   // 0068: the Offer the rule being edited already targets (a send-only one
+@@ -5114,7 +5115,9 @@ ${allowFallback ? `    returnFocus = document.activeElement; win = rule ? held(r
+       showModalError('\u201c${allowFallback ? "Seconds" : "Show the offer for (seconds)"}\u201d must be a whole number from 2 to 30.');
+       return;
+     }
+-${allowFallback ? `    if (addressOff()) { rawUrlWrap.open = true; showModalError(ADDRESS_OFF); return; }
++${allowFallback ? `    if (addressOff()) { rawUrlWrap.open = true; var missing = (quoteCache[currentQuotePub] || { offers: [] }).offers.some(function (offer) {
++      return String(offer.id) === offerEl.value && offer.has_own_click_url === false;
++    }); showModalError(missing ? OFFER_OFF : ADDRESS_OFF); return; }
+     var custom = qsa(condMount, '.lg-rb-row');
+     for (var i = 0; i < custom.length; i++) {
+       var field = qs(custom[i], '[aria-label="Custom field name"]'), entry = qs(custom[i], '.lg-rb-chip-entry');

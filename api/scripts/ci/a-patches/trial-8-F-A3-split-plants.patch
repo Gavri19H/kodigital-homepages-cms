@@ -1,0 +1,26 @@
+diff --git a/api/test/dyn-t261-1-look.test.ts b/api/test/dyn-t261-1-look.test.ts
+index 70523f7..d7c301a 100755
+--- a/api/test/dyn-t261-1-look.test.ts
++++ b/api/test/dyn-t261-1-look.test.ts
+@@ -98,18 +98,18 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
+     ["Look", "the name in 500", "SPLIT", "name", "font-weight", "500", "name", "weight"], ["Look", "‹ in 17 px", "SPLIT", "back", "font-size", "17px", "back", "size"], ["Look", "‹ with corners 3", "SPLIT", "back", "border-radius", "3px", "back", "corners"],
+     ["Look", "a table head on lime", "SPLIT", "head", "background-color", "#00ff00", "head", "ground"], ["Look", "a table head in 17 px", "SPLIT", "head", "font-size", "17px", "head", "size"], ["Look", "a table head as written", "SPLIT", "head", "text-transform", "lowercase", "head", "letters"],
+     ["Look", "a cell inside 1 px", "SPLIT", "cell", "padding", "1px", "cell", "inside"], ["Look", "a cell's line in magenta", "SPLIT", "cell", "border", "1px solid #ff00ff", "cell", "line"], ["Look", "a cell in 17 px", "RULES", "cell", "font-size", "17px", "cell", "size"],
+-    ["Look", "a box in 17 px", "SPLIT", "box", "font-size", "17px", "list", "size"], ["Look", "a box with corners 3", "SPLIT", "box", "border-radius", "3px", "list", "corners"], ["Look", "a box inside 1 px", "SPLIT", "box", "padding", "1px", "list", "inside"], ["Look", "a box's line in magenta", "SPLIT", "box", "border-color", "#ff00ff", "list", "line"],
++    ["Look", "a box in 17 px", "SPLIT", "[data-t261=box]:is(select)", "font-size", "17px", "list", "size"], ["Look", "a box with corners 3", "SPLIT", "[data-t261=box]:is(select)", "border-radius", "3px", "list", "corners"], ["Look", "a box inside 1 px", "SPLIT", "[data-t261=box]:is(select)", "padding", "1px", "list", "inside"], ["Look", "a box's line in magenta", "SPLIT", "[data-t261=box]:is(select)", "border-color", "#ff00ff", "list", "line"],
+     ["Look", "a condition's box with corners 6", "SPLIT RULES", "condition box", "border-radius", "6px", "condition list", "corners"],
+     ["Look", "a button in 17 px", "SPLIT", "button", "font-size", "17px", "button", "size"], ["Look", "a button with corners 3", "SPLIT", "button", "border-radius", "3px", "button", "corners"], ["Look", "a button inside 1 px", "SPLIT", "button", "padding", "1px", "button", "inside"], ["Look", "Remove in magenta", "SPLIT", "remove", "color", "#ff00ff", "button", "words"],
+     ["Look", "a setting's name in capitals", "SPLIT", "label", "text-transform", "capitalize", "label", "letters"], ["Look", "a setting's name in magenta", "SPLIT", "label", "color", "#ff00ff", "label", "words"], ["Look", "a setting's name in 17 px", "SPLIT", "label", "font-size", "17px", "label", "size"], ["Look", "a setting's name in Courier", "SPLIT", "label", "font-family", "Courier", "font", "family"],
+-    ["Look", "a card's name in 17 px", "SPLIT RULES", "card", "font-size", "17px", "card", "size"], ["Look", "Active with a line", "RULES", "Active", "border", "3px solid #000", "Active", "line"], ["Look", "Active in magenta", "RULES", "Active", "color", "#ff00ff", "Active", "words"], ["Look", "Disabled on lime", "RULES", "Disabled", "background-color", "#00ff00", "Disabled", "ground"],
++    ["Look", "a card's name in 17 px", "NEW", "card", "font-size", "17px", "card", "size"], ["Look", "Active with a line", "RULES", "Active", "border", "3px solid #000", "Active", "line"], ["Look", "Active in magenta", "RULES", "Active", "color", "#ff00ff", "Active", "words"], ["Look", "Disabled on lime", "RULES", "Disabled", "background-color", "#00ff00", "Disabled", "ground"],
+     ["Layout", "‹ far on the right of the name", "RULES", "back", "translate", "900px 0", "row", "order"], ["Phone and computer", "‹ under the name", "RULES", "back", "translate", "0 57px", "row", "rows"],
+     ["Phone and computer", "a tab in a second row", "RULES", "tab", "translate", "0 41px", "row", "rows"], ["Phone and computer", "one of the page's own tabs in a second row", "SPLIT", "[data-t261-own]", "translate", "0 41px", "row", "own tabs"], ["Phone and computer", "a tab half outside the window", "RULES", "tab", "translate", "-3000px 0", "row", "whole"],
+     ["Phone and computer", "the page wider than the window", "RULES", "name", "min-width", "4000px", "page", "sideways"], ["Look", "no table head in sight", "SPLIT", "all head", "visibility", "hidden", "head", "there"],
+   ];
+   it(`T261.1 row 1 planted: every measure sees its fault [builds/DESIGN.md]`, async () => {
+     const missed: string[] = [], N = JSON.stringify;
+-    for (const place of ["SPLIT", "SPLIT RULES", "RULES"] as const) {
++    for (const place of ["SPLIT", "SPLIT RULES", "RULES", "NEW"] as const) {
+       const s = await at(place), { page } = s;
+       for (const [rule, what, , mark, property, value, kind, measure] of plants.filter(one => one[2] === place)) {
+         const old = new Set((await lookAt(s, STATE[place])).map(one => N(one))), every = mark.startsWith("all "), css = mark.startsWith("[") ? mark : `[data-t261=${N(mark.replace("all ", ""))}]`;

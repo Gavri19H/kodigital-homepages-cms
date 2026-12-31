@@ -1,0 +1,24 @@
+diff --git a/api/test/helpers/dyn-t261-pages.ts b/api/test/helpers/dyn-t261-pages.ts
+index 4d40a83..9bbc76c 100755
+--- a/api/test/helpers/dyn-t261-pages.ts
++++ b/api/test/helpers/dyn-t261-pages.ts
+@@ -128,7 +128,7 @@ const TABLE = ["box", "button", "remove", "label", "head", "cell", "Active", "Di
+ export const STATE = {
+   "NEW": { name: "New product offer", own: [], picked: ["Product offers"], need: ["tab", "back", "name", "card", "box", "button", "label"] } as State,
+   "SPLIT": split("Offers and shares", ["box", "button", "remove", "label", "head", "cell"]),
+-  "SPLIT RULES": split("Rules", ["card", "box", "condition box", "button", "remove", "label"], { apart: true }),
++  "SPLIT RULES": split("Rules", ["box", "condition box", "button", "remove", "label"], { apart: true }),
+   "SPLIT TRY": split("Try a visitor", ["card", "box", "button", "label"]),
+   "SPLIT USED": split("Used by", ["card"]),
+   "RULES": rules(["Offer rules"], TABLE, { topSave: true }),
+@@ -198,6 +198,10 @@ function readLook(o: State & { five: string[]; width: number }): Miss[] {
+     if (box(name).right > w.innerWidth + 1 || box(name).left < -1) say("row", name, "in the window", at, "whole");
+   }
+ 
++  if (o.picked.includes("Rules")) {
++    const count = all.filter(e => flat(e.innerText) === "Rules" && ![...e.children].some((child: any) => drawn(child) && flat(child.innerText) === "Rules")).length;
++    if (count !== 1) say("tab", "Rules", "visible copies", count, "1");
++  }
+   // Names of cards and windows: every heading that isn't the page's name.
+   for (const e of all) if (e.matches("h1, h2, h3, h4, [role=heading]") && e !== name && !e.contains(name) && flat(e.innerText)) { mark("card", e); font("card", e, o.window && e.closest("[role=dialog], dialog") ? 13 : 12.5, "700"); }
+   // Boxes and lists.

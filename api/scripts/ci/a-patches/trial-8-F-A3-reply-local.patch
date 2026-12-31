@@ -1,0 +1,31 @@
+diff --git a/api/test/helpers/s0-t271-sentence.ts b/api/test/helpers/s0-t271-sentence.ts
+index 2367f82..e1004a8 100644
+--- a/api/test/helpers/s0-t271-sentence.ts
++++ b/api/test/helpers/s0-t271-sentence.ts
+@@ -2,7 +2,7 @@ import type { Page } from "playwright";
+ import { look, where } from "./dyn-t253";
+ import { AT_TOP, KEY, SENTENCE } from "./dyn-t271";
+ 
+-const N = JSON.stringify;
++const N = JSON.stringify, REPLY = "Not saved. Check each reply field and try again.";
+ // T303 repair 1: display:contents can separate a painted status from its painted ancestors.
+ // Check all descendants, so the header never counts as a second occurrence.
+ /* ---------- the sentence ---------- */
+@@ -11,7 +11,7 @@ export interface Said { words: string; side: string; px: number }
+ export async function sentences(p: Page): Promise<{ top: Said[]; reply: Said[] }> {
+   const l = await look(p), all = await p.evaluate(`(() => { const S = ${N(SENTENCE)}, tidy = t => (t || "").replace(/\\s+/g, " ").trim(), pane = document.querySelector(${N(KEY)})?.closest("[data-insp-tab]");
+     document.querySelectorAll("[data-t271]").forEach(e => e.removeAttribute("data-t271"));
+-    const has = e => !e.closest("script,style,template") && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && tidy(e.innerText).includes(S);
++    const has = e => !e.closest("script,style,template") && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && tidy(e.innerText).includes(pane?.contains(e) ? ${N(REPLY)} : S);
+     return [...document.querySelectorAll("body *")].filter(e => has(e) && ![...e.querySelectorAll("*")].some(has)).map(e => { const place = pane && pane.contains(e) ? "reply" : "top";
+       if (tidy(e.innerText) === S && place === "top" && tidy(e.parentElement.innerText) === "Could not save: " + S) e = e.parentElement;
+       e.setAttribute("data-t271", place); const r = e.getBoundingClientRect(); return { place, words: tidy(e.innerText), box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom } }; }); })()`) as { place: "top" | "reply"; words: string; box: NonNullable<typeof l.line> }[];
+@@ -21,7 +21,7 @@ export async function sentences(p: Page): Promise<{ top: Said[]; reply: Said[] }
+ /** What is wrong with the sentence at one place; [] = once, in its words, at Save on top or in Reading the reply. */
+ export async function sentenceSays(p: Page, place: "top" | "reply"): Promise<string[]> {
+   const all = (await sentences(p))[place], one = all[0]; if (all.length !== 1) return [`the sentence stands ${all.length} times ${place === "top" ? "at Save on top" : "in Reading the reply"}`];
+-  const bad: string[] = [], want = place === "top" ? AT_TOP : SENTENCE; if (one!.words !== want) bad.push(`its words: ${one!.words}`);
++  const bad: string[] = [], want = place === "top" ? AT_TOP : REPLY; if (one!.words !== want) bad.push(`its words: ${one!.words}`);
+   if (place === "top" && (one!.side === "elsewhere" || one!.px > 60)) bad.push(`it isn't at Save on top: ${one!.side} ${one!.px} px`);
+   return bad;
+ }

@@ -1,0 +1,12 @@
+diff --git a/api/src/admin/leadgen/ui-offers.ts b/api/src/admin/leadgen/ui-offers.ts
+index 46a1e39..590f9c6 100644
+--- a/api/src/admin/leadgen/ui-offers.ts
++++ b/api/src/admin/leadgen/ui-offers.ts
+@@ -1177,7 +1177,6 @@ const OFFER_MODAL_PRICE = `${REFUSED_BOX}${PRICE_BOX}
+     var stopped = staticConditional.hidden ? null : refusedBox(group, {});
+     if (!stopped) { return false; }
+     setFieldError('static_bid_value', stopped.message);
+-    setTopError(stopped.message);
+     priceBox.focus({ preventScroll: true });
+     group.scrollIntoView({ block: 'center' });
+     return true;
