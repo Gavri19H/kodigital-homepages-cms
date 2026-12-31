@@ -1,0 +1,9 @@
+--- a/api/src/public/leadgen/look/css.ts
++++ b/api/src/public/leadgen/look/css.ts
+@@ -1039,5 +1039,5 @@
+     }
+     // The header caps its logo's height (default-funnel styles.ts): a typed height lifts the cap, as for answer pictures.
+-    if (el.sel === ".lg-frame-header img.lg-logo-img" && c.has("size.height") && c.get("size.height") !== "auto") decls = [...decls, ["max-height", "none"]];
++    if (el.sel === ".lg-frame-header img.lg-logo-img" && !c.has("size.max_height") && c.has("size.height") && c.get("size.height") !== "auto") decls = [...decls, ["max-height", "none"]];
+     // An inner element stands inside another element of its role, which already carries the stored space around it and the move.
+     if (def.id === "picture" && el.inner && c.has("size.aspect_ratio") && !c.has("size.height")) {

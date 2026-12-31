@@ -1,0 +1,8 @@
+--- a/api/src/public/leadgen/look/css.ts
++++ b/api/src/public/leadgen/look/css.ts
+@@ -1217,5 +1217,4 @@
+     if (!parts.length) continue;
+     const decls = STATE_ENTRIES.flatMap(([value, write]) => {
+-      if (def.id === "progress_label" && name === "upcoming" && value !== "text_weight") return [];
+       const key = `state.${name}.${value}`;
+       return c.has(key) ? write(c.get(key)!) : [];

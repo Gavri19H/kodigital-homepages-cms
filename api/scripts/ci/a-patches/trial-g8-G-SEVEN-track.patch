@@ -1,0 +1,9 @@
+--- a/api/scripts/dyn-look/check7.ts
++++ b/api/scripts/dyn-look/check7.ts
+@@ -1383,5 +1383,5 @@
+ function roleElements(role: RoleDef): MeasureArg["elements"] {
+   return role.elements.flatMap(({ selector, pseudo = "", within, list, ...flags }): MeasureArg["elements"] => {
+-    const el = { selector, pseudo, ...flags };
++    const el = { selector, pseudo, ...flags, ...(role.id === "progress_track" && selector === "[data-lg-inpage-progress]" ? { only: ["place.variant"] } : {}) };
+     if (within === undefined) return [{ ...el, ...(list && !pseudo && { list }) }];
+     return (roleById(within)?.elements ?? []).filter(c => !c.pseudo && !("only" in c && c.only))

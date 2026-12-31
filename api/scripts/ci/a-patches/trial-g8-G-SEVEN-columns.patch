@@ -1,0 +1,9 @@
+--- a/api/src/public/leadgen/look/css.ts
++++ b/api/src/public/leadgen/look/css.ts
+@@ -1072,5 +1072,5 @@
+       }
+     }
+-    if (el.sel === ".lg-columns" && c.has("place.layout") && c.get("place.layout") !== "stack") {
++    if (partScope && el.sel === ".lg-columns" && c.has("place.layout") && c.get("place.layout") !== "stack") {
+       for (const [ratio, tracks] of Object.entries(COLUMN_TRACKS)) {
+         out.push(rule(forms(scope, el, partScope, s => `${s}[data-ratio="${ratio}"]`), [["--lg-columns-ratio", tracks]]));

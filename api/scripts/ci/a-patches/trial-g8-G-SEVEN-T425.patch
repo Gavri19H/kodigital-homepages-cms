@@ -1,0 +1,8 @@
+--- a/api/scripts/dyn-look/check7.ts
++++ b/api/scripts/dyn-look/check7.ts
+@@ -392,4 +392,5 @@
+   "place.offset_y": offset(1, [-11, 7]),
+   "place.self": { props: ["justify-self", "align-self"], samples: ["end", "center"], want: v => `${v} ${v}` },
++  "place.anchor": { markup: true, props: ["data-lg-corner"], samples: ["br"], want: () => "bottom_right" },
+   "place.row": markup("part row", {
+     with_next: "slot followed by another slot", own: "standalone part", with_next_keep: "slots kept side by side",

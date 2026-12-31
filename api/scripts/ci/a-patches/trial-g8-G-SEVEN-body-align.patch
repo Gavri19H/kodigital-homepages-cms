@@ -1,0 +1,10 @@
+--- a/api/src/public/leadgen/look/css.ts
++++ b/api/src/public/leadgen/look/css.ts
+@@ -343,6 +343,5 @@
+       write: c => {
+         const align = String(c.get("place.align"));
+-        return c.role === "body_text" && align !== "stretch"
+-          ? [["text-align", align]] : [["align-items", align]];
++        return [["align-items", align]];
+       },
+     },

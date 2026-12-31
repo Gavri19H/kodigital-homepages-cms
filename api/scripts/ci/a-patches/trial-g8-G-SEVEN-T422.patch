@@ -1,0 +1,8 @@
+--- a/api/scripts/dyn-look/check7.ts
++++ b/api/scripts/dyn-look/check7.ts
+@@ -415,4 +415,5 @@
+   "size.row_width": { props: ["max-width"], samples: ["content", "full"],
+     drawn: css => css["max-width"] === "100%" ? "full" : pixels(css["max-width"]) ? "content" : css["max-width"] ?? "", want: String },
++  "place.separator": { markup: true, props: ["data-l1-question-lines"], samples: ["line"], want: () => "true" },
+   "place.segment_count": { markup: true, props: ["cells per track"], samples: [5, 7], want: String },
+   "place.content_align": {

@@ -1,0 +1,17 @@
+--- a/api/scripts/dyn-look/check7.ts
++++ b/api/scripts/dyn-look/check7.ts
+@@ -362,4 +362,14 @@
+   "text.align": one("text-align", ["right", "center"], v => String(v)),
+   "box.corner_preset": markup("banner radius", { square: "0px", rounded: "24px" }),
++  "box.badge_layout": { markup: true, props: ["data-lg-trust-badges-look"], samples: ["pills"], want: () => "pills" },
++  "box.logo_colour": { markup: true, props: ["data-lg-trust-logo-colour"], samples: ["greyed_out"], want: () => "greyed_out" },
++  "box.logo_motion": { markup: true, props: ["data-lg-trust-logos-motion"], samples: ["scroll_loop"], want: () => "scroll_loop" },
++  "box.icon_ticks": { markup: true, props: ["data-l3-icon-ticks"], samples: ["tick_one_one"], want: () => "tick_one_one" },
++  "place.icon_columns": { markup: true, props: ["data-l3-icon-columns-phones"], samples: [2], want: () => "2" },
++  "size.list_icon": { markup: true, props: ["data-l3-icon-size"], samples: ["large"], want: () => "large" },
++  "box.divider_draw": { markup: true, props: ["line draw origin"], samples: ["left"], want: () => "left" },
++  "box.divider_line": { markup: true, props: ["data-lg-divider-line"], samples: ["dashed"], want: () => "dashed" },
++  "size.divider_width": { markup: true, props: ["data-lg-divider-width"], samples: ["short_centred"], want: () => "short_centred" },
++  "text.divider_word": { markup: true, props: ["data-lg-divider-word"], samples: ["Or"], want: () => "Or" },
+   "size.picture_step": markup("picture dimensions", { s: "96x96", m: "160x160", l: "240x240" },
+     ".lg-frame-image[data-image-id]"),

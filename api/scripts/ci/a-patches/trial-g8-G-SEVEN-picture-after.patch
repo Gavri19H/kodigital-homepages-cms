@@ -1,0 +1,9 @@
+--- a/api/scripts/dyn-look/check7.ts
++++ b/api/scripts/dyn-look/check7.ts
+@@ -1633,5 +1633,5 @@
+ /** Space around and the move: an element inside another element of its role draws none of its own, for the element around
+  *  it carries them (card 009). Drawn on both, they count twice. */
+-const AROUND = /^place\.(?:above|below|left|right|offset_x|offset_y)(?:@|$)/;
++const AROUND = /^place\.(?:above|above_after\.[^@]+|below|left|right|offset_x|offset_y)(?:@|$)/;
+ 
+ /** Compares one key on the elements it can show on: ok, or expected vs drawn in plain words. */
