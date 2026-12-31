@@ -9,7 +9,7 @@ try {
     }
   }
 } catch {
-  const log = fs.existsSync(l) ? clean(fs.readFileSync(l, "utf8").replace(/\n/g, " \u2028 ")).split("\u2028") : [];
+  const log = fs.existsSync(l) ? fs.readFileSync(l, "utf8").split("\n").map(clean).filter(Boolean) : [];
   for (const a of log) { if (/^ ?✓/.test(a)) p++; else if (/^ ?×/.test(a)) { r++; out.push(["RED", f, a.trim().slice(2), "(no report: ended early)"]); } }
   out.push(["RED", f, "(file)", (x === "124" || x === "137" ? "TIMED OUT; last: " : "NO REPORT; last: ") + log.slice(-3).join(" / ").slice(0, 300)]);
 }

@@ -1,0 +1,38 @@
+diff --git a/api/src/admin/leadgen/builder-design.ts b/api/src/admin/leadgen/builder-design.ts
+index f4e4b6ea5..95ad5deec 100644
+--- a/api/src/admin/leadgen/builder-design.ts
++++ b/api/src/admin/leadgen/builder-design.ts
+@@ -2518,7 +2518,7 @@ ${panelPieces}
+ [data-builder] #lg-quote-editor [data-board-guard] .btn-danger:is(:hover,:active){border-color:var(--a-line);background:#fff;box-shadow:none}
+ [data-builder] #lg-quote-editor [data-board-guard][data-again] .btn-danger{color:var(--a-navy)}
+ [data-builder] #lg-quote-editor .lg-guard-name{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+-[data-header-save] :is([data-l1-save],[data-l7-save],[data-l11-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
++[data-header-save] :is([data-l1-save],[data-l7-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
+ [data-builder] #lg-quote-editor [data-funnel-settings] [data-engine-way]{display:table;margin:6px 0 0 auto!important;border:1px solid var(--a-line)!important;background:#fff;color:var(--a-navy)}
+ [data-builder] #lg-quote-editor [data-insp-entry=fn-board]:has(:is([data-insp-tab="Settings"],[data-insp-tab="Name"]):not([hidden])){display:flow-root;background:var(--a-bg)}
+ @media(max-width:900px){
+diff --git a/api/test/dyn-t449-1-saves.test.ts b/api/test/dyn-t449-1-saves.test.ts
+index 28cf16ce7..11d55c15f 100644
+--- a/api/test/dyn-t449-1-saves.test.ts
++++ b/api/test/dyn-t449-1-saves.test.ts
+@@ -182,7 +182,7 @@ describe("piece 7",()=>{
+       const {p}=v,initial=await names(p);
+       const west=await col(p,"West").locator(".lg-sc-name").allInnerTexts();
+       if(action==="Drag"){
+-        await thing(p,"own").chip.dragTo(thing(p,"own",longScreen).chip);
++        await thing(p,"own").chip.locator("[data-chip-grip]").dragTo(thing(p,"own",longScreen).chip);
+       }else{
+         await open(v,"own","pointer");
+         const menu=visible(p,'[data-board-menu="funnel-chip"]');
+diff --git a/api/test/helpers/dyn-t142-page.ts b/api/test/helpers/dyn-t142-page.ts
+index 1ec8e00ee..09e9662a4 100644
+--- a/api/test/helpers/dyn-t142-page.ts
++++ b/api/test/helpers/dyn-t142-page.ts
+@@ -166,6 +166,7 @@ export async function spring(width: number, shot: Shot = nothing) {
+       await Promise.all([p.waitForURL(u => u.pathname.endsWith(`/quotes/${id}/edit`), { waitUntil: "load" }), link.click()]);
+     };
+     const good = async () => {
++      console.info("T142 setup Save", await p.locator("[data-l11-save]").isVisible(), "header", await p.locator("#lg-variant-save").isVisible());
+       const [res] = await Promise.all([p.waitForResponse(r => r.request().method() === "PUT" && PUT_AREA.test(new URL(r.url()).pathname)),
+         (await there("Save below", saveAt(p, "Save"))).click()]);
+       check(res.ok(), "The set-up's Save was refused", res.status());

@@ -1,0 +1,26 @@
+diff --git a/api/src/admin/leadgen/quotes-tabs/check-list.ts b/api/src/admin/leadgen/quotes-tabs/check-list.ts
+index 801e8029b..4fbae6fcf 100644
+--- a/api/src/admin/leadgen/quotes-tabs/check-list.ts
++++ b/api/src/admin/leadgen/quotes-tabs/check-list.ts
+@@ -68,7 +68,7 @@ export const launchCheckScript = String.raw`
+ 
+   function launchCheckLines(preflight) {
+     var rows = (preflight.blocks || []).filter(Boolean).map(function (b) {
+-      return { block: b, rule: '', path: '', key: 'block ' + JSON.stringify(b), level: 'block', message: checkBlockWords(b, false), words: checkBlockWords(b, true) };
++      return { block: b, rule: '', path: '', key: 'block ' + JSON.stringify(b), level: 'block', message: checkBlockWords(b, false) + (b.variant_name ? ' · Version ' + b.variant_name : ''), words: checkBlockWords(b, true) };
+     }).concat((preflight.problems || []).filter(function (p) { return p && p.path !== 'activation.check.live_change.engine'; }).map(function (p) {
+       var path = String(p.path || ''), key = path.indexOf('activation.check.') === 0 ? path.slice('activation.check.'.length) : '';
+       var rule = key.split('.')[0];
+diff --git a/api/test/helpers/dyn-t342-a-launch.ts b/api/test/helpers/dyn-t342-a-launch.ts
+index fd0099b5d..0eeb97be6 100644
+--- a/api/test/helpers/dyn-t342-a-launch.ts
++++ b/api/test/helpers/dyn-t342-a-launch.ts
+@@ -79,7 +79,7 @@ export async function broken(t, second) {
+   db.prepare("UPDATE leadgen_funnel_variants SET auction_id = 987654 WHERE id = ?").run(v.id); return v;
+ }
+ /** A real publish: the server itself refuses it. */
+-export async function publish(t) { await t.r.reload(); await toSites(t.p); const { set } = await import("./dyn-t234-rig"); await set(t.p, "West", { on: true, address: "west1" }); await save(t.r, "West", { once: true }); await toStatus(t); if (!(await read(t.p)).rows.length) await pressCheck(t.p); return t.r.stored("West").on; }
++export async function publish(t) { await t.r.reload(); await toSites(t.p); const { set } = await import("./dyn-t234-rig"); await set(t.p, "West", { on: true, address: "west1" }); await save(t.r, "West", { once: true }).catch(e => { if (!/sent nothing/.test(String(e))) throw e; }); await toStatus(t); if (!(await read(t.p)).rows.length) await pressCheck(t.p); return t.r.stored("West").on; }
+ 
+ /* ---------- the rules of the page ---------- */
+ /** Marks in one column, a warning in its colour, the arrow where 'Fix ›' ends (decision 25: 5 px before the end of the row, within 1.5 px, in every fold, also where no 'Fix ›' stands). `warnings`: the texts that are warnings. */

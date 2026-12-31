@@ -1,0 +1,22 @@
+diff --git a/api/src/admin/leadgen/builder-design.ts b/api/src/admin/leadgen/builder-design.ts
+index f4e4b6ea5..613daa33c 100644
+--- a/api/src/admin/leadgen/builder-design.ts
++++ b/api/src/admin/leadgen/builder-design.ts
+@@ -1396,7 +1396,7 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
+       &>[data-l11-list]>thead>tr>th{position:sticky;top:0;&::before{content:"";position:absolute;inset:-10px 0 100%;background:#fff}}
+       &>[data-l11-foot]{position:sticky;bottom:-10px;z-index:4;background:#fff}
+     }
+-    &[data-panel=dyn-connectors] :is(button[aria-pressed],button[role=tab],button[role=radio]){border-radius:6px}
++    &[data-panel=dyn-connectors] :is(button[aria-pressed]:not([data-insp-screen]),button[role=tab],button[role=radio]){border-radius:6px}
+     &[data-fo-hosting=scr-event-plan]{
+       & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
+       & .event-plan button{font-weight:600!important;padding:5px 12px!important}
+@@ -2518,7 +2518,7 @@ ${panelPieces}
+ [data-builder] #lg-quote-editor [data-board-guard] .btn-danger:is(:hover,:active){border-color:var(--a-line);background:#fff;box-shadow:none}
+ [data-builder] #lg-quote-editor [data-board-guard][data-again] .btn-danger{color:var(--a-navy)}
+ [data-builder] #lg-quote-editor .lg-guard-name{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+-[data-header-save] :is([data-l1-save],[data-l7-save],[data-l11-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
++[data-header-save] :is([data-l1-save],[data-l7-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
+ [data-builder] #lg-quote-editor [data-funnel-settings] [data-engine-way]{display:table;margin:6px 0 0 auto!important;border:1px solid var(--a-line)!important;background:#fff;color:var(--a-navy)}
+ [data-builder] #lg-quote-editor [data-insp-entry=fn-board]:has(:is([data-insp-tab="Settings"],[data-insp-tab="Name"]):not([hidden])){display:flow-root;background:var(--a-bg)}
+ @media(max-width:900px){

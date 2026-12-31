@@ -1,0 +1,36 @@
+diff --git a/api/src/admin/leadgen/builder-design.ts b/api/src/admin/leadgen/builder-design.ts
+index f4e4b6ea5..95ad5deec 100644
+--- a/api/src/admin/leadgen/builder-design.ts
++++ b/api/src/admin/leadgen/builder-design.ts
+@@ -2518,7 +2518,7 @@ ${panelPieces}
+ [data-builder] #lg-quote-editor [data-board-guard] .btn-danger:is(:hover,:active){border-color:var(--a-line);background:#fff;box-shadow:none}
+ [data-builder] #lg-quote-editor [data-board-guard][data-again] .btn-danger{color:var(--a-navy)}
+ [data-builder] #lg-quote-editor .lg-guard-name{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+-[data-header-save] :is([data-l1-save],[data-l7-save],[data-l11-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
++[data-header-save] :is([data-l1-save],[data-l7-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
+ [data-builder] #lg-quote-editor [data-funnel-settings] [data-engine-way]{display:table;margin:6px 0 0 auto!important;border:1px solid var(--a-line)!important;background:#fff;color:var(--a-navy)}
+ [data-builder] #lg-quote-editor [data-insp-entry=fn-board]:has(:is([data-insp-tab="Settings"],[data-insp-tab="Name"]):not([hidden])){display:flow-root;background:var(--a-bg)}
+ @media(max-width:900px){
+diff --git a/api/test/dyn-t217-2-bars.test.ts b/api/test/dyn-t217-2-bars.test.ts
+index f82fbd221..fb089d826 100644
+--- a/api/test/dyn-t217-2-bars.test.ts
++++ b/api/test/dyn-t217-2-bars.test.ts
+@@ -31,6 +31,18 @@ for (const width of [390, 1280]) describe(width + "px", () => {
+     wrong.push(...barFaults("Send as after the press", after, "User properties"), ...(await source(cell, width)).wrong.map(t => "after the press: " + t));
+     await shoot(p, "row4-user-properties");
+     if (here.puts.length) wrong.push("nothing is saved, saw " + here.puts.length + " PUTs");
++    if (width === 390) wrong.unshift(await button(cell, USER).first().evaluate((e: any) => {
++      const w = globalThis as any, g = e.parentElement, s = w.getComputedStyle(e), hits: string[] = [];
++      const walk = (rules: any, up: string) => { for (const r of rules) {
++        if (r.media && !w.matchMedia(r.media.mediaText).matches) continue;
++        const sel = r.selectorText ? (up ? r.selectorText.replace(/&/g, ":is(" + up + ")") : r.selectorText) : up;
++        let on = false; try { on = !!sel && e.matches(sel); } catch { on = false; }
++        if (on && r.style && /(^|[ ;{])font(-size)?:/.test(r.style.cssText)) hits.push((r.selectorText || "nested").slice(-60) + "=" + (r.style.font || r.style.fontSize || "var"));
++        if (r.cssRules) walk(r.cssRules, sel);
++      } };
++      for (const t of w.document.styleSheets) { try { walk(t.cssRules, ""); } catch { hits.push("sheet not readable"); } }
++      return "PROBE form=" + g.getAttribute("data-insp-form") + " room=" + g.offsetWidth + " cw=" + g.clientWidth + " sw=" + g.scrollWidth + " pad=" + s.padding + " size=" + s.fontSize + " rules: " + hits.slice(-6).reverse().join(" | ");
++    }));
+     check(!wrong.length, `T217.2 row 2 ${width}`, wrong);
+   }), 90_000);
+ 

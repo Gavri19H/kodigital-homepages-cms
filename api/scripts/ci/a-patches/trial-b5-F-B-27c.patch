@@ -1,0 +1,16 @@
+diff --git a/api/test/dyn-t363-1-auction.test.ts b/api/test/dyn-t363-1-auction.test.ts
+index 0cc41eefd..34ba55078 100644
+--- a/api/test/dyn-t363-1-auction.test.ts
++++ b/api/test/dyn-t363-1-auction.test.ts
+@@ -93,9 +93,9 @@ describe("piece 8",()=>{
+       const count=box(p,"Billing period");
+       if(once){
+         const unit=box(p,"Period unit");
+-        const onceButton=product.getByRole("button",{name:"One time",exact:true});
++        const onceButton=product.getByRole("button",{name:"One-time",exact:true}).first();
+         if(await onceButton.isVisible())await onceButton.click();
+-        else await unit.selectOption({label:"One time"});
++        else await unit.selectOption({label:"One-time"});
+       }else await count.fill("2");
+       const issue={path:"products[0].interval",code:"invalid_value",message:"Payments support 4 weeks, 1 week then 4 weeks, or 12 weeks then 4 weeks. Change the billing interval or what it renews into."};
+       const done=await deny(p,{error:raw,issues:[issue]},400);

@@ -1,0 +1,13 @@
+diff --git a/api/test/dyn-t359-3-more.test.ts b/api/test/dyn-t359-3-more.test.ts
+index 1eac3cce4..21c983647 100644
+--- a/api/test/dyn-t359-3-more.test.ts
++++ b/api/test/dyn-t359-3-more.test.ts
+@@ -142,7 +142,7 @@ async function copy(t: Trial) {
+   await (await byName(question(p), "Edit a copy")).click();
+   a.way = "lost";
+   await Promise.all([p.waitForResponse(r => r.request().method() === "PATCH" && new URL(r.url()).pathname.startsWith(API + "/sections/")),
+-    line(p, "Lake · A").click()]);
++    (async () => { await p.locator("[data-personal-list]").filter({ visible: true }).first().selectOption({ label: "Lake · A" }); await p.getByRole("button", { name: "Copy", exact: true }).click(); })()]);
+   const feedback = at(p, "[data-section-feedback]");
+   const warning = line(p, "Copy created. Check your changes and save again.");
+   await warning.or(line(p, lost)).or(line(p, saved)).first().waitFor();
