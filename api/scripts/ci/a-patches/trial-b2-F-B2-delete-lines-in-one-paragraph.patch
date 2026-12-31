@@ -1,0 +1,25 @@
+diff --git a/api/src/admin/leadgen/quotes-tabs/funnel.ts b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+--- a/api/src/admin/leadgen/quotes-tabs/funnel.ts
++++ b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+@@ -7567,7 +7567,8 @@ ${inspectorHost ? `  // Escape returns keyboard focus to the opener. Let a fresh
+   function renderGuard(blockers, title, remove${inspectorHost ? ", again" : ""}) {
+     var guard = document.querySelector('[data-board-guard]');
+     ${inspectorHost ? `if (remove) {
+-      window.__studio.messages.confirmStep({ title: title, body: blockers.join('\\n'), confirm: again || 'Delete', cancel: 'Cancel' })
++      var plain = function (line) { return [].concat(line).map(function (part) { return typeof part === 'string' ? part : part.name; }).join(''); };
++      window.__studio.messages.confirmStep({ title: plain(title), body: plain(blockers[0]), items: blockers.slice(1).map(plain), confirm: again || 'Delete', cancel: 'Cancel' })
+         .then(function (yes) { if (yes) remove(); });
+       return;
+     }` : ""}
+diff --git a/api/src/admin/leadgen/studio/messages.ts b/api/src/admin/leadgen/studio/messages.ts
+--- a/api/src/admin/leadgen/studio/messages.ts
++++ b/api/src/admin/leadgen/studio/messages.ts
+@@ -78,7 +78,7 @@ export function confirmStep(step: { title: string; body: string; confirm: string
+     if (step.items && step.items.length) {
+       const list = document.createElement("div");
+       list.className = "studio-confirm-items";
+-      list.textContent = step.items.join("\n");
++      step.items.forEach(function (item) { const row = document.createElement("div"); row.textContent = item; list.appendChild(row); });
+       dialog.appendChild(list);
+     }
+     [false, true].forEach(function (yes) {
