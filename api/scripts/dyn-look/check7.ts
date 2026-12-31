@@ -470,6 +470,7 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "motion.in.curve": one("--lg-look-play-in-curve", [[0.2, 0, 0.4, 1], "ease-out"], motionCurve),
   "motion.in.start": one("--lg-look-play-in-start", ["after_prev", "scroll"], String),
   "motion.in.stagger_ms": msOf("--lg-look-play-in-stagger_ms", [35, 0]),
+  "motion.out.stagger_ms": msOf("--lg-look-play-out-stagger_ms", [25, 0]),
   "motion.out.type": one("--lg-look-play-out-type", ["fade_down", "pop"], String),
   "motion.out.distance": pxOf("--lg-look-play-out-distance", [19, 23]),
   "motion.out.duration_ms": msOf("--lg-look-play-out-duration_ms", [145, 0]),
