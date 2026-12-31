@@ -1,0 +1,18 @@
+diff --git a/api/test/dyn-t444-1-auction.test.ts b/api/test/dyn-t444-1-auction.test.ts
+index 30ac0a4..31db063 100644
+--- a/api/test/dyn-t444-1-auction.test.ts
++++ b/api/test/dyn-t444-1-auction.test.ts
+@@ -140,7 +140,12 @@ async function rename(c: Checks, p: Page, w: World, width: Width) {
+   const path = "/auctions/" + w.auction;
+   const field = visible(p, '[data-insp-input][aria-label="Name"]');
+   const stored = async () => String((await w.s.send("GET", path)).auction_name);
+-  const reload = async () => { await p.reload(); await mark(p); await choose(p, /^Settings$/); };
++  const reload = async () => {
++    await p.reload();
++    await visible(p, '[data-insp-screen="scr-traffic-split"]').click();
++    await mark(p);
++    await choose(p, /^Settings$/);
++  };
+   await choose(p, /^Settings$/);
+   await c.see(6, "Settings → Name → Save", "new name immediately in head and after reload", async () => {
+     await field.fill("Summer 61"); await field.press("Tab");

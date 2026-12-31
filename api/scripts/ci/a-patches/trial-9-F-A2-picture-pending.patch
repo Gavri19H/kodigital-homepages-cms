@@ -1,0 +1,26 @@
+diff --git a/api/src/admin/leadgen/quotes-tabs/funnel.ts b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+index a78caac..7e819e2 100644
+--- a/api/src/admin/leadgen/quotes-tabs/funnel.ts
++++ b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+@@ -6928,7 +6928,7 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section
+   function settingsUnsaved() {
+     var now = fsettings ? collectFunnelSettings() : {};
+     var px = fsById('lg-funnel-meta-pixel'), bc = fsById('lg-funnel-bot-check'), sp = fsById('lg-show-prior-answers');
+-    return !!fsettings && (fsettings.writing || Object.keys(fsettings.unsure || {}).length > 0 || !!px && px.value !== fsettings.pixel || !!bc && bc.checked !== fsettings.bot ||
++    return !!fsettings && ((window.__lgLanderWaits && window.__lgLanderWaits()) || fsettings.writing || Object.keys(fsettings.unsure || {}).length > 0 || !!px && px.value !== fsettings.pixel || !!bc && bc.checked !== fsettings.bot ||
+       !!sp && sp.checked !== fsettings.prior || Object.keys(now).some(function (key) { return now[key] !== fsettings.fields[key]; }));
+   }
+   window.__lgSettingsUnsaved = settingsUnsaved;
+diff --git a/api/src/public/leadgen/dynamic/r6-p15/board-ab-editor.ts b/api/src/public/leadgen/dynamic/r6-p15/board-ab-editor.ts
+index 2e4958a..c14f0f7 100644
+--- a/api/src/public/leadgen/dynamic/r6-p15/board-ab-editor.ts
++++ b/api/src/public/leadgen/dynamic/r6-p15/board-ab-editor.ts
+@@ -253,7 +253,7 @@ function landerPicker(slot) {
+   // Settings opened, taken back or drawn again (funnel.ts openFunnelSettings): its funnel's picture; a pick still on its way is dropped.
+   window.__lgLanderPicture = function() { begin(); showPicture(slot); };
+   // Save of Settings asks first (funnel.ts saveFunnelSettings).
+-  window.__lgLanderWaits = function(done) { if (coming) told = done; return !!coming; };
++  window.__lgLanderWaits = function(done) { if (coming && done) told = done; return !!coming; };
+   showPicture(slot);
+   button(actions, 'Upload', function() {
+     var file = element(tools, 'input', 'Upload an image');

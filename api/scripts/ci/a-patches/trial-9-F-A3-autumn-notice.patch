@@ -1,0 +1,33 @@
+diff --git a/api/test/dyn-t257-1-answers.test.ts b/api/test/dyn-t257-1-answers.test.ts
+index cdd55d4..402ca85 100644
+--- a/api/test/dyn-t257-1-answers.test.ts
++++ b/api/test/dyn-t257-1-answers.test.ts
+@@ -83,6 +83,11 @@ async function rowLater(key: Later, width: number) {
+   try {
+     const { h, a, p } = await open(w, width);
+     await withEvidence(p, `row-1-${key}`, async () => {
++      const keys: string[] = [];
++      if (!edits) p.on("request", r => {
++        if (r.method() === "POST" && new URL(r.url()).pathname.endsWith("/rules") && r.postData()?.includes("Autumn"))
++          keys.push(r.headers()["idempotency-key"] ?? "");
++      });
+       const before = (await view(p)).outside.map(x => x.text);
+       await newRule(p); await nameBox(p).fill("Autumn"); await (await priorityBox(p)).fill("-1"); a.way = "late"; await saveRule(p);
+       await until(p, () => a.asked[0]?.status ?? 0, Boolean, 6000); const status = a.asked[0]?.status ?? 0;
+@@ -109,7 +114,15 @@ async function rowLater(key: Later, width: number) {
+       faults.push(...await listFaults(p, want, "at the end", edits ? 2 : 3));
+       // The Priority in the list is held only if the list shows one: No renters' own row, with its 3, tells.
+       const words = edits ? "" : await rowWords(p, "Autumn"); if (!edits && shows(await rowWords(p, "No renters"), 3) && !shows(words, 5)) faults.push(`the list at the end: Autumn's row doesn't show Priority 5: ${words}`);
+-      faults.push(...await noLine(p, before));
++      if (edits) faults.push(...await noLine(p, before));
++      else {
++        // T445 rows 8–9: the fresh New rule has its own identity, despite the shared name.
++        const after = (await view(p, before)).outside, initial = now.outside[0]?.text;
++        if (keys.length !== 2 || !keys.every(Boolean) || keys[0] === keys[1])
++          faults.push("expected distinct keys on the two New rule requests");
++        if (!initial?.startsWith("Autumn: ") || after.length !== 1 || !after[0]?.above || after[0].text !== initial)
++          faults.push("expected only the original named refusal above the list, saw " + N(after));
++      }
+       const end = await view(p, before), names = Object.entries(await list(p, Object.keys(want))).map(([n, k]) => `${n} x${k}`);
+       if (faults.length) await picture(p, `red-row-1-${key}-end`);
+       tell(`T257 | row 1 place ${key} (${second}) | ${width} | window after the answer: ${now.open ? `"${now.title}", name "${now.name}"` : "none"} | list: ${names.join(", ")}, ${end.rows} rows${words && `, Autumn's row "${words}"`} | requests: ${asked(h)} | stored: ${stored(w)} | red lines: ` +

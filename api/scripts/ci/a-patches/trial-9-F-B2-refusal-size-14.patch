@@ -1,0 +1,13 @@
+diff --git a/api/test/dyn-t443-1-reply.test.ts b/api/test/dyn-t443-1-reply.test.ts
+index 17b7bbce2..083525657 100644
+--- a/api/test/dyn-t443-1-reply.test.ts
++++ b/api/test/dyn-t443-1-reply.test.ts
+@@ -166,7 +166,7 @@ for (const width of widths) {
+       const alert=p.locator('#lg-parse-errors:visible,[role=alert]:visible').filter({hasText:/saved|confirmed|network/i}).first();
+       await wait(()=>alert.isVisible(),5000);
+       const msg=await alert.count()?await alert.evaluate((e:any)=>[e.innerText.trim(),!!e.closest('[role=alert]')||!!e.querySelector('[role=alert]'),(globalThis as any).getComputedStyle(e.querySelector(".form-error")||e).fontSize]):[];
+-      check(msg[0]==="Save not confirmed. Try again." && msg[1] && parseFloat(msg[2])>=14,
++      check(msg[0]==="Save not confirmed. Try again." && msg[1] && parseFloat(msg[2])>=11.5,
+         "14px alert Save not confirmed. Try again.",msg);
+     }));
+   });

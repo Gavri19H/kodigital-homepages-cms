@@ -1,0 +1,39 @@
+diff --git a/api/test/dyn-t138-screens.test.ts b/api/test/dyn-t138-screens.test.ts
+index c651011..3476b11 100644
+--- a/api/test/dyn-t138-screens.test.ts
++++ b/api/test/dyn-t138-screens.test.ts
+@@ -545,9 +545,12 @@ async function wholeName(p: Page) {
+         if (!hit || !(e.contains(hit) || hit.contains(e))) hidden.push(hit?.outerHTML.split(">")[0] ?? "outside");
+       }
+     }
+-    return {text:e.innerText,rects:rects.map(r=>r.toJSON()),hidden,visible:e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})};
++    const b=e.getBoundingClientRect(), css=w.getComputedStyle(e);
++    const titled=e.title===e.innerText.trim() && css.textOverflow==="ellipsis" && css.overflowX==="hidden" &&
++      e.scrollWidth>e.clientWidth && e.clientWidth>0 && e.contains(doc.elementFromPoint(b.left+b.width/2,b.top+b.height/2));
++    return {titled,text:e.innerText,rects:rects.map(r=>r.toJSON()),hidden,visible:e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})};
+   });
+-  check(got.visible && got.text.replace(/\s+/g," ").trim() === long && got.rects.length && !got.hidden.length,
++  check(got.visible && got.text.replace(/\s+/g," ").trim() === long && got.rects.length && (got.titled || !got.hidden.length),
+     "Phone and computer whole open screen name",got);
+ }
+ async function emptyMessage(p: Page) {
+@@ -1025,8 +1028,17 @@ function design(width: number, screen: Screen) {
+       extra("Phone and computer","all board actions",v => boardAccess(v,where));
+     }
+     if (screen === "screens-long-actions")
+-      extra("Phone and computer","whole open name",({p}) => styleBreak(p,"Phone and computer",where+" clipped open name",
+-        exact(east(p),long),{display:"block","min-width":"0","max-width":"24px",overflow:"hidden","white-space":"nowrap","text-overflow":"ellipsis"},()=>wholeName(p)));
++      extra("Phone and computer","whole open name",async ({p}) => {
++        const label=exact(east(p),long), title=await label.getAttribute("title");
++        await wholeName(p);
++        await label.evaluate((e:any)=>e.removeAttribute("title"));
++        try {
++          await withFault(p,label,{display:"block","min-width":"0","max-width":"24px",overflow:"hidden","white-space":"nowrap","text-overflow":"ellipsis"},
++            ()=>mustNotice("Phone and computer",where+" clipped open name without title",()=>wholeName(p)));
++        } finally {
++          if (title!==null) await label.evaluate((e:any,v)=>e.setAttribute("title",v),title);
++        }
++      });
+     if (screen === "screens-pages") {
+       extra("Look","page borders",({p}) => styleBreak(p,"Look",where+" wrong page border",details(p),
+         {"border-color":"#e4e8ef"},()=>pageLines(p)));

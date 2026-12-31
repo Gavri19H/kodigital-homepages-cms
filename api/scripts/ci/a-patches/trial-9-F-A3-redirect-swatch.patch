@@ -1,0 +1,12 @@
+diff --git a/api/src/admin/leadgen/builder-design.ts b/api/src/admin/leadgen/builder-design.ts
+index f4e4b6e..59e5aa0 100644
+--- a/api/src/admin/leadgen/builder-design.ts
++++ b/api/src/admin/leadgen/builder-design.ts
+@@ -1813,6 +1813,7 @@ body[data-area]>dialog.studio-confirm:not([data-part-card-confirm]){
+ [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-colour{position:relative}
+ [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-colour>[data-el-spot]{position:absolute;top:7px;left:8px;width:16px;height:16px;border:1px solid #E1E6EE;border-radius:4px;background:#fff;pointer-events:none}
+ [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-colour>select{padding-left:8px!important;text-indent:23px}
++[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-colour>.lg-pick>.lg-pick-box{padding-left:31px}
+ [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-colour:has(>[data-insp-own])>select{width:calc(100% - 32px)}
+ [data-builder] #lg-quote-editor .lg-tpl2-right [data-insp-own]{margin:0;padding:0;border:0}
+ [data-builder] #lg-quote-editor .lg-tpl2-right [data-insp-own]>summary{position:absolute;top:0;right:0;display:grid;place-items:center;width:28px;height:31px;padding:0;border:1px solid #E1E6EE;border-radius:7px;background:#fff;color:var(--a-navy);font:600 11.5px/1 var(--a-font);list-style:none;cursor:pointer}

@@ -1,0 +1,51 @@
+diff --git a/api/test/dyn-t438-1-checkout.test.ts b/api/test/dyn-t438-1-checkout.test.ts
+index b57054b..f316f53 100644
+--- a/api/test/dyn-t438-1-checkout.test.ts
++++ b/api/test/dyn-t438-1-checkout.test.ts
+@@ -340,7 +340,8 @@ describe("piece 5", () => {
+ // T21's unlabeled trial and T59's split checkout, on one screen. The
+ // plans-only host is controlled by a real answer, not a DOM visibility edit.
+ async function reveal(width: number, declined: boolean) {
+-  const responses: any[] = [], unauthorized: string[] = [], answers: string[] = [];
++  const offers: any[] = [], preparations: { offer: string; product: string; type: string }[] = [];
++  const unauthorized: string[] = [], answers: string[] = [];
+   const shop = await openShop({
+     width, source: "offer", typed: { regular: 2499, first: 699 }, charged: { regular: 2999, first: 699 },
+     week: 399, weekFirst: true,
+@@ -349,7 +350,15 @@ async function reveal(width: number, declined: boolean) {
+       page.on("response", async r => {
+         const path = new URL(r.url()).pathname;
+         if (r.status() === 401) unauthorized.push(path);
+-        if (/\/lg\/dyn\/(?:l8\/offer|pay\/stripe)/.test(path)) responses.push(await r.json().catch(() => null));
++        if (path === offerPath && r.ok()) {
++          const answer = await r.json().catch(() => null);
++          if (answer?.products) offers.push(answer);
++        }
++        if (path === "/lg/dyn/pay/prepare" && r.ok()) {
++          const selection = r.request().postDataJSON();
++          const prepared = await r.json().catch(() => null);
++          preparations.push({ offer: selection.offer_id, product: selection.product_id, type: prepared?.planType });
++        }
+       });
+       page.on("request", r => {
+         if (/answers?|submit/.test(new URL(r.url()).pathname)) answers.push(new URL(r.url()).pathname);
+@@ -405,7 +414,9 @@ async function reveal(width: number, declined: boolean) {
+     const line = await page.getByText(/^Renews at/).first().innerText();
+     const plan = await page.evaluate(() => (globalThis as any).__LG_DYN_READY__?.["ready:plan_type"]);
+     const same = await old.evaluate((el: any) => el.isConnected && el.value === "still here");
+-    const types = [...JSON.stringify(responses).matchAll(/"plan(?:_type|Type)":"([^"]+)"/g)].map(x => x[1]);
++    const types = preparations.map(p => ({
++      prepared: p.type, offered: offers.find(a => a.offer.id === p.offer)?.products.find((item: any) => item.id === p.product)?.plan_type,
++    }));
+     return { plan, types, blocked, unauthorized, line, same };
+   } finally { await shop.close(); }
+ }
+@@ -416,7 +427,7 @@ describe("piece 7", () => {
+       const seen = await refused();
+       check("Blocked Continue then submit unlabeled trial", seen, "no unauthorized call or reported answers, consistent 1_week_trial",
+         !seen.unauthorized.length && !seen.blocked.length && seen.plan === "1_week_trial" &&
+-        seen.types.filter(t => t === "1_week_trial").length >= 2);
++        seen.types.length > 0 && seen.types.every(t => t.offered === seen.plan && t.prepared === seen.plan));
+     }, 45000);
+     it("T438.1-11 S0:REVEALED-LINE-NEW-FORM " + width, async () => {
+       const a = await typed(), b = await refused();

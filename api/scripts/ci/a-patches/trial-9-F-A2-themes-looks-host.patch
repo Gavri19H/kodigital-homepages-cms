@@ -1,0 +1,20 @@
+diff --git a/api/src/admin/leadgen/look-panel/panel.ts b/api/src/admin/leadgen/look-panel/panel.ts
+index eef3e14..7690fe3 100644
+--- a/api/src/admin/leadgen/look-panel/panel.ts
++++ b/api/src/admin/leadgen/look-panel/panel.ts
+@@ -100,7 +100,14 @@ export function lookPanelScript(): string {
+   });
+   [jump, top, message, list, end].forEach(function (node) { root.appendChild(node); });
+   message.hidden = true;
+-  if (section.firstChild) section.insertBefore(root, section.firstChild); else section.appendChild(root);
++  var rail = document.getElementById('lg-themes-panel-mount');
++  if (rail) {
++    var host = el('div', { 'data-insp-root': '' });
++    host.appendChild(root);
++    rail.insertBefore(host, rail.firstChild);
++    // The quote page defines funnelContext after the theme script.
++    window.addEventListener('DOMContentLoaded', function () { boot(null); });
++  } else if (section.firstChild) section.insertBefore(root, section.firstChild); else section.appendChild(root);
+   function say(text, refused) { message.setAttribute('role', refused ? 'alert' : 'status'); message.textContent = text; message.hidden = !text; }
+   function read(reply, saving) {
+     return reply.text().then(function (text) {

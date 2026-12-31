@@ -1,0 +1,29 @@
+diff --git a/api/src/public/leadgen/dynamic/l9/client/pack-payment.ts b/api/src/public/leadgen/dynamic/l9/client/pack-payment.ts
+index 3c13e9b..160b6a3 100644
+--- a/api/src/public/leadgen/dynamic/l9/client/pack-payment.ts
++++ b/api/src/public/leadgen/dynamic/l9/client/pack-payment.ts
+@@ -82,8 +82,14 @@ function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void):
+   const mark = JSON.stringify([quote_id, funnel_variant_id, content_version]);
+   const waiting = root.querySelector<HTMLElement>(".lg-buffering-text");
+   const original = waiting?.textContent;
++  const detail = root.querySelector<HTMLElement>(".lg-buffering-subtext");
++  const wasHidden = detail?.hidden ?? false;
++  const showWait = (purchase: boolean) => {
++    if (waiting) waiting.textContent = purchase ? "Confirming your payment…" : original ?? "";
++    if (detail) detail.hidden = purchase || wasHidden;
++  };
+   paymentState.subscribers.add(() => {
+-    if (waiting && paymentState.purchase && paidPage()) waiting.textContent = "Confirming your payment…";
++    if (paymentState.purchase && paidPage()) showWait(true);
+   });
+   const configured = engine.config.sections.flatMap(section => section.components)
+     .find(part => part.type === "Checkout" && (part.props as { texts?: { payment_success?: string } }).texts?.payment_success);
+@@ -105,7 +111,7 @@ function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void):
+       const status = i + 1 < records.length ? records[i + 1]!.oldValue : root.dataset.lgAuction;
+       if (pending && change.oldValue === "pending" && status === "unfilled") thankBuyer();
+       pending = status === "pending" && paid() && paidPage();
+-      if (waiting && status === "pending") waiting.textContent = pending ? "Confirming your payment…" : original ?? "";
++      if (status === "pending") showWait(pending);
+     }
+   }).observe(root, { attributes: true, attributeFilter: ["data-lg-auction"], attributeOldValue: true });
+ 

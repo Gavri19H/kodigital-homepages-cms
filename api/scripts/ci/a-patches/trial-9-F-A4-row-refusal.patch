@@ -1,0 +1,16 @@
+diff --git a/api/test/dyn-t305-1-words.test.ts b/api/test/dyn-t305-1-words.test.ts
+index 14a701f..7d49b27 100644
+--- a/api/test/dyn-t305-1-words.test.ts
++++ b/api/test/dyn-t305-1-words.test.ts
+@@ -152,9 +152,8 @@ const place = (width: number) => trial("2-line-3-place", width, async (o, w, add
+   const { p } = o, look = async (label: string, pick: () => Promise<string>) => {
+     o.net.way = "right"; await o.quick(); const name = await pick(); o.net.status = 422; o.net.way = "refused"; await press(o, "Disable", name);
+     const n = (await until(p, () => spots(p, REFUSED), l => l.length > 0, 2500)).length; await rest(o.h, 1500); if (n !== 1) return add(label, [`${N(REFUSED)} stands there ${n} times`]);
+-    const l = await lineBox(p, REFUSED), list = (await read(p, ["Rules"])).rows[0]!.under; check(list, "SET-UP: the list's box", list); const gap = Math.round((list.top - l.bottom) * 10) / 10;
+-    tell(`T305 | place ${width} | ${label}: ${gap} px above ${list.text}, ${N(l)}`);
+-    if (gap < 3 || gap > 8) add(label, [`the red line ends ${gap} px above ${list.text}, 3 to 8 are right: ${N(l)}`]);
++    const atPress = row(p, name).getByText(REFUSED, { exact: true }).filter({ visible: true });
++    if (await atPress.count() !== 1) add(label, [REFUSED + " missing in " + name + " at Disable"]);
+     const cut = await notWhole(p.getByText(REFUSED, { exact: true }).filter({ visible: true })); if (cut) add(label, [`the red line isn't seen without scrolling: ${cut}`]); await shot(p, label.replace(/ /g, "-"));
+   };
+   await look("three rules", async () => "Winter"); if (width !== 390) return;

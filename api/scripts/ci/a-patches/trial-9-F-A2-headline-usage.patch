@@ -1,0 +1,78 @@
+diff --git a/api/src/admin/leadgen/look-panel/panel.ts b/api/src/admin/leadgen/look-panel/panel.ts
+index eef3e14..d5b2d3d 100644
+--- a/api/src/admin/leadgen/look-panel/panel.ts
++++ b/api/src/admin/leadgen/look-panel/panel.ts
+@@ -164,6 +164,8 @@ export function lookPanelScript(): string {
+     var footer = el('div', { 'data-look-footer': '' });
+     footer.appendChild(save);
+     footer.appendChild(status);
++    var usage = el('div', { 'data-look-usage': '' });
++    body.appendChild(usage);
+     body.appendChild(tabs);
+     body.appendChild(footer);
+     strip.appendChild(head);
+@@ -176,6 +178,9 @@ export function lookPanelScript(): string {
+     function load() {
+       return plan({ role: k.role }).then(function (reply) {
+         model = reply.model;
++        if (typeof reply.usedCards === 'number') {
++          usage.textContent = 'Used on ' + reply.usedCards + (reply.usedCards === 1 ? ' card' : ' cards') + ' in this funnel';
++        }
+         notes = reply.notes || {};
+         var values = reply.values || {};
+         function overlay(target) {
+diff --git a/api/src/admin/leadgen/look-panel/plan-route.ts b/api/src/admin/leadgen/look-panel/plan-route.ts
+index d0022a5..ff549e5 100644
+--- a/api/src/admin/leadgen/look-panel/plan-route.ts
++++ b/api/src/admin/leadgen/look-panel/plan-route.ts
+@@ -161,6 +161,13 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
+       below: funnel.below,
+     };
+     if (typeof role === "string") behind = cardsBehind(role, src);
++    if (role === "headline" && changes === undefined) {
++      const { servedState } = await import("../looks-move/route");
++      const { sections } = await servedState(c.env.DB, funnel.row);
++      const containsHeadline = (v: unknown): boolean => Array.isArray(v) ? v.some(containsHeadline)
++        : isObj(v) && (v.type === "QuestionHeadline" || Object.values(v).some(containsHeadline));
++      reply.usedCards = sections.filter(s => containsHeadline(parseJsonColumn(s.content_json))).length;
++    }
+   } else {
+     const row = await resolveSectionRow(c.env.DB, id);
+     if (row === null) return c.json({ error: "There is no section with this id (targetId)." }, 404);
+diff --git a/api/src/admin/leadgen/looks-move/route.ts b/api/src/admin/leadgen/looks-move/route.ts
+index e37b832..3de7f0c 100644
+--- a/api/src/admin/leadgen/looks-move/route.ts
++++ b/api/src/admin/leadgen/looks-move/route.ts
+@@ -32,7 +32,7 @@ function findFunnel(db: D1Database, publicId: string): Promise<FunnelRef | null>
+ /** What the visitor page serves: every active version of the funnel (one, or a running test's arms; resolver.ts order,
+  *  the first is the one the page engine is decided over) and their placed sections — the quote's shared first page,
+  *  then each version's pages, every slot candidate — once each, in served order. */
+-async function servedState(db: D1Database, funnel: FunnelRef): Promise<{ token: string; sections: LeadgenSectionRow[]; versions: number }> {
++export async function servedState(db: D1Database, funnel: FunnelRef): Promise<{ token: string; sections: LeadgenSectionRow[]; versions: number }> {
+   const [variants, shared] = await Promise.all([
+     db.prepare(`SELECT id, public_id, content_version FROM leadgen_funnel_variants
+                 WHERE funnel_id = ? AND status = 'active' ORDER BY variant_label ASC, id ASC`)
+diff --git a/api/test/dyn-t434-1-themes.test.ts b/api/test/dyn-t434-1-themes.test.ts
+index cbfccc8..024d615 100644
+--- a/api/test/dyn-t434-1-themes.test.ts
++++ b/api/test/dyn-t434-1-themes.test.ts
+@@ -101,9 +101,18 @@ for(const width of [375,390,1280]) describe("piece "+(width===375?8:width===390?
+       if(await looks().count())await design("[data-look-panel]","Theme Looks");
+     },time);
+     it("T434.1-12 P08:R4-02 Headline usage counts distinct cards in this funnel "+width,async()=>{
++      // Isolate usage from the separate missing link in the Themes rail.
++      if (!await looks().count()) {
++        const f=w.a.public_id;
++        await w.page.goto(w.edit+"?screen=part-defaults&funnel="+f+"#tab=templates&funnel="+f);
++        await w.page.locator('[data-look-kind-toggle="headline"]').first().waitFor({state:"attached"});
++        await w.page.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').first().evaluate((b:any)=>b.click());
++      }
+       await choose();
+-      const count=new Set(Object.values(w.sections).filter(row=>JSON.stringify(row.content_json??row).includes("QuestionHeadline")).map(row=>row.public_id??row.id??row)).size;
++      // Only the shared Start and A's Details are placed. The fork repeats the same cards.
++      const count=new Set([w.sections.start!,w.sections.details!].filter(row=>JSON.stringify(row.content_json??row).includes("QuestionHeadline")).map(row=>row.public_id??row.id??row)).size;
+       const usage=looks().getByText(/^Used on \d+ cards? in this funnel$/i);
++      await usage.first().waitFor({state:"visible"});
+       const labels=await usage.allInnerTexts();
+       expect(labels,"Choose Headline saw "+JSON.stringify(labels)+" expected one usage count per chosen kind").toEqual(["Used on "+count+" card"+(count===1?"":"s")+" in this funnel"]);
+     },time);

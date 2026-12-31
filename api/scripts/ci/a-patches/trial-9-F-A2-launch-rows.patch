@@ -1,0 +1,48 @@
+diff --git a/api/src/admin/leadgen/quotes-tabs/check-list.ts b/api/src/admin/leadgen/quotes-tabs/check-list.ts
+index 801e802..5759fd8 100644
+--- a/api/src/admin/leadgen/quotes-tabs/check-list.ts
++++ b/api/src/admin/leadgen/quotes-tabs/check-list.ts
+@@ -36,6 +36,8 @@ export const launchCheckScript = String.raw`
+     var m;
+     if (row.words) return row.words;
+     if (row.rule === 'price_list_coupon') return '';
++    if (row.key === 'unavailable.partner') return "Partner check didn't run.";
++    if (row.key === 'unavailable.payment') return "Payment check didn't run.";
+     if (row.single) return "One check didn't run.";
+     if (row.rule === 'lander_closed') {
+       return /This funnel is on the older engine, which has no opening lander\.$/.test(text)
+@@ -74,7 +76,7 @@ export const launchCheckScript = String.raw`
+       var rule = key.split('.')[0];
+       var single = key.indexOf('unavailable.') === 0 || rule === 'destinations_unavailable' || rule === 'check_failed';
+       return { problem: p, rule: rule, path: path, key: key, single: single, lost: key === 'unavailable', fix_url: p.fix_url || '',
+-        level: p.severity === 'error' ? 'block' : 'warning', message: String(p.message || '') };
++        level: p.severity === 'error' ? 'block' : 'warning', message: String(p.message || '').trim() || 'Check details unavailable.' };
+     }));
+     var lines = checkList([], [], rows, null, null, launchCheckWords), said = Object.create(null);
+     lines.forEach(function (line) { if (!line.offer) said[line.said] = (said[line.said] || 0) + 1; });
+@@ -108,7 +110,7 @@ export const launchCheckScript = String.raw`
+ 
+   function checkFix(line, href, label) {
+     var own = '/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/edit';
+-    if (!href || String(href).split(/[?#]/)[0] === own) return;
++    if (!href || !/^(?:https?:\/\/|\/(?![\/\\])|[?#])/i.test(href) || String(href).split(/[?#]/)[0] === own) return;
+     var a = checkMake('a', 'data-check-fix', label);
+     a.setAttribute('href', href);
+     line.appendChild(a);
+diff --git a/api/src/admin/leadgen/quotes-tabs/funnel.ts b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+index a78caac..e665179 100644
+--- a/api/src/admin/leadgen/quotes-tabs/funnel.ts
++++ b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+@@ -1388,6 +1388,12 @@ ${inspectorHost ? `  ${CHIP_NAMES}
+     var tabBtn = tab ? document.querySelector('.lg-qtab[data-tab="' + tab + '"]') : null;
+     var alreadyHere = !tabBtn || (' ' + tabBtn.className + ' ').indexOf(' active ') !== -1;
+     if (!alreadyHere) { activate(tab); }
++    ${inspectorHost ? `if (tab === 'builder' && sel && sel.indexOf('[data-page-card]') !== -1) {
++      var inspector = window.__LG_INSPECTOR__;
++      if (inspector && inspector.followTab) inspector.followTab();
++      var pages = document.querySelector('[data-insp-entry="fn-board"] [data-insp-tab-btn="Pages"]');
++      if (pages) pages.click();
++    }` : ""}
+     var node = null;
+     try { node = sel ? document.querySelector(sel) : null; } catch (eSel) { node = null; }
+     if (!node) { return false; }${inspectorHost ? `

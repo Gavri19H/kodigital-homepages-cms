@@ -1,0 +1,47 @@
+diff --git a/api/test/dyn-t274-1-late.test.ts b/api/test/dyn-t274-1-late.test.ts
+index 002c73e..070a1de 100644
+--- a/api/test/dyn-t274-1-late.test.ts
++++ b/api/test/dyn-t274-1-late.test.ts
+@@ -81,9 +81,10 @@ async function trial(key: Key, width: number) {
+         await late(o, n, "Spring", key === "h" ? "lost" : "none"); await step("after GO");
+         if (posts(h, "Spring").length !== 1 || h.writes().length !== 1) faults.push(`one POST wanted, saw ${asked(h)}`);
+         if (key === "i") {
+-          faults.push(...storeFaults(w, []), ...await rowsFaults(p, [], "after GO"), ...await redFaults(p, outside, "after GO")); await picture(p, `i-${width}-go`);
++          const spring = "Spring: Save not confirmed. Try again.";
++          faults.push(...storeFaults(w, []), ...await rowsFaults(p, [], "after GO"), ...await redFaults(p, outside, "after GO", spring)); await picture(p, `i-${width}-go`);
+           await inRow(p, "No renters", "Duplicate").click(); await until(p, () => kept(w).length, l => l === 3, 4000); await rest(h); check(kept(w).length === 3, "set-up: Duplicate stores one more rule", stored(w)); await step("after Duplicate");
+-          faults.push(...await redFaults(p, outside, "after Duplicate")); const rows = (await view(p)).rows; if (rows !== 3) faults.push(`after Duplicate the list has ${rows} rows, not 3`);
++          faults.push(...await redFaults(p, outside, "after Duplicate", spring)); const rows = (await view(p)).rows; if (rows !== 3) faults.push(`after Duplicate the list has ${rows} rows, not 3`);
+           await inRow(p, "Winter", "Disable").click(); await until(p, () => w.one(w.winter)!.status, s => s === "disabled", 4000); await rest(h); check(w.one(w.winter)!.status === "disabled", "set-up: Winter is disabled", stored(w));
+           if (kept(w).some(r => /Spring/.test(r.rule_name)) || kept(w).length !== 3) faults.push(`stored at the end: ${stored(w)}`);
+         }
+@@ -91,7 +92,12 @@ async function trial(key: Key, width: number) {
+ 
+       // the end of every row: the store, the list, no window, no line, a tag on every change
+       if (key !== "i") faults.push(...storeFaults(w, names), ...await rowsFaults(p, names, "at the end"));
+-      faults.push(...await calmFaults(p, outside), ...tagFaults(h)); await step("at the end"); await picture(p, `${faults.length ? "red" : "end"}-${key}-${width}`);
++      if (key === "i") {
++        const end = await view(p, outside);
++        if (end.open || end.outside.length !== 1 || end.outside[0]?.text !== "Spring: Save not confirmed. Try again.")
++          faults.push("Disable changed the outstanding Spring warning: " + N(end.outside));
++      } else faults.push(...await calmFaults(p, outside));
++      faults.push(...tagFaults(h)); await step("at the end"); await picture(p, `${faults.length ? "red" : "end"}-${key}-${width}`);
+       tell(`T274 | row ${ROW(key)} (${key}) | ${width} | ${WHAT[key]} | order: ${o.log()} | requests: ${asked(h)} | ${steps.join(" || ")} | ${faults.length ? "WRONG: " + faults.join(" || ") : "ok"}`);
+       expect(faults, `T274.1 (${key}) at ${width}`).toEqual([]);
+     });
+diff --git a/api/test/helpers/dyn-t274.ts b/api/test/helpers/dyn-t274.ts
+index cb700ae..fcc5c3e 100644
+--- a/api/test/helpers/dyn-t274.ts
++++ b/api/test/helpers/dyn-t274.ts
+@@ -92,9 +92,9 @@ export async function calmFaults(p: Page, outside: string[]): Promise<string[]>
+   if (v.outside.length) out.push(`red words outside the window: ${N(v.outside.map(x => x.text))}`); return out;
+ }
+ /** RED once, above the list, in sight. */
+-export async function redFaults(p: Page, outside: string[], when: string): Promise<string[]> {
++export async function redFaults(p: Page, outside: string[], when: string, expected = RED): Promise<string[]> {
+   const v = await view(p, outside, true); if (await p.locator(LINES).count() === 1) { await p.locator(LINES).evaluate((e: any) => { e.scrollIntoView({ block: "nearest" }); }); await settle(p); }
+-  const out = await lineFaults(p, outside); if (!out.length && v.outside[0]!.text !== RED) out.push(`the red line says "${v.outside[0]!.text}", not "${RED}"`); return out.map(x => `${when}: ${x}`);
++  const out = await lineFaults(p, outside); if (!out.length && v.outside[0]!.text !== expected) out.push(`the red line says "${v.outside[0]!.text}", not "${expected}"`); return out.map(x => `${when}: ${x}`);
+ }
+ /** Place for place what stands there: window, red words, store, list. */
+ export async function stands(o: Open): Promise<string> {

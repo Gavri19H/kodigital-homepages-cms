@@ -1,0 +1,44 @@
+diff --git a/api/test/dyn-t12-back-from-the-bank.test.ts b/api/test/dyn-t12-back-from-the-bank.test.ts
+index 09f8727..65f9e29 100644
+--- a/api/test/dyn-t12-back-from-the-bank.test.ts
++++ b/api/test/dyn-t12-back-from-the-bank.test.ts
+@@ -3,7 +3,7 @@
+ import { exactWait } from "./helpers/page-ready";
+ import { afterAll, afterEach, describe, expect, it } from "vitest";
+ import { hasBrowser } from "./helpers/t07-checkout";
+-import { closeBank, LATER, openShop, PAID, THANKS, type Setup, type Shop, type Way, type Who } from "./helpers/t12-bank";
++import { closeBank, EMAIL, LATER, openShop, PAID, THANKS, type Setup, type Shop, type Way, type Who } from "./helpers/t12-bank";
+ 
+ const NOTHING = /nothing (was|has been|is|got) charged|(not|n.t)( been| yet)? charged|no (money|payment|charge) (was|has been) (taken|made)/i;
+ const UNSURE = /could ?n.t|could not|can.t|cannot|unable|not confirmed|still (checking|confirming)/i;
+@@ -206,17 +206,22 @@ describe.skipIf(!hasBrowser && !process.env.T12_BROWSER)("T12.1 back from the ba
+     side.plans[0]!.price.regular = LATER;
+     await shop!.later(61_000);
+     const from = await answer(false);
+-    const first = await settle(15_000, ["retry", "thanks"]);
+-    const said = await text();
+-    if (first.what === "retry") await button(RETRY).click();
+-    await page.waitForTimeout(300);
+-    const pay = await settle(15_000, ["pay"]);
+-    const label = pay.what === "pay" ? await button(PAY).innerText() : "";
++    // A definitive refusal ends this attempt. Only an uncertain result offers Retry.
++    const refusal = page.getByRole("alert").filter({ hasText: REFUSED }).first();
++    await refusal.waitFor({ state: "visible", timeout: 15_000 });
++    const said = await refusal.innerText();
++    // The return can reopen this shop's Welcome screen (T85.3).
++    const welcome = page.getByText("See the plan", { exact: true }).first();
++    if (await welcome.isVisible()) {
++      if (one.who === "email only") await page.locator("input:visible").first().fill(EMAIL);
++      await welcome.click();
++    }
++    await expect(button(PAY)).toBeReady();
++    const label = await button(PAY).innerText();
+     const before = side.charges.length;
+-    const seen = await came(7, plain(one), from, { first: first.what, said: said.replace(/\s+/g, " ").slice(0, 300), label });
++    const seen = await came(7, plain(one), from, { said: said.replace(/\s+/g, " ").slice(0, 300), label });
+     expect(before).toBe(0);
+     expect(seen.end).toBe("no thanks");
+-    expect(first.what).toBe("retry");
+     expect(said).toMatch(REFUSED);
+     expect(amounts(label)).toEqual([dollars(LATER)]);
+     // And the press charges what the button said.

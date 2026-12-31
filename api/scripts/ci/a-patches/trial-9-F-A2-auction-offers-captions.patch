@@ -1,0 +1,27 @@
+diff --git a/api/src/admin/leadgen/inspector/render.ts b/api/src/admin/leadgen/inspector/render.ts
+index ecf418c..f38f103 100644
+--- a/api/src/admin/leadgen/inspector/render.ts
++++ b/api/src/admin/leadgen/inspector/render.ts
+@@ -184,6 +184,9 @@ function selectOptions(control: CatalogueControl, source: Binding | undefined, c
+ // Catalogue labels include parenthetical author notes. Store keys, option
+ // values and action captions stay unchanged when shortening the field name.
+ const shortLabels: Record<string, string> = {
++  "Find offers to add": "Find offers",
++  "Offers in this split": "Selected offers",
++  "Shares and caps at a glance": "Shares and caps",
+   "Look for the whole funnel": FUNNEL_LOOK_HEADING,
+   "Show (today’s status and type filters, as chips)": "Show",
+   "Count this screen in the progress (same as this screen being in a progress step)": "Include in progress",
+diff --git a/api/src/admin/leadgen/ui-auctions.ts b/api/src/admin/leadgen/ui-auctions.ts
+index dd3ca6f..b85b733 100644
+--- a/api/src/admin/leadgen/ui-auctions.ts
++++ b/api/src/admin/leadgen/ui-auctions.ts
+@@ -1002,7 +1002,7 @@ function renderParticipatingRow(p: ParticipatingOffer): string {
+ 
+ function renderParticipatingPanel(a: LeadgenAuctionApi, participating: ParticipatingOffer[], activity: string, verticals: string[], builder: boolean): string {
+   const rows = participating.map(renderParticipatingRow).join("");
+-  const empty = participating.length === 0 ? `<p class="form-help" data-participating-empty>No participating offers yet — search and add offers matching the Quote's activity/vertical.</p>` : "";
++  const empty = participating.length === 0 ? `<p class="form-help" data-participating-empty>${builder ? "Add a matching offer." : "No participating offers yet — search and add offers matching the Quote's activity/vertical."}</p>` : "";
+   const vertOptions = verticals.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+   return `<div class="lg-apanel" data-panel="participating">
+   <div class="card">

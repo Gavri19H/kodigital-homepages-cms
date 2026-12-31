@@ -1,0 +1,13 @@
+diff --git a/api/src/admin/leadgen/ui-section-studio.ts b/api/src/admin/leadgen/ui-section-studio.ts
+index 04b1a7c0f..6f3ed5b9c 100644
+--- a/api/src/admin/leadgen/ui-section-studio.ts
++++ b/api/src/admin/leadgen/ui-section-studio.ts
+@@ -6658,7 +6658,7 @@ ${ENGINE_WAY_SCRIPT}
+         });
+       }
+       // Ask for the opening view on replay. The read-back header would also reset missing look fields.
+-      return sendRequest(attempt.url + (draft ? '?look_view=1' : ''), reading ? viewOptions : attempt.options)
++      return sendRequest(attempt.url + (draft && reading ? '?look_view=1' : ''), reading ? viewOptions : attempt.options)
+         .then(read).catch(function (error) {
+           return reading && uncertainSection && error && error.name === 'SyntaxError' ? null : unconfirmed();
+         });

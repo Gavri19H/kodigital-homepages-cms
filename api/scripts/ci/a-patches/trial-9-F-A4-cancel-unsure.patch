@@ -1,0 +1,18 @@
+diff --git a/api/test/dyn-t268-1-unread.test.ts b/api/test/dyn-t268-1-unread.test.ts
+index 6a1b0da..9782e05 100644
+--- a/api/test/dyn-t268-1-unread.test.ts
++++ b/api/test/dyn-t268-1-unread.test.ts
+@@ -19,7 +19,12 @@ const STATUS: Record<Way, number> = { well: 200, unread: 500, "server words": 50
+ function book(place: string, width: number, h: Here, l: Lists) {
+   const { p, w } = h, all: string[] = []; let from = 0, wrote = 0;
+   return { all, async step(name: string, before: string[], names: string[], say: (f: Facts, got: Want) => string[], more: () => string[] = () => []) {
+-    const { f, faults } = await judge(p, before, names, say); faults.push(...more());
++    const saved = place === "i" ? "Spring" : place === "j" ? "Winter two" : "";
++    const notice = saved + ": Save not confirmed. Try again.";
++    const { f, faults } = await judge(p, saved ? [...before, notice] : before, names, say);
++    if (saved && name.endsWith("Save lost, Cancel") &&
++        await p.getByText(notice, { exact: true }).filter({ visible: true }).count() !== 1)
++      faults.push("Expected one named warning alongside the failed read: " + notice); faults.push(...more());
+     const reads = l.given.length - from, writes = h.writes().slice(wrote);
+     tell(`T268 | ${place} | ${width} | ${name} | list: ${l.said(from)} | reads ${reads} | writes ${writes.map(e => `${e.method} ${e.status || "no answer"}`).join(", ") || "none"} | rows: ${f.texts.map(t => t.slice(0, 45)).join(" / ") || "none"} | LINE ${where(f)} | other red: ${N(f.others)} | stored: ${stored(w)} | ${faults.length ? "WRONG: " + faults.join(" || ") : "ok"}`);
+     if (faults.length) await picture(p, `red-${place.replace(/\W+/g, "-")}-${name.replace(/\W+/g, "-").slice(0, 30)}`);

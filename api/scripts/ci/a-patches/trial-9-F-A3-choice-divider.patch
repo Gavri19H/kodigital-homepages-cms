@@ -1,0 +1,12 @@
+diff --git a/api/src/admin/leadgen/panel-pieces.ts b/api/src/admin/leadgen/panel-pieces.ts
+index 3c78e9d..d539684 100644
+--- a/api/src/admin/leadgen/panel-pieces.ts
++++ b/api/src/admin/leadgen/panel-pieces.ts
+@@ -55,6 +55,7 @@ ${unit}:focus-within{outline:2px solid var(--a-navy)}
+ ${unit}>input[type=number]{flex:1;width:0!important;min-width:0!important;border:0!important;padding:6px 0!important;background:transparent;font:400 12px/1.45 var(--a-font)!important}
+ ${number}{box-sizing:border-box;width:68px;border-radius:7px;font-weight:400;padding:6px 5px 6px 8px}
+ ${sw}{display:flex!important;align-items:center;justify-content:space-between;gap:6px;width:100%;min-height:30px!important;box-sizing:border-box;padding:0!important;margin:0!important;border-bottom:1px solid #EEF1F6!important;grid-column:1/-1}
++[data-builder] :is(#lg-quote-editor,[data-insp-root]) [data-insp-entry=part-choice] [data-insp-widget-slot=r6-p01] label.lg-insp-toggle:not(:has(>.form-label)){border-bottom:0!important}
+ ${sw}>.form-label,${sw}>span:first-child:not([data-look-input]){order:-1;flex:1!important;margin:0}
+ ${sw}>:is(input,[data-look-input]){order:2;margin:0}
+ ${sw} [data-look-control=toggle],${sw}[role=switch]::after{content:"";appearance:none;flex:none;width:26px!important;height:15px!important;padding:0!important;border:0!important;border-radius:999px!important;background:radial-gradient(circle at 7.5px 50%,white 5.5px,transparent 6px) #CFD6E1!important}

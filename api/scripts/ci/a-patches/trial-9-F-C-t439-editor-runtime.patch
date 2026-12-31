@@ -1,0 +1,13 @@
+diff --git a/api/test/dyn-t439-1-checkout.test.ts b/api/test/dyn-t439-1-checkout.test.ts
+index ae6ef81..a9136a1 100644
+--- a/api/test/dyn-t439-1-checkout.test.ts
++++ b/api/test/dyn-t439-1-checkout.test.ts
+@@ -99,7 +99,7 @@ describe("piece 9", () => {
+         props: { mode: "buy", source: { offer: club.id }, show: { plans: true, summary: true, payment: true, guarantee: false },
+           plans_look: "theme", price_shown: "total" } }]);
+       await cms.lay(quote, first, [screen, await cms.screen("Thanks", [text("t_words", "Thank you."), go("t_go")])]);
+-      const op = await cms.editor(width);
++      const op = await cms.editor(width, { runtime: true });
+       const open = async () => {
+         await op.open(screen.ref, quote.ref);
+         await op.layer(/Checkout|Payment|Plan offer/i);

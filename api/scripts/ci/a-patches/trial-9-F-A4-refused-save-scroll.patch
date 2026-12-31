@@ -1,0 +1,42 @@
+diff --git a/api/test/dyn-t119-2-menu.test.ts b/api/test/dyn-t119-2-menu.test.ts
+index 62d923f..2c982b1 100644
+--- a/api/test/dyn-t119-2-menu.test.ts
++++ b/api/test/dyn-t119-2-menu.test.ts
+@@ -90,7 +90,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
+     // The preview replaces its first document. Wait for the current set of frames
+     // to stand together, twice the same, before measuring any of their scroll positions.
+     // Not by their animation frames: the browser gives none to a frame that is hidden or out of sight.
+-    await expect.poll(async () => {
++    const framesReady = () => expect.poll(async () => {
+       const frames = w.page.frames(), look = () => Promise.all(frames.map(frame => frame.evaluate(async () => {
+         const win = globalThis as any, d = win.document;
+         await d.fonts.ready;
+@@ -106,6 +106,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
+         throw error;
+       }
+     }, { timeout: 10000 }).toBe(true);
++    await framesReady();
+     const places = await collect();
+     console.log(`scroll places at ${width}: ${j(places)}`); expect(places.length, "set-up: places that scroll: " + j(places)).toBeGreaterThan(width < 800 ? 0 : 1); await w.page.waitForTimeout(300);
+     const at = () => js<[string, number][]>(w.page, "window.T119AT()"); // A scroll requested during preview layout can still be mid-flight (16 of 37).
+@@ -123,7 +124,19 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
+     await tap(row("group", "Walk Stripe", 'R.findIndex(r => r.kind === "fold")')); await still("an offer unfolded");
+     await tap("T119.word('Check again')"); await answered(w, 2); await still("Check again");
+     await tap("T119.word('Close')"); await still("Close");
+-    await js(w.page, "(() => { const e = document.querySelector('#lg-section-name'); e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); })()"); await w.page.waitForTimeout(2000); await collect(); await w.page.waitForTimeout(300); was = await at(); // typing draws the canvas anew (so it did before this batch): scroll again, then press Save
++    await js(w.page, "(() => { const e = document.querySelector('#lg-section-name'); e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); })()"); await w.page.waitForTimeout(2000);
++    // Changing the name starts a new preview. Re-establish a nonzero baseline in the current documents.
++    await expect.poll(async () => {
++      await framesReady();
++      await collect();
++      await w.page.waitForTimeout(300);
++      const sample = await at();
++      console.log("pre-Save baseline", j(sample));
++      return sample.length > (width < 800 ? 0 : 1) && sample.every(([, y]) => y > 0)
++        && await js<boolean>(w.page, `window.T119P.every(({e,d}) => d.defaultView?.document === d && e.isConnected &&
++          Math.round(e.scrollTop) === Math.min(37, e.scrollHeight - e.clientHeight))`);
++    }, { timeout: 30000 }).toBe(true);
++    was = await at(); // typing draws the canvas anew (so it did before this batch): scroll again, then press Save
+     await tap("document.querySelector('#lg-section-save')"); await w.page.waitForTimeout(900);
+     if (await js(w.page, "!!T119.q('[data-insp-save-all]')[0]")) { await tap("T119.q('[data-insp-save-all]')[0]"); await w.page.waitForTimeout(900); } // Walk is live: Save asks for whom first
+     await picture(w.page, "state-refused-scrolled");

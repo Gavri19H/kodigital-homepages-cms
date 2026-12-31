@@ -1,0 +1,76 @@
+diff --git a/api/src/admin/leadgen/quotes-tabs/check-list.ts b/api/src/admin/leadgen/quotes-tabs/check-list.ts
+index 801e802..1ed04f3 100644
+--- a/api/src/admin/leadgen/quotes-tabs/check-list.ts
++++ b/api/src/admin/leadgen/quotes-tabs/check-list.ts
+@@ -154,6 +154,19 @@ export const launchCheckScript = String.raw`
+     }
+     line.setAttribute('data-problem-severity', row.problem.severity || '');
+     line.setAttribute('data-problem-path', row.path);
++    var id = publishSafeId(row.key.split('.')[1] || '');
++    if (row.rule === 'lander_closed' && id && versionFunnel(id)) {
++      checkJump(line, { tab: 'builder', sel: '#lg-lander-enabled' }).setAttribute('data-auction-version', id);
++      return line;
++    }
++    if (row.rule === 'rule_never_matches' || row.rule === 'returning_link') {
++      var progress = row.rule === 'returning_link';
++      var card = '[data-qr-card][data-rule-public-id="' + id + '"] .lg-qr-head';
++      var sel = progress ? '[data-insp-control="fn-visits/progress/remember-progress"]' :
++        (id && document.querySelector(card) ? card : '#lg-qr-rail [data-qr-new]');
++      checkJump(line, { tab: progress ? 'dyn-flow' : 'builder', sel: sel }).setAttribute('data-warning-place', progress ? 'Progress' : 'Funnel');
++      return line;
++    }
+     var place = overlapFixTarget(row.path);
+     if (place) checkJump(line, place);
+     else checkFix(line, row.fix_url, 'Fix ›');
+diff --git a/api/src/admin/leadgen/quotes-tabs/funnel.ts b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+index a78caac..d4f6b6a 100644
+--- a/api/src/admin/leadgen/quotes-tabs/funnel.ts
++++ b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+@@ -1881,13 +1881,25 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
+     while (el && el.getAttribute && !el.getAttribute('data-publish-fix-sel')) { el = el.parentNode; }
+     if (!el || !el.getAttribute) { return; }
+     if (ev.preventDefault) { ev.preventDefault(); }${inspectorHost ? `
++    var part = el.getAttribute('data-warning-place');
++    if (part) {
++      var tab = el.getAttribute('data-publish-fix-tab');
++      activate(tab);
++      var host = window.__LG_INSPECTOR__;
++      if (host && host.followTab) host.followTab();
++      var entry = part === 'Progress' ? 'fn-visits' : 'fn-board';
++      var section = document.querySelector('[data-insp-entry="' + entry + '"] [data-insp-tab-btn="' + part + '"]');
++      if (section) section.click();
++      revealPublishFixTarget(tab, el.getAttribute('data-publish-fix-sel'));
++      return;
++    }
+     var version = el.getAttribute('data-auction-version');
+     if (version) {
+       activate('builder');
+       // The panel follows the page tab only after this press: bring the board's screen now, or its Settings tab cannot open.
+       var panel = window.__LG_INSPECTOR__;
+       if (panel && panel.followTab) { panel.followTab(); }
+-      window.__lgVersionAuction(version);
++      window.__lgVersionAuction(version, el.getAttribute('data-publish-fix-sel') === '#lg-lander-enabled');
+       return;
+     }` : ""}
+     revealPublishFixTarget(el.getAttribute('data-publish-fix-tab') || '', el.getAttribute('data-publish-fix-sel') || '');
+@@ -7699,16 +7711,17 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
+     if (fsBtn) { fsBtn.click(); }
+   }
+   // The check's Fix: this version's settings, the focus in Auction. Typed values of another version are never thrown away.
+-  window.__lgVersionAuction = function (version) {
+-    if (window.__lgBoardRenewal) { window.__lgBoardRenewed = function () { window.__lgVersionAuction(version); }; }
++  window.__lgVersionAuction = function (version, lander) {
++    if (window.__lgBoardRenewal) { window.__lgBoardRenewed = function () { window.__lgVersionAuction(version, lander); }; }
+     var f = (BOARD.funnels || []).filter(function (item) { return (item.variant_public_ids || [item.active_variant_public_id]).indexOf(version) >= 0; })[0];
+     if (!f) { return; }
+     var here = fsettings && fsettings.variant === version, kept = !here && settingsUnsaved();
+     if (!here && !kept) { openFunnelSettings(f.public_id, version); }
+     showSettingsTab();
+     if (kept) { fsSay('Save or cancel these settings first.'); fsettingsEl.querySelector('[data-funnel-settings-save]').focus(); return; }
+-    var auction = fsById('lg-auction-id');
++    var auction = fsById(lander ? 'lg-lander-enabled' : 'lg-auction-id');
+     if (!auction) { return; }
++    if (lander) auction.closest('details').open = true;
+     auction.scrollIntoView({ block: 'center', inline: 'nearest' });
+     auction.focus({ preventScroll: true });
+   };

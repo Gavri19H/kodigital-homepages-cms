@@ -1,0 +1,53 @@
+diff --git a/api/src/admin/leadgen/quotes-tabs/ab.ts b/api/src/admin/leadgen/quotes-tabs/ab.ts
+index ccc869b..9547f3d 100644
+--- a/api/src/admin/leadgen/quotes-tabs/ab.ts
++++ b/api/src/admin/leadgen/quotes-tabs/ab.ts
+@@ -115,6 +115,7 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
+       style="width:${pct}%;background:${colours[index % colours.length]}">${label}</span>`;
+   }).join("");
+ 
++  const notes: string[] = [];
+   const allocRows = variants
+     .map((v) => {
+       const pct = v.traffic_allocation_bp / 100;
+@@ -131,14 +132,14 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
+       const deleteBtn = canDeleteArm
+         ? `<button type="button" class="btn btn-sm btn-danger" data-delete-variant="${escapeHtml(v.public_id)}" data-variant-label="${escapeHtml(v.variant_label)}">Delete variant</button>`
+         : "";
++      if (builder) notes.push(`<div><b>${escapeHtml(v.variant_label)}</b>${overridesLine}${variesLine}</div>`);
+       return `<div class="lg-alloc-row" data-variant="${escapeHtml(v.public_id)}">
+     <span class="lg-alloc-label"><strong>${escapeHtml(v.variant_label)}</strong></span>
+     <label class="lg-alloc-pct"><input type="number" class="form-input lg-alloc-input" data-alloc-input
+       data-variant-id="${escapeHtml(v.public_id)}" data-variant-label="${escapeHtml(v.variant_label)}"
+       data-active-id="${activeVariants.includes(v) ? v.id : ""}"
+       min="0" max="100" step="0.01" value="${escapeHtml(String(pct))}" /> %</label>
+-    ${overridesLine}
+-    ${variesLine}
++    ${builder ? "" : overridesLine + variesLine}
+     ${deleteBtn}
+     <p class="form-help lg-hidden" data-delete-variant-err="${escapeHtml(v.public_id)}" role="alert"></p>
+   </div>`;
+@@ -204,8 +205,8 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
+       <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="${escapeHtml(addVariantState)}"${addVariantAttrs}>Add variant${builder ? "" : "&#8230;"}</button>
+       ${builder ? "" : lifecycle}
+     </div>${winnerNote}${waitingNote}
+-    ${builder ? "" : `<p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). After you stop the test, the largest share wins. Ties go to the oldest version.</p>`}${addVariantWhy}
++    ${builder ? "" : `<p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). After you stop the test, the largest share wins. Ties go to the oldest version.</p>`}${builder ? "" : addVariantWhy}
+   </div>
+-  ${builder ? `<div class="card" data-ab-test-settings><h3>Test settings</h3><div class="toolbar">${lifecycle}</div>${preview}</div>` : preview}
++  ${builder ? `</div><div class="lg-qpanel" data-panel="ab-test"><div class="card" data-ab-test-settings><h3>Test settings</h3><div class="toolbar">${lifecycle}</div>${addVariantWhy}${notes.join("")}${preview}</div>` : preview}
+ </div>`;
+ }
+diff --git a/api/src/admin/leadgen/ui-quotes.ts b/api/src/admin/leadgen/ui-quotes.ts
+index 31d5f94..bc33c3e 100644
+--- a/api/src/admin/leadgen/ui-quotes.ts
++++ b/api/src/admin/leadgen/ui-quotes.ts
+@@ -177,7 +177,7 @@ function quoteTabs(dynamic: readonly QuoteTab[]): string {
+     ["Look", [{ key: "themes", label: "Themes" }, { key: "templates", label: "Templates" }]],
+     ["Logic", logic.flatMap(key => dynamic.filter(tab => tab.key === key))],
+     ["Data", dynamic.filter(tab => !logic.includes(tab.key))],
+-    ["Launch", [{ key: "ab", label: "A/B" }, { key: "activation", label: "Activation" }, { key: "analytics", label: "Analytics" }]],
++    ["Launch", [{ key: "ab", label: "A/B" }, { key: "ab-test", label: "Test" }, { key: "activation", label: "Activation" }, { key: "analytics", label: "Analytics" }]],
+   ];
+   return `<nav class="lg-qtabs" aria-label="Funnel editor tabs">
+   <div class="lg-qgroups" role="tablist" aria-label="Funnel editor">${groups.map(([name], index) =>

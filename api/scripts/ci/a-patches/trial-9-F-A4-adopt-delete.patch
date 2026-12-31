@@ -1,0 +1,13 @@
+diff --git a/api/src/admin/leadgen/ui-rules-builder.ts b/api/src/admin/leadgen/ui-rules-builder.ts
+index 5f94ae2..82759fe 100644
+--- a/api/src/admin/leadgen/ui-rules-builder.ts
++++ b/api/src/admin/leadgen/ui-rules-builder.ts
+@@ -4730,7 +4730,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
+       var rule = storedRule(items, mine);
+       if (!rule) { return false; }
+       Object.assign(mine, held(rule, variant), { isNew: false, busy: false });
+-      if (win === mine) { editingPublicId = mine.pub; txt(byId('lg-frr-modal-title'), 'Edit rule'); }
++      if (win === mine) { editingPublicId = mine.pub; deleteBtn.hidden = false; txt(byId('lg-frr-modal-title'), 'Edit rule'); }
+       return true;
+     }
+     function post() {

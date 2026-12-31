@@ -1,0 +1,15 @@
+diff --git a/api/test/helpers/dyn-t308-page.ts b/api/test/helpers/dyn-t308-page.ts
+index fba53a6..6e2ec4b 100644
+--- a/api/test/helpers/dyn-t308-page.ts
++++ b/api/test/helpers/dyn-t308-page.ts
+@@ -36,6 +36,10 @@ export async function world(entries: readonly string[], touch = false) {
+       const settings=a.props?.dyn;
+       if(settings){
+         delete settings.limit;
++        if(e==="part-picture-answers"){
++          delete settings.answer_media;
++          delete settings.choice_look.picture_width;
++        }
+         // With no toast settings left, Auto/Auto removes its canvas preview entirely.
+         if(e==="part-answer-toast")settings.answer_toast={position:"bottom"};
+         // A fixed card, minimum or picture height can mask the preset on an individual answer.

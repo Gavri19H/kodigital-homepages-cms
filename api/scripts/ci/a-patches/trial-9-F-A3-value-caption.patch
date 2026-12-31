@@ -1,0 +1,16 @@
+diff --git a/api/src/admin/leadgen/ui-rules-builder.ts b/api/src/admin/leadgen/ui-rules-builder.ts
+index 5f94ae2..b1ab8bf 100644
+--- a/api/src/admin/leadgen/ui-rules-builder.ts
++++ b/api/src/admin/leadgen/ui-rules-builder.ts
+@@ -1929,10 +1929,7 @@ export const RULES_BUILDER_SCRIPT = `(function () {
+         zone.appendChild(answerPick);
+         zone.appendChild(addAnswer);
+       }
+-      var caption = el('label', 'form-label');
+-      caption.textContent = 'New value';
+-      caption.appendChild(entry);
+-      zone.appendChild(caption);
++      zone.appendChild(entry);
+       if (!clock) { zone.appendChild(entryType); }
+       zone.appendChild(addBtn);
+       return;

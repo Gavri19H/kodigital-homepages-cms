@@ -1,0 +1,29 @@
+diff --git a/api/test/helpers/cms-design.ts b/api/test/helpers/cms-design.ts
+index 315a267..54243bc 100644
+--- a/api/test/helpers/cms-design.ts
++++ b/api/test/helpers/cms-design.ts
+@@ -195,7 +195,9 @@ function measure(o: Region): Finding[] {
+     if (k === "number" && !mine(e) && parseFloat(s.borderTopWidth) > 0 && !(condition ? [5] : [5, 7]).some(n => near(px(s.borderTopLeftRadius), n))) say("Look", `corner ${s.borderTopLeftRadius} instead of 5: ${name(e)}`);
+     if (!mine(e) && (k === "button" || k === "box" || k === "tile") && !(e.parentElement as HTMLElement).matches("[data-design=row]")) {
+       const r = px(s.borderTopLeftRadius), line = parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== "none" || k !== "box";
+-      const radius = condition ? 5 : 7;
++      // The button forms the front of the 9px rule card (T449.2-9).
++      const ruleFace = e.matches("[data-qr-card] > button[data-qr-open]");
++      const radius = ruleFace ? 9 : condition ? 5 : 7;
+       if (line && !near(r, radius) && !(k === "button" && near(r, 6))) say("Look", `corner ${s.borderTopLeftRadius} instead of ${radius}: ${name(e)}`);
+     }
+   }
+@@ -262,7 +264,12 @@ function measure(o: Region): Finding[] {
+   for (const e of all) {
+     const t = own(e) || (e.matches("select") ? (e as HTMLSelectElement).selectedOptions[0]?.text ?? "" : ""), r = box(e), s = getComputedStyle(e);
+     if (!t && !e.matches("input, textarea, button, a, [role=button]")) continue;
+-    if (!scroller(e, true) && (r.right > rr.right + 1 || r.left < rr.left - 1)) say("Phone and computer", `stands past the edge: ${name(e)}`);
++    // The full inline name extends outside its ellipsizing title. Measure the
++    // visible box only when the complete name remains available on that title.
++    const title = e.matches("[data-qr-open] .lg-qr-top > b > [data-qr-name]") ? e.parentElement : null;
++    const bounds = title && title.title === t && getComputedStyle(title).overflowX === "hidden" &&
++      getComputedStyle(title).textOverflow === "ellipsis" && title.clientWidth > 0 ? box(title) : r;
++    if (!scroller(e, true) && (bounds.right > rr.right + 1 || bounds.left < rr.left - 1)) say("Phone and computer", `stands past the edge: ${name(e)}`);
+     if (!mine(e) && s.overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1 && !e.matches("input, textarea") && !(s.textOverflow === "ellipsis" && !isLabel(e) && !e.matches("button, [role=tab]"))) say("Phone and computer", `cut off: ${name(e)}`);
+     // A list whose words stand whole beside it (a colour box: spot, name, list) isn't cut.
+     const twin = e.matches("select") && [...(e.closest("[data-studio-colour], [data-look-control=colour]")?.querySelectorAll("*") ?? [])].some(x => x !== e && !x.matches("option, select") && seen(x) && own(x) === t && x.scrollWidth <= x.clientWidth + 1);

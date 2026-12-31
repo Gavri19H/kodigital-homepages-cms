@@ -1,0 +1,17 @@
+diff --git a/api/test/dyn-t257-1-answers.test.ts b/api/test/dyn-t257-1-answers.test.ts
+index cdd55d4..e931866 100644
+--- a/api/test/dyn-t257-1-answers.test.ts
++++ b/api/test/dyn-t257-1-answers.test.ts
+@@ -109,7 +109,11 @@ async function rowLater(key: Later, width: number) {
+       faults.push(...await listFaults(p, want, "at the end", edits ? 2 : 3));
+       // The Priority in the list is held only if the list shows one: No renters' own row, with its 3, tells.
+       const words = edits ? "" : await rowWords(p, "Autumn"); if (!edits && shows(await rowWords(p, "No renters"), 3) && !shows(words, 5)) faults.push(`the list at the end: Autumn's row doesn't show Priority 5: ${words}`);
+-      faults.push(...await noLine(p, before));
++      if (edits) {
++        const after = (await view(p, before)).outside.map(x => x.text);
++        if (after.length !== 1 || !after[0]!.startsWith("Autumn: ") || after[0] !== now.outside[0]?.text)
++          faults.push("Autumn refusal should survive saving No renters: " + N(after));
++      } else faults.push(...await noLine(p, before));
+       const end = await view(p, before), names = Object.entries(await list(p, Object.keys(want))).map(([n, k]) => `${n} x${k}`);
+       if (faults.length) await picture(p, `red-row-1-${key}-end`);
+       tell(`T257 | row 1 place ${key} (${second}) | ${width} | window after the answer: ${now.open ? `"${now.title}", name "${now.name}"` : "none"} | list: ${names.join(", ")}, ${end.rows} rows${words && `, Autumn's row "${words}"`} | requests: ${asked(h)} | stored: ${stored(w)} | red lines: ` +

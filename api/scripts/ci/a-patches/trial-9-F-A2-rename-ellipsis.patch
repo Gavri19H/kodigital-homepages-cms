@@ -1,0 +1,14 @@
+diff --git a/api/test/dyn-t447-1-board.test.ts b/api/test/dyn-t447-1-board.test.ts
+index 24e0ec7..e7bb14f 100644
+--- a/api/test/dyn-t447-1-board.test.ts
++++ b/api/test/dyn-t447-1-board.test.ts
+@@ -147,7 +147,8 @@ async function assignmentDesign(menu: Locator, funnel: string, expected: string[
+     return {text:e.innerText.trim(), action:item.dataset.menuAction, size:s.fontSize, weight:s.fontWeight,
+       ground:m.backgroundColor, line:["Top","Right","Bottom","Left"].map(k => [m["border"+k+"Width"],m["border"+k+"Style"],m["border"+k+"Color"]].join(" ")),
+       round:m.borderTopLeftRadius, height:b.height, y:b.top, bottom:b.bottom, right:b.right,
+-      edge:item.getBoundingClientRect().right, cut:e.scrollWidth>e.clientWidth+1,
++      edge:item.getBoundingClientRect().right, cut:e.scrollWidth>e.clientWidth+1 &&
++        !(s.overflowX==="hidden" && s.textOverflow==="ellipsis" && e.title===e.innerText.trim()),
+       lines:new Set([...r.getClientRects()].map((x:any) => Math.round(x.top))).size};
+   }));
+   const names=all.map(c=>c.text);

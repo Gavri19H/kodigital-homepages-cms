@@ -1,0 +1,35 @@
+diff --git a/api/src/admin/leadgen/inspector/native-host.ts b/api/src/admin/leadgen/inspector/native-host.ts
+index 6c077e4..38844cd 100644
+--- a/api/src/admin/leadgen/inspector/native-host.ts
++++ b/api/src/admin/leadgen/inspector/native-host.ts
+@@ -83,7 +83,8 @@ export function renderNativeHost(page: NativePage, title?: string, total: number
+ .lg-insp-native .studio-tabs [data-insp-tab-btn]{flex:none;white-space:nowrap}
+ [data-insp-native="traffic-split"] :is([data-chips-for],.btn-group,.lg-date-presets,[role=group]){display:flex;flex-wrap:wrap;gap:3px}
+ ${page === "traffic-split" ? `body[data-area] .lg-bk-err{background:transparent;border:none;padding:0;color:#C0392B;font-size:14px}
+-` : page === "lead-offer" ? `body[data-area] [data-region-rule]{display:flex;flex-wrap:wrap;gap:8px}
++` : page === "lead-offer" ? `body[data-area] [data-eligibility-banner] a[data-eligibility-fix]{font-weight:600}
++body[data-area] [data-region-rule]{display:flex;flex-wrap:wrap;gap:8px}
+ body[data-area] [data-region-rule] select{flex:1 0 115px;min-width:0}` : ""}
+ [data-insp-native="lead-offer"] .offer-head{gap:6px;min-width:0}
+ [data-insp-native="lead-offer"] :is(pre,code,textarea){font-family:inherit;overflow-wrap:anywhere;white-space:pre-wrap}
+diff --git a/api/src/admin/leadgen/inspector/render.ts b/api/src/admin/leadgen/inspector/render.ts
+index ecf418c..fed5e0c 100644
+--- a/api/src/admin/leadgen/inspector/render.ts
++++ b/api/src/admin/leadgen/inspector/render.ts
+@@ -184,6 +184,7 @@ function selectOptions(control: CatalogueControl, source: Binding | undefined, c
+ // Catalogue labels include parenthetical author notes. Store keys, option
+ // values and action captions stay unchanged when shortening the field name.
+ const shortLabels: Record<string, string> = {
++  "From a test visit": "Test visit",
+   "Look for the whole funnel": FUNNEL_LOOK_HEADING,
+   "Show (today’s status and type filters, as chips)": "Show",
+   "Count this screen in the progress (same as this screen being in a progress step)": "Include in progress",
+@@ -338,7 +339,7 @@ export function createControlRenderer(bindings: Readonly<Record<ControlId, Bindi
+       return sameField.has(control.id) ? row.replace(/^<div /, "<div hidden data-insp-same-field ") : row;
+     }
+     const children = (control.items ?? []).map(render).join("");
+-    return `<details class="lg-insp-group" data-insp-group="${escapeHtml(control.id)}"${control.open ? " open" : ""}><summary>${escapeHtml(control.label)}</summary>${children}</details>`;
++    return `<details class="lg-insp-group" data-insp-group="${escapeHtml(control.id)}"${control.open ? " open" : ""}><summary>${escapeHtml(control.id === "scr-lead-offer/test/pretend-visitor-us-defaults" ? "Sample visitor (US)" : control.label)}</summary>${children}</details>`;
+   };
+ }
+ 

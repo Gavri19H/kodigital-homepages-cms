@@ -1,0 +1,13 @@
+diff --git a/api/test/dyn-look-b5-delete-asks.test.ts b/api/test/dyn-look-b5-delete-asks.test.ts
+index 247c734fb..55810e360 100644
+--- a/api/test/dyn-look-b5-delete-asks.test.ts
++++ b/api/test/dyn-look-b5-delete-asks.test.ts
+@@ -95,7 +95,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
+     await open(`/admin/leadgen/quotes/${quote.public_id}/edit`);
+     for (const [name, reason] of [["Second way", "Stop its A/B test first."], ["Harbour funnel", "Make another funnel the default first."]] as const) {
+       await press(name);
+-      await guard().getByRole("button", { name: "Delete for good" }).click();
++      await page.locator("dialog.studio-confirm").getByRole("button", { name: "Delete", exact: true }).click();
+       await expect.poll(() => guard().innerText()).toContain(reason);
+       expect(await guard().locator("button:visible").allInnerTexts()).toEqual(["Close"]);
+       await guard().getByRole("button", { name: "Close" }).click();

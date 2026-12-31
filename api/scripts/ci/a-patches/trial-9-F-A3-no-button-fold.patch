@@ -1,0 +1,20 @@
+diff --git a/api/test/dyn-t430-1-type.test.ts b/api/test/dyn-t430-1-type.test.ts
+index a22c407..da2e9a2 100644
+--- a/api/test/dyn-t430-1-type.test.ts
++++ b/api/test/dyn-t430-1-type.test.ts
+@@ -129,6 +129,7 @@ for (const width of widths) {
+         const faults:string[]=[];
+         for(const c of cases){
+           const size=make(c);
++          if(!await size.control.count()) await size.open();
+           const picked=(await readPanel(size)).picked;
+           await size.pick(c.words!.find(x=>x!==picked)!);
+           const option=size.control.first().locator("select option").filter({hasText:/^Not set$/});
+@@ -138,6 +139,7 @@ for (const width of widths) {
+         await r.save(); await r.reload();
+         for(const c of cases){
+           const s=make(c);
++          if(!await s.control.count()) await s.open();
+           check("Save "+c.label,await s.value(),"stored size",(await s.value())!==undefined);
+           await s.pick("Not set");
+         }

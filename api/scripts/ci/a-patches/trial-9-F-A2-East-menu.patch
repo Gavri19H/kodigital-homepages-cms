@@ -1,0 +1,34 @@
+diff --git a/api/src/admin/leadgen/quotes-tabs/funnel.ts b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+index a78caac..56881c5 100644
+--- a/api/src/admin/leadgen/quotes-tabs/funnel.ts
++++ b/api/src/admin/leadgen/quotes-tabs/funnel.ts
+@@ -563,7 +563,7 @@ function renderBoardMenus(builder: boolean): string {
+     `<div class="lg-menu lg-hidden" data-board-menu="${name}" role="menu">${inner}</div>`;
+   return `<div class="lg-board-menus" data-board-menus>
+     ${menu("funnel", builder
+-      ? item("funnel-settings", "Settings") + item("rename", "Rename") + item("duplicate", "Duplicate") + item("set-default", "Make default") + item("move-left", "Move left") + item("move-right", "Move right") + `<div class="lg-menu-sep"></div>` + item("theme", "Theme") + item("template", "Template") + item("ab", "A/B") + item("preview", "Preview") + `<div class="lg-menu-sep"></div>` + item("delete", "Delete", true)
++      ? item("open-editor", "Open in the editor") + item("funnel-settings", "Settings") + item("rename", "Rename") + item("duplicate", "Duplicate") + item("set-default", "Make default") + item("move-left", "Move left") + item("move-right", "Move right") + `<div class="lg-menu-sep"></div>` + item("theme", "Theme") + item("template", "Template") + item("ab", "A/B") + item("preview", "Preview") + `<div class="lg-menu-sep"></div>` + item("delete", "Delete", true)
+       : item("funnel-settings", "Funnel settings") + `<div class="lg-menu-sep"></div>` + item("duplicate", "Duplicate") + item("set-default", "Set as default") + item("move-left", "Move left") + item("move-right", "Move right") + `<div class="lg-menu-sep"></div>` + item("delete", "Delete", true))}
+     ${menu("shared-chip", item("ab-slot", "A/B this slot") + item("slot-rule", "Slot rule") + `<div class="lg-menu-sep"></div>` + item("remove", "Remove", true))}
+     ${menu("funnel-chip", item("ab-slot", "A/B this slot") + item("slot-rule", "Slot rule") + `<div class="lg-menu-sep"></div>` + item("chip-up", "Move up") + item("chip-down", "Move down") + `<div class="lg-menu-sep"></div>` + item("remove", "Remove", true))}
+@@ -9334,7 +9334,19 @@ ${inspectorHost ? `    if (openMenuEl && ev.key === 'Escape') {
+   });
+ 
+   function dispatchMenuAction(action, ctx) {
+-${inspectorHost ? `    var mark = { rename: '[data-funnel-name]', theme: '[data-theme-picker]', template: '[data-template-picker]', ab: '[data-ab-badge]', preview: '[data-preview]' }[action];
++${inspectorHost ? `    if (action === 'open-editor') {
++      var col = Array.prototype.find.call(document.querySelectorAll('[data-funnel-col]'), function (c) {
++        return c.getAttribute('data-funnel-public-id') === ctx.funnelPub;
++      });
++      var placed = col && col.querySelector('[data-sec-chip][data-section-public-id]');
++      var section = placed || document.querySelector('[data-shared-col] [data-sec-chip][data-section-public-id]');
++      var variant = col && col.getAttribute('data-funnel-active-variant');
++      window.location.href = '/admin/leadgen/sections/' + (section ? encodeURIComponent(section.getAttribute('data-section-public-id')) + '/edit' : 'new') +
++        '?quote_id=' + encodeURIComponent(quotePublicId) + '&funnel=' + encodeURIComponent(ctx.funnelPub) +
++        (variant ? '&variant=' + encodeURIComponent(variant) : '');
++      return;
++    }
++    var mark = { rename: '[data-funnel-name]', theme: '[data-theme-picker]', template: '[data-template-picker]', ab: '[data-ab-badge]', preview: '[data-preview]' }[action];
+     if (mark) {
+       var its = Array.prototype.filter.call(document.querySelectorAll('[data-funnel-col]'), function (col) { return col.getAttribute('data-funnel-public-id') === ctx.funnelPub; })[0];
+       its = its && its.querySelector(mark);

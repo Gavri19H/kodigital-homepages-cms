@@ -1,0 +1,24 @@
+diff --git a/api/test/dyn-t438-1-checkout.test.ts b/api/test/dyn-t438-1-checkout.test.ts
+index b57054b..9e70c90 100644
+--- a/api/test/dyn-t438-1-checkout.test.ts
++++ b/api/test/dyn-t438-1-checkout.test.ts
+@@ -496,7 +496,18 @@ async function terminal(width: number, kind: "end" | "popup" | "plain" | "rtl")
+       await expect.poll(() => shop.side.charges.length).toBe(1);
+       await dialog.getByText(success, { exact: true }).waitFor({ timeout: 3000 }).catch(() => {});
+     } else await page.locator("[data-l9-paid-end]:visible").waitFor();
+-    if (kind === "end") await overlay();
++    if (kind === "end") {
++      await overlay();
++      await line.first().scrollIntoViewIfNeeded();
++      const before = await line.first().evaluate((el: any) => {
++        const w = globalThis as any, b = el.getBoundingClientRect();
++        const hit = w.document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
++        return { backdrop: !!hit?.closest(".lg-dyn-popup-backdrop"), fits: el.scrollWidth <= el.clientWidth + 1,
++          bounds: b.left >= -1 && b.right <= w.innerWidth + 1, page: w.document.documentElement.scrollWidth <= w.innerWidth + 1 };
++      });
++      expect(before).toEqual({ backdrop: true, fits: true, bounds: true, page: true });
++      await page.addStyleTag({ content: '.lg-dyn-popup-host > [role="status"] { pointer-events:auto; z-index:1; }' });
++    }
+     const active = kind === "popup" ? dialog.getByText(success, { exact: true }) : line;
+     const view = await active.count() ? await look(active.first()) : undefined;
+     const announcements = await page.evaluate(() => (globalThis as any).announced as number);

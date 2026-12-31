@@ -1,0 +1,26 @@
+diff --git a/api/test/dyn-t445-1-pages.test.ts b/api/test/dyn-t445-1-pages.test.ts
+index c73982c..0eaa488 100644
+--- a/api/test/dyn-t445-1-pages.test.ts
++++ b/api/test/dyn-t445-1-pages.test.ts
+@@ -71,13 +71,15 @@ describe("piece 10",()=>{
+         await version(t).selectOption("");
+         await t.p.route(panels,async r=>{await hold; await r.abort().catch(()=>{});});
+         await version(t).selectOption(v);
+-        const retry=t.p.locator("[data-look-retry]:visible");
+-        const waiting=await t.p.getByText("Loading…",{exact:true}).filter({visible:true}).count();
+-        const n=await until(t.p,()=>retry.count(),x=>x>=2,16_000);
+-        verify(waiting>=2 && n>=2,[waiting,n],"both panels change from Loading to Not loaded with Retry");
++        const intro=t.p.locator('[data-insp-entry="scr-funnel-offer-rules"] .p16:visible');
++        const retry=intro.locator("[data-look-retry]:visible");
++        const waiting=await intro.getByText("Loading…",{exact:true}).count();
++        const n=await until(t.p,()=>retry.count(),x=>x>=1,16_000);
++        verify(waiting===1 && n===1 && (await intro.innerText()).includes("Not loaded"),[waiting,n],"shared intro changes from Loading to Not loaded with Retry");
+         resume(); await t.p.unroute(panels);
+-        await retry.first().click(); await retry.first().click(); await idle(t);
+-        verify(!await retry.count(),await retry.count(),"both panels recovered");
++        await retry.click(); await idle(t);
++        const labels=await intro.locator(".form-label:visible").allInnerTexts();
++        verify(!await retry.count() && labels.includes("Split") && labels.includes("In the funnel"),labels,"both fields recovered");
+       } finally {resume();await t.w.close();}
+     });
+     testRow(19,"Plant T290 selector design faults",width,async()=>{

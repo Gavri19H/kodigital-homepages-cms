@@ -1,0 +1,46 @@
+diff --git a/api/src/admin/leadgen/builder-design.ts b/api/src/admin/leadgen/builder-design.ts
+index f4e4b6e..6672c31 100644
+--- a/api/src/admin/leadgen/builder-design.ts
++++ b/api/src/admin/leadgen/builder-design.ts
+@@ -1152,7 +1152,7 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
+     & textarea{min-height:40px}
+     & select:not([multiple]){padding-right:23px;background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath fill='%236B7486' d='M0 0h8L4 5z'/%3E%3C/svg%3E") no-repeat right 8px center}
+     & input[type=number]{width:68px;border-radius:5px;font-weight:700;padding:2px 5px}
+-    & :is(.btn,button):not([data-insp-option],[role=switch],[role=tab],[data-insp-screen],.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-swi){
++    & :is(.btn,button):not([data-insp-option],[role=switch],[role=tab],[data-insp-screen],.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-swi,.l11-sends){
+       font:600 11.5px/1.45 var(--a-font);padding:5px 12px;border-radius:7px}
+     & .l11-rows [data-l11-bar]>button{font-size:10.5px;font-weight:600}
+     & :is(.studio-tabs,.lg-insp-screens) button{font:600 11px/1.45 var(--a-font);border-radius:6px;padding:3px 8px}
+@@ -1448,6 +1448,7 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
+ [data-builder] #lg-quote-editor .l11-rows [data-l11-sends] button{padding:0;line-height:inherit;border:0;vertical-align:baseline}
+ [data-builder] #lg-quote-editor .l11-rows [data-l11-state]:not(.is-on){color:#8A93A3}
+ [data-builder] #lg-quote-editor .l11-rows .l11-calls table{table-layout:fixed}
++[data-builder] #lg-quote-editor .l11-rows .l11-calls table tbody tr>:is(th,td){vertical-align:middle;overflow-wrap:anywhere}
+ [data-builder] #lg-quote-editor .l11-rows .l11-calls :is(th,td):first-child{width:130px}
+ [data-builder] #lg-quote-editor .l11-rows .l11-calls :is(th,td):nth-child(2){width:230px}
+ [data-builder] #lg-quote-editor .l11-rows .l11-sends{display:block;width:100%;min-height:0;padding:0;border:0;border-radius:3px;background:none;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@@ -1461,9 +1462,9 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
+  [data-builder] #lg-quote-editor .l11-rows .l11-calls thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  [data-builder] #lg-quote-editor .l11-rows .l11-calls tbody,[data-builder] #lg-quote-editor .l11-rows .l11-calls caption{display:block}
+  [data-builder] #lg-quote-editor .l11-rows .l11-calls table{display:block}
+- [data-builder] #lg-quote-editor .l11-rows .l11-calls tr{display:grid;grid-template-columns:110px minmax(0,1fr);padding:6px 0;border-bottom:1px solid #EEF1F6}
++ [data-builder] #lg-quote-editor .l11-rows .l11-calls tr{display:grid;align-items:center;grid-template-columns:100px minmax(0,1fr) minmax(0,1fr);column-gap:6px;padding:6px 0;border-bottom:1px solid #EEF1F6}
+  [data-builder] #lg-quote-editor .l11-rows .l11-calls tr>:is(th,td){width:auto!important;padding:0;border:0}
+- [data-builder] #lg-quote-editor .l11-rows .l11-calls tr>[data-l11-sends]{grid-column:1/-1;color:var(--a-muted)}
++ [data-builder] #lg-quote-editor .l11-rows .l11-calls tr>[data-l11-sends]{min-width:0;grid-column:3;color:var(--a-muted)}
+ }
+ 
+ /* T125 */
+diff --git a/api/test/dyn-t450-1-connections.test.ts b/api/test/dyn-t450-1-connections.test.ts
+index 29a94e7..ff48b56 100644
+--- a/api/test/dyn-t450-1-connections.test.ts
++++ b/api/test/dyn-t450-1-connections.test.ts
+@@ -125,7 +125,7 @@ piece(13,[15],(width,record)=>inPlace(width,"connections",{},async(w,p)=>{
+   await record(15,"Read Calls",async()=>{
+     const a=await shown(p,"[data-l11-sends] button").first().evaluate((e:any)=>{
+       const box=(n:any)=>{const r=n.ownerDocument.createRange();r.selectNodeContents(n);const b=r.getClientRects()[0];return [b.left,b.top+b.height/2];};
+-      const tr=e.closest("tr"), table=e.closest("table"), head=[...table.querySelectorAll("thead th")].find((n:any)=>n.innerText.trim()==="Sends");
++      const tr=e.closest("tr"), table=e.closest("table"), head=[...table.querySelectorAll("thead th")].find((n:any)=>/^sends$/i.test(n.innerText.trim()) && n.closest("thead").getBoundingClientRect().width>1);
+       return {sends:box(e),header:head?box(head):null,row:box(tr.querySelector("th"))};
+     });
+     demand("Compare first letters of Sends",a,"left aligned with head and centered with row",(!a.header ? width===390 : Math.abs(a.sends[0]!-a.header[0]!)<=1) && Math.abs(a.sends[1]!-a.row[1]!)<=1);

@@ -1,0 +1,40 @@
+diff --git a/api/test/dyn-t461-1-media.test.ts b/api/test/dyn-t461-1-media.test.ts
+index 4d6389d..2ae8962 100644
+--- a/api/test/dyn-t461-1-media.test.ts
++++ b/api/test/dyn-t461-1-media.test.ts
+@@ -57,7 +57,7 @@ describe("piece 14",()=>{
+       win.paletteReads=reads;
+       win.getComputedStyle=function(el:any,...args:any[]){
+         const style=computed.call(win,el,...args);
+-        if(el.closest?.('[data-question-id^="palette_"]')) owners.set(style,el);
++        if(el.closest?.('[data-lg-dyn-id^="palette_"]')) owners.set(style,el);
+         return style;
+       };
+       win.CSSStyleDeclaration.prototype.getPropertyValue=function(key:string){
+@@ -71,7 +71,7 @@ describe("piece 14",()=>{
+       };
+       win.document.addEventListener("readystatechange",()=>{
+         const style=win.document.createElement("style");
+-        style.textContent='[data-question-id="palette_0"]{--lg-dyn-visual-line:#137953!important}[data-question-id="palette_1"]{--lg-dyn-visual-line:#aa2366!important}';
++        style.textContent='[data-lg-dyn-id="palette_0"]{--lg-dyn-visual-line:#137953!important}[data-lg-dyn-id="palette_1"]{--lg-dyn-visual-line:#aa2366!important}';
+         win.document.head.append(style);
+       },{once:true});
+     });
+@@ -81,14 +81,14 @@ describe("piece 14",()=>{
+     await v.goto("https://one.test/lg/"+one.slug,{waitUntil:"domcontentloaded"});
+     const painted=()=>v.evaluate(()=>{
+       const w=globalThis as any;
+-      return [...w.document.querySelectorAll('[data-question-id^="palette_"]')].filter(e=>e.querySelector("svg path")).length;
++      return [...w.document.querySelectorAll('[data-lg-dyn-id^="palette_"]')].filter(e=>e.querySelector("svg path")).length;
+     });
+     const n=await stablePaint(v,"line charts",painted,n=>n===count);
+     const elapsed=Date.now()-start;
+     const report=await v.evaluate(()=>{
+       const win=globalThis as any, rows:{q:string;reads:Record<string,number>}[]=[];
+-      for(const [el,reads] of win.paletteReads) rows.push({q:el.closest("[data-question-id]")?.dataset.questionId,reads});
+-      const strokes=[0,1].map(i=>[...win.document.querySelectorAll('[data-question-id="palette_'+i+'"] svg [stroke]')].map(e=>win.getComputedStyle(e).stroke));
++      for(const [el,reads] of win.paletteReads) rows.push({q:el.closest("[data-lg-dyn-id]")?.dataset.lgDynId,reads});
++      const strokes=[0,1].map(i=>[...win.document.querySelectorAll('[data-lg-dyn-id="palette_'+i+'"] svg [stroke]')].map(e=>win.getComputedStyle(e).stroke));
+       return {rows,strokes};
+     });
+     console.log("T461.2-8",width,n,"charts",elapsed,"ms to stable paint",report.rows.length,"roots");

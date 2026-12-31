@@ -1,0 +1,24 @@
+diff --git a/api/test/helpers/dyn-t217-page.ts b/api/test/helpers/dyn-t217-page.ts
+index 60303ee..622e9b1 100644
+--- a/api/test/helpers/dyn-t217-page.ts
++++ b/api/test/helpers/dyn-t217-page.ts
+@@ -41,8 +41,8 @@ export async function rename(p: Page, old: string, name: string) {
+   await frame(p);
+ }
+ /** Saves below and waits for its "Saved": the set-up's own way. */
+-async function good(p: Page) {
+-  const [res] = await Promise.all([p.waitForResponse(r => r.request().method() === "PUT" && /\/connectors$/.test(new URL(r.url()).pathname)), save(p).click()]);
++async function good(p: Page, action = save(p)) {
++  const [res] = await Promise.all([p.waitForResponse(r => r.request().method() === "PUT" && /\/connectors$/.test(new URL(r.url()).pathname)), action.click()]);
+   check(res.ok(), "The set-up's Save was refused", res.status());
+   await there("Saved below", shown(p, "[data-l11-status]").filter({ hasText: /^\s*Saved\.?\s*$/i }));
+   await frame(p);
+@@ -67,7 +67,7 @@ async function addConnection(p: Page, kind: string, name: string, picture: strin
+   await shot(picture, p, "[data-l11-editor]");
+   await button(box, /^\s*Done\s*$/).click();
+   await box.waitFor({ state: "hidden" });
+-  await good(p);
++  await good(p, shown(p, ".lg-editor-head #lg-variant-save"));
+ }
+ async function addEvent(p: Page, name: string) {
+   const pine = name === "Start", table = grid(p);

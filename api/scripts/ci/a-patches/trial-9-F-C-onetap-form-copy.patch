@@ -1,0 +1,13 @@
+diff --git a/api/src/public/leadgen/dynamic/l9/client/onetap.ts b/api/src/public/leadgen/dynamic/l9/client/onetap.ts
+index ee6157c..063b3b1 100644
+--- a/api/src/public/leadgen/dynamic/l9/client/onetap.ts
++++ b/api/src/public/leadgen/dynamic/l9/client/onetap.ts
+@@ -192,7 +192,7 @@ export function renderOneTap(
+       ...runtime,
+       payment: {
+         mount(child, request, callbacks) {
+-          Object.defineProperty(request, "revisedAddon", { value: revisedAddon, configurable: true });
++          Object.defineProperty(request, "revisedAddon", { value: revisedAddon, configurable: true, enumerable: true });
+           provider.mount(child, request, {
+             success(result: PaymentSuccess) {
+               receipt = { ...result, addonName: result.addonName ?? product!.name };

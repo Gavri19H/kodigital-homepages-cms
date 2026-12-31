@@ -1,0 +1,19 @@
+diff --git a/api/src/admin/leadgen/dynamic/check/switches.ts b/api/src/admin/leadgen/dynamic/check/switches.ts
+index 6c851b3..0d2f1a0 100644
+--- a/api/src/admin/leadgen/dynamic/check/switches.ts
++++ b/api/src/admin/leadgen/dynamic/check/switches.ts
+@@ -23,11 +23,11 @@ export const landerClosed: CheckRule = async (model, { db, cache }) => {
+     // The same lander with the switch on tells which of the two is missing.
+     const filled = openingLander({ ...variant, lander_cta_json: { dynamic_popup: true } }) !== "";
+     return { rule: "lander_closed", key: `lander_closed.${variant.public_id}`, level: "warning",
+-      message: `“${variant.funnel}” (variant ${variant.variant_label}): “Enable opening lander” is on, but visitors never see the lander. ` + (older(variant)
++      message: `“${variant.funnel}” (variant ${variant.variant_label}): Screens → Settings → Opening lander has “Show it” on, but visitors never see the lander. ` + (older(variant)
+         ? "This funnel is on the older engine, which has no opening lander."
+         : filled
+-        ? "Also turn on “Show lander as a pop-up on dynamic pages” in Funnel settings."
+-        : "Give it a headline, a subheadline or a picture in Funnel settings, and turn on “Show lander as a pop-up on dynamic pages”.") };
++        ? "Also turn on “As a pop-up”."
++        : "Give it a headline, a subheadline or a picture and turn on “As a pop-up”.") };
+   });
+ };
+ 
