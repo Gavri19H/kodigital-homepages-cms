@@ -31,7 +31,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     await proven(`row 1 the name ${width}`, read, "a name laid over Continue", () => js(page, `(() => { const c = T125.walk(T125.middle()).find(e => T125.own(e) === "Continue"), t = c.ownerDocument.createElement("div"); t.id = "t125-tag"; t.textContent = "Logo"; const r = T125.box(c); t.style.cssText = "position:fixed;width:60px;height:20px;left:" + r.left + "px;top:" + r.top + "px"; (c.getRootNode().body || c.getRootNode()).append(t); })()`));
   }));
   it(`T125.1 row 2 ${width}: eleven elements, compact, with a picture; each picked twice is one navy row with its own settings`, { timeout: 150_000 }, () => inWorld(width, {}, async (_, page) => {
-    const rows = await eleven(page), bad = rows.length === 11 ? [] : [`${rows.length} elements: ${rows.map(r => r.name).join(", ")}`]; const heads: string[] = [];
+    const rows = await eleven(page), bad = rows.length === 12 ? [] : [`${rows.length} elements: ${rows.map(r => r.name).join(", ")}`]; const heads: string[] = [];
     for (const r of rows) { if (Math.abs(r.high - 32) > 1) bad.push(`${r.name} is ${r.high} px high`); if (!r.pic) bad.push(`${r.name} has no picture`); if (/^[A-K] /.test(r.name)) bad.push(`a letter: ${r.name}`); }
     for (const r of rows) for (const again of [false, true]) {
       await pickElement(page, r.name.replace(/^[A-K] /, "")); await page.waitForTimeout(150); const on = (await eleven(page)).filter(x => x.navy).map(x => x.name); if (on.join() !== r.name) bad.push(`${r.name} pressed${again ? " again" : ""}: picked is ${on.join(", ") || "nothing"}`);
@@ -68,7 +68,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     await proven(`pair 9 ${width}`, read, "the typed word taken out", () => js(page, `T125.q("input", T125.panel()).filter(e => e.value === "Begin").forEach(e => { e.value = ""; })`));
   }));
   it(`T125.1 pair 12 ${width}: to Screens and back: the same element, one form`, T, () => inWorld(width, {}, async (_, page) => {
-    await pickElement(page, "Logo"); const read = async () => { const on = (await eleven(page)).filter(r => r.navy).map(r => r.name.replace(/^[A-K] /, "")), n = await js<number>(page, "T125.rows().length"); return on.join() === "Logo" && n === 11 ? [] : [`picked is ${on.join(", ")}, ${n} rows`]; };
+    await pickElement(page, "Logo"); const read = async () => { const on = (await eleven(page)).filter(r => r.navy).map(r => r.name.replace(/^[A-K] /, "")), n = await js<number>(page, "T125.rows().length"); return on.join() === "Logo" && n === 12 && await js<boolean>(page, "T125.rows().filter(e => e.dataset.tplboxPick === 'help').length === 1") ? [] : [`picked is ${on.join(", ")}, ${n} rows`]; };
     await press(page, /^Screens$/); await page.waitForTimeout(700); await press(page, /^Look$/); await page.waitForTimeout(300); await press(page, /^Templates$/); await until(page, () => js<boolean>(page, "!!T125.list()"), Boolean); await page.waitForTimeout(500);
     await proven(`pair 12 ${width}`, read, "another row in navy", () => js(page, `T125.rows()[0].style.setProperty("background-color", "rgb(27, 58, 92)", "important")`));
   }));
