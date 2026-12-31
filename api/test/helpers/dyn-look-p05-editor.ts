@@ -2,6 +2,7 @@
 // Every request of the page is answered here; nothing leaves this machine.
 import { readFileSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
+import { LEADGEN_FONT_FILES } from "../../src/public/leadgen/designs/fonts.generated";
 import admin from "../../src/admin/router";
 import { markOlderEngine } from "./dyn-look-engine-marker";
 import { loadFixture, type AdminCall, type Fixture, type FixtureIds } from "./dyn-look-p05-fixture-load";
@@ -81,6 +82,8 @@ export async function startEditor(): Promise<Editor> {
   await page.route("**/*", async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.pathname.startsWith("/media/")) return route.fulfill({ contentType: "image/svg+xml", body: PICTURE });
+    const font = url.origin === ORIGIN && LEADGEN_FONT_FILES.get(url.pathname);
+    if (font) return route.fulfill({ contentType: "font/woff2", body: Buffer.from(font, "base64") });
     if (url.origin !== ORIGIN || !url.pathname.includes("/admin/leadgen/")) return route.abort();
     if (sent.has(req)) return route.abort();
     sent.add(req);
