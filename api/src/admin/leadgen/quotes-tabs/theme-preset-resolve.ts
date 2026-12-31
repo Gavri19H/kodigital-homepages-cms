@@ -479,7 +479,11 @@ ${quoteEditor ? `        text.textContent = !has ? "Replace this funnel's own th
 ${quoteEditor ? `        if (data.own_words) {
           var list = document.createElement('div');
           list.className = 'studio-confirm-items';
-          list.textContent = data.own_words.join('\\n');
+          data.own_words.forEach(function (words) {
+            var row = document.createElement('div');
+            row.textContent = words;
+            list.appendChild(row);
+          });
           box.appendChild(list);
         }
         var foot = box;

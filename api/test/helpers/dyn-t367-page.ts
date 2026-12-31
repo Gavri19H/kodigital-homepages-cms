@@ -69,8 +69,8 @@ export async function finger(p: Page, save: Locator, r: Rows) {
   const b=(await save.boundingBox())!;
   await p.mouse.click(b.x+b.width/2,b.y+b.height/2);
 }
-export async function checkDesign(p: Page, r: Rows, name: string, root: string, tabs = true) {
-  const result = await design(p,name,p.viewportSize()!.width,{root,tabs,fits:false});
+export async function checkDesign(p: Page, r: Rows, name: string, root: string, tabs = true, names: string[] = []) {
+  const result = await design(p,name,p.viewportSize()!.width,{root,tabs,fits:false,names});
   r.check("open "+name,result,"shared CMS design",result.length===0);
 }
 export async function sections(w: World) {

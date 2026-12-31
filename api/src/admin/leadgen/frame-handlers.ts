@@ -582,7 +582,8 @@ export async function getFunnelThemeHandler(c: AdminContext): Promise<Response> 
   const next = await asNewTheme(c.env.CACHE, saved);
   if (next) projection["as_new_theme"] = next;
   const own = funnelOwnThemeValues(saved);
-  if (own) projection["own_words"] = ownValueWords(own);
+  const replaced = own ?? (saved && !saved["theme_id"] ? saved : null);
+  if (replaced) projection["own_words"] = ownValueWords(replaced);
   return recordJson(c, funnel.theme_json, projection);
 }
 

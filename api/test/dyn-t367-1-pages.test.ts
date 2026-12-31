@@ -92,6 +92,7 @@ for (const width of widths) describe("piece 3 " + width, () => {
 
 import type { Page } from "playwright";
 import { judge } from "./helpers/cms-design";
+import { A as FUNNEL, LONG } from "./helpers/dyn-t121-world"; // names a person typed
 import { openAccent, typeExact } from "./helpers/dyn-t121-themes";
 
 async function longest(p:Page,root:string) {
@@ -119,9 +120,9 @@ async function stress(p:Page,r:Rows,name:string,root:string) {
     await p.setViewportSize({width,height:width<900?844:900});
     await settle(p);
     await r.try("inspect "+name+" "+width,"no cuts, collisions or wrapping",async()=>{
-      if(width===390 || width===1280) await checkDesign(p,r,name,root,name!=="theme-page");
+      if(width===390 || width===1280) await checkDesign(p,r,name,root,name!=="theme-page",[LONG,FUNNEL]);
       else {
-        const findings=await judge(p,{root});
+        const findings=await judge(p,{root,content:"[data-t229-content]"});
         r.check("resize "+width,findings,"shared design",!findings.length);
       }
     });
@@ -199,7 +200,7 @@ for(const width of widths) describe("piece 5 "+width,()=>{
 
 import { noteWindows, answer, openQuestion, question } from "./helpers/dyn-t229-question";
 import { startWorld as templates, enter } from "./helpers/dyn-t127-page";
-import { apply, openMenu, press } from "./helpers/dyn-t125-page";
+import { toSwitch, openMenu, press } from "./helpers/dyn-t125-page";
 import { accent, finger, topSave, typeColour } from "./helpers/dyn-t367-page";
 import { ask, save, words, type Width } from "./helpers/dyn-t367-rows";
 import { ownValueWords } from "../src/admin/leadgen/themes-handlers";
@@ -263,7 +264,7 @@ async function askAt(width:Width,what:Action,run:(p:Page,trigger:()=>Promise<voi
       await enter(w);
       const name=w.names[6]!;
       const trigger=async()=>{
-        if(what==="apply template") await apply(w);
+        if(what==="apply template") await toSwitch(w);
         else {await openMenu(w,name); await press(p,/^Delete/,"T125.menu()");}
       };
       await run(p,trigger,[name],async()=>JSON.stringify([w.templates(),w.row()]));
@@ -286,6 +287,7 @@ async function askAt(width:Width,what:Action,run:(p:Page,trigger:()=>Promise<voi
     await openFolds(p);
     const trigger=async()=>{
       if(what==="delete theme") {
+        await openTab(p,"Library");
         const name=p.getByText("Autumn",{exact:true}).filter({visible:true}).first();
         if(await name.count()) await name.click({timeout:1500});
         await p.getByRole("button",{name:/^Delete( theme)?$/}).first().click({timeout:2000});
@@ -347,13 +349,13 @@ async function trial(width:Width,what:Action,how:"Cancel"|"Escape"|"twice"|"refu
     }
     const action=p.locator("[data-t229-action]").last();
     const caption=await action.innerText({timeout:1500});
-    const verb=what.split(" ")[0]!;
+    const verb=what==="apply template"?"switch":what.split(" ")[0]!; // T125: Changes, switch, Back, Cancel
     r.check(what,caption,"button naming "+verb,new RegExp(verb,"i").test(caption));
     const line=p.locator("[data-t229-line]").last();
     const heading=p.locator("[data-t229-title]").last();
     r.check(what,text.slice(0,140),"title and one short line",await heading.isVisible() && await line.isVisible() &&
       await line.evaluate((e:any)=>{const d=e.ownerDocument,r=d.createRange();r.selectNodeContents(e);return new Set(Array.from(r.getClientRects(),(b:any)=>Math.round(b.top))).size===1;}));
-    const lines=text.split(/\n/).filter(Boolean);
+    const lines=[await heading.innerText(),await line.innerText(),...await card.getByRole("button").allInnerTexts()].map(s=>s.trim()).filter(Boolean);
     r.check(what,lines,"title, short explanation, Cancel and action",lines.length>=4 && lines.includes("Cancel"));
     if(expected.length>5) {
       const scroll=await card.evaluate((e:any)=>[e,...e.querySelectorAll("*")].some(x=>x.scrollHeight>x.clientHeight+1 && /auto|scroll/.test(e.ownerDocument.defaultView.getComputedStyle(x).overflowY)));
@@ -361,7 +363,9 @@ async function trial(width:Width,what:Action,how:"Cancel"|"Escape"|"twice"|"refu
     }
     if(how==="Cancel") await checkDesign(p,r,"question-"+what.replace(" ","-"),"[data-t229-card]",what!=="save shared");
     const error=await answer(p,how==="refused"?"action":how);
-    r.check(what+" "+how,error,"answered",!error);
+    // T125: a refused switch keeps its window, with the approved line, for the next press.
+    const stays=what==="apply template" && how==="refused";
+    r.check(what+" "+how,error,stays?"window stays with Not saved. Try again.":"answered",stays?/still stands.*Not saved[.] Try again[.]/.test(error):!error);
     await settle(p);
     const count=how==="Cancel" || how==="Escape"?0:1;
     r.check(what+" "+how,writes,count+" writes",writes.length===count);

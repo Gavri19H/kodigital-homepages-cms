@@ -748,6 +748,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-themes .lg-set{display:block;margin:0;padding:5px 0 0}
 [data-builder] #lg-quote-editor .lg-themes .lg-set>.form-label{display:block;margin:0 0 3px;color:var(--a-muted);font:600 10.5px/14px var(--a-font);letter-spacing:normal;text-transform:none}
 [data-builder] #lg-quote-editor .lg-themes :is(select,input){width:100%;min-height:0;margin:0;padding:6px 8px;border:1px solid #E1E6EE;border-radius:7px;color:var(--a-ink);font:400 11.5px/15px var(--a-font)}
+[data-builder] #lg-quote-editor .lg-themes #lg-theme-chooser-search{padding-left:32px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='%238A93A3' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E") 9px center no-repeat}
 [data-builder] #lg-quote-editor .lg-themes select,${pickRoot} .lg-pick-box{padding-right:22px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238A93A3'/%3E%3C/svg%3E") calc(100% - 8px) 50%/8px 5px no-repeat}
 [data-builder] #lg-quote-editor .lg-themes .lg-set-px{display:flex;align-items:center;justify-content:space-between}
 [data-builder] #lg-quote-editor .lg-themes .lg-set-px>.form-label{margin:0}

@@ -78,7 +78,11 @@ export function confirmStep(step: { title: string; body: string; confirm: string
     if (step.items && step.items.length) {
       const list = document.createElement("div");
       list.className = "studio-confirm-items";
-      list.textContent = step.items.join("\n");
+      step.items.forEach(function (text) {
+        const row = document.createElement("div");
+        row.textContent = text;
+        list.appendChild(row);
+      });
       dialog.appendChild(list);
     }
     [false, true].forEach(function (yes) {

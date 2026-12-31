@@ -359,7 +359,19 @@ export function savedThemeProviderScript(themeId: string): string {
   inspector.records('theme', {
     label: 'Theme', why: 'Loading the theme…', read: function () { return read(fetch); },
     write: function (record, paths) {
-      if (paths.length) return Promise.resolve(read(saveFetch)).then(function () { return save(record, paths); });
+      if (paths.length) return Promise.resolve(read(saveFetch)).then(function () {
+        return fetch(url + '/funnels', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
+      }).then(function (reply) {
+        if (!reply.ok) throw new Error('Not saved. Try again.');
+        return reply.json();
+      }).then(function (body) {
+        var items = (body && body.items) || [];
+        if (items.length < 2) return true;
+        return window.__studio.messages.confirmStep({ title: 'Save shared theme?', body: 'These funnels will use the new settings.', items: items.map(function (item) { return item.funnel_name || item.public_id; }), cancel: 'Cancel', confirm: 'Save theme' });
+      }).then(function (yes) {
+        if (!yes) throw new Error('Not saved. The theme is unchanged.');
+        return save(record, paths);
+      });
     }
   });
 }());`;

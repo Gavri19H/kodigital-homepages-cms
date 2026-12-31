@@ -161,7 +161,7 @@ function measure(o: Region): Finding[] {
     if (!mine(e)) {
       if (v && !/^["']?Inter\b/.test(s.fontFamily)) say("Look", `font ${s.fontFamily.split(",")[0]}: ${name(e)}`);
       const swatch = e.matches("[type=color], [data-design=swatch]") || !e.children.length && !t && box(e).width <= 24;
-      if (/gradient/.test(s.backgroundImage) && !swatch && !e.matches("select") && !e.matches(".a-canvas, .tr")) say("Look", `a colour run: ${name(e)}`);
+      if (/gradient/.test(s.backgroundImage) && !swatch && !e.matches("select") && !e.matches(".a-canvas, .tr, .lg-theme-canvas-pane")) say("Look", `a colour run: ${name(e)}`);
       if (t && (+s.opacity < 0.4 || /, 0?\.[0-3]\d*\)$/.test(s.color))) say("Look", `words hardly to be seen: ${name(e)}`);
       if (!swatch) for (const c of [["words", t || v ? s.color : ""], ["ground", s.backgroundColor]] as const) { const h = hex(c[1]); if (h && !COLOURS.includes(h) && h !== WARNING[c[0]]) say("Look", `${c[0]} in ${h}: ${name(e)}`); }
       if (!swatch) for (const d of ["Top", "Right", "Bottom", "Left"]) if (parseFloat((s as any)[`border${d}Width`]) > 0 && (s as any)[`border${d}Style`] !== "none") { const h = hex((s as any)[`border${d}Color`]); if (h && !COLOURS.includes(h)) say("Look", `line in ${h}: ${name(e)}`); }

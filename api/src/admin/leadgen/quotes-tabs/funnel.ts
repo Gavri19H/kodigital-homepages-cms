@@ -5217,7 +5217,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
           // path still reloaded with nothing said.
           if (res.ok) { flashAfterReload('lg-quote-ok', 'Preset applied.' + themeStep.note, themeStep); window.location.reload(); return; }
           applyBtn.disabled = false;
-          showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Apply failed.');
+          showMsg('lg-quote-error', (res.body && / /.test(res.body.error || '')) ? res.body.error : 'Not applied. Try again.');
         }).catch(function (error) {
           applyBtn.disabled = false;
           showMsg('lg-quote-error', error && error.refused ? error.message : 'Network error while applying the preset.');
@@ -6504,7 +6504,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
       // paths (including resets) to the same funnel's latest theme.
       var url = funnelBase + '/theme';
       var unreadable = 'Could not read the current theme for ' + targetFunnelName() + '. Try again.';
-      var stored = '', tries = 0;
+      var stored = '', tries = 0, standing = '';
       function write() { checkTarget(); return saveFetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Look-Version': '1' } }).then(function (reply) {
         if (!reply.ok) throw new Error(unreadable);
         stored = reply.headers.get('ETag') || '';
@@ -6513,6 +6513,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         checkTarget();
         if (!body || body.theme === undefined) throw new Error(unreadable);
         var current = body.theme || {};
+        standing = JSON.stringify(current);
         if (!current.theme_id) return current;
         return saveFetch('/api/admin/leadgen/themes/' + encodeURIComponent(current.theme_id), {
           credentials: 'same-origin', headers: { Accept: 'application/json' }
@@ -6537,6 +6538,8 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         if (workingTheme.version) merged.version = workingTheme.version;
         var headers = { 'content-type': 'application/json', Accept: 'application/json', 'X-Look-Version': '1' };
         if (stored) headers['If-Match'] = stored;
+        // Stored already: the answer of the write before was lost.
+        if (JSON.stringify(merged) === standing) return { ok: true, status: 200, body: { theme: merged } };
         return themeSent(put(url, { theme_json: merged }, headers)).then(function (res) {
           // Stored by another window since the reading: read again, and only this window's own settings go on top.
           if (res.status === 412) {
