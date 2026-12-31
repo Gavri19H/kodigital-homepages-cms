@@ -6,7 +6,7 @@ import { LINE, answers, check, here, inWindow, nameBox, row, short, until, type 
 import { listFaults, rest, view } from "./dyn-t257";
 
 const N = JSON.stringify;
-export const RED = "Network error saving the rule.";
+export const RED = "Save not confirmed. Try again.";
 const isPress = (m: string, path: string) => m === "PATCH" && /\/rules\/[^/]+$/.test(path) || m === "POST" && /\/rules$/.test(path);
 
 /** The auction's page. `c.list`: from now on each answer of the list's GET waits 1.5 s (`c.apart`: and comes at least 1.1 s after the one before;

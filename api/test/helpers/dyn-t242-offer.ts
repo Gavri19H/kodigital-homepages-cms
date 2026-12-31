@@ -166,7 +166,7 @@ export const doubled = (open: string[][], other: string[][]) =>
   [...twice([...(open[0] ?? []), ...(other[0] ?? [])]), ...open.slice(1).flatMap(group => twice(group))];
 
 /** Top line, common settings and the refusal's two lines, with everything scrolled to its top. */
-export async function form(page: Page, screen: Screen, sentence: string): Promise<Finding[]> {
+export async function form(page: Page, screen: Screen, sentence: string, draft?: string): Promise<Finding[]> {
   return page.evaluate(`(() => {
     const drawn = e => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().height>1;
     const text = e => (e.innerText||'').replace(/\\s+/g,' ').trim();
@@ -192,7 +192,8 @@ export async function form(page: Page, screen: Screen, sentence: string): Promis
       const names = row.map(e=>[text(e),e.title,e.getAttribute('aria-label')].filter(Boolean).join(' '));
       const missing = [];
       if (!names.some(n=>/Back to Product offers/.test(n))) missing.push('Back');
-      if (!names.some(n=>/\\bShop\\b/.test(n))) missing.push('name');
+      const draft = ${JSON.stringify(draft ?? null)};
+      if (draft ? !row.some(e=>text(e)===draft || e.title===draft) : !names.some(n=>/\\bShop\\b/.test(n))) missing.push('name');
       if (!names.some(n=>/\\b(active|draft|archived)\\b/i.test(n))) missing.push('status');
       if (!/^Save$/.test(text(save))) missing.push('Save');
       if (line.top<-1) missing.push('Save on the screen (top '+line.top+', still scrolled '+stood+')');

@@ -898,7 +898,7 @@ const pictureCropScript = String.raw`
       if (key === '__pending__') key = '';
       var local = !!key && !/^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(key);
       context = { node: node, key: key, row: row, site: site, local: local,
-        editable: local && node && node.type === 'ImageBlock' && (!target || !target.input ||
+        editable: local && node && (choice || node.type === 'ImageBlock') && (!target || !target.input ||
           target.input.id === 'lg-imageblock-media' || ref === pictureRef ||
           // FIX-X8: the panel's own Picture row (a new upload is its picture before the part is collected).
           !!(target.input.hasAttribute && target.input.hasAttribute('data-insp-media-key') &&

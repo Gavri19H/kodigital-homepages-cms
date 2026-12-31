@@ -159,6 +159,8 @@ export const listStyles = `
 [data-builder] [data-builder-rows] [data-kebab-toggle]::before{content:"⋯";font:700 15px/1 var(--a-font)}
 body:has([data-builder-rows])>[data-kebab-menu]{min-width:150px;max-width:90vw;border-radius:8px;padding:4px;box-shadow:0 8px 20px rgba(20,35,60,.14)}
 body:has([data-builder-rows])>[data-kebab-menu] .lg-kebab-item{font-size:12px;padding:6px 9px;border-radius:5px;white-space:normal}
+body:has([data-builder-rows])>[data-kebab-menu]:has([data-auction-usage]) .lg-kebab-item{font:600 11.5px/17px "Inter",sans-serif;padding:4px 7px;color:#1A1F36}
+body:has([data-builder-rows])>[data-kebab-menu]:has([data-auction-usage]) .lg-kebab-danger{color:#C0392B}
 [data-builder] [data-builder-rows] .badge{font-weight:600;white-space:normal;padding:2px 8px;color:var(--a-muted);background:var(--a-tint);text-transform:capitalize}
 [data-builder] [data-builder-rows] .badge-published{color:#216344;background:#e9f4ee}
 [data-builder] [data-builder-rows] .badge-scheduled{color:#895806;background:#fbf1dc}

@@ -71,10 +71,11 @@ for(const width of [390,1280] as const) describe("piece 7",()=>{
   it("T442.2 design saved offer refusal "+width,async()=>{
     const two=await openTwo(width),p=two.page;
     try {
-      await field(p,"Offer name").fill("Long "+"L".repeat(75));
+      const draft="Long "+"L".repeat(75);
+      await field(p,"Offer name").fill(draft);
       await setPriceA(p,"19.999"); await toTop(p); await saveButton(p).first().click();
       await picture(p,"T442-refused-"+width);
-      const failures=await form(p,"offer-plans",REGULAR);
+      const failures=await form(p,"offer-plans",REGULAR,draft);
       if(failures.length) throw Error("Save wrong price → "+JSON.stringify(failures)+" expected CMS design");
     } finally {await two.close();}
   },120000);

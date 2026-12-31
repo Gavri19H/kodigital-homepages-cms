@@ -17,14 +17,14 @@ const REPLIES: [Reply, string | RegExp][] = [["400", REFUSED], ["field", REFUSED
 
 for (const width of [1280, 390]) describe(`T133 refused ${width}px`, () => {
   for (const c of REFUSALS) if (width === 1280 || c.world.rule) it(`T133 case A ${width} ${c.name}: refused with its line, nothing deleted`, T, async () => {
-    const page = await open(width, c.world), before = w.store(); await ask(c.funnel); await press(page, /^Delete for good$/, D);
+    const page = await open(width, c.world), before = w.store(); await ask(c.funnel); await press(page, /^Delete$/, D);
     clean("the line", await message(page, c.line)); expect(w.replies.filter(r => r.method === "DELETE").map(r => r.status), "answered").toEqual([409]); expect(w.store() === before, "nothing deleted").toBe(true);
     await js(page, `document.body.append(Object.assign(document.createElement("p"), { textContent: ${JSON.stringify(c.line)} }))`); const red = await message(page, c.line); expect(red.length).toBeGreaterThan(0); noteBreak("State", `case A ${width} ${c.name}: the line twice`, red[0]!.slice(0, 200));
   });
   if (width === 1280) it("T133 case B seven switched-off rules: the first three and 4 more; after the delete they lead nowhere", T, async () => {
     const page = await open(width, { seven: true }); await ask(); const t = await until(page, () => js<string>(page, `T133.text(${D})`), x => /4 more/.test(x), 5000);
     expect(t).toMatch(/First rule.*Second rule.*Third rule.*and 4 more/); expect(t).not.toMatch(/(Fourth|Fifth|Sixth|Seventh) rule/);
-    await press(page, /^Delete for good$/, D); await until(page, () => w.funnels().length, n => n === 1); expect(w.funnels().map(f => f.funnel_name)).toEqual(["East"]); expect(w.rules().map(r => [r.rule_name, r.status, r.target_funnel_id])).toEqual(["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh"].map(n => [n + " rule", "disabled", null]));
+    await press(page, /^Delete$/, D); await until(page, () => w.funnels().length, n => n === 1); expect(w.funnels().map(f => f.funnel_name)).toEqual(["East"]); expect(w.rules().map(r => [r.rule_name, r.status, r.target_funnel_id])).toEqual(["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh"].map(n => [n + " rule", "disabled", null]));
   });
   // S0-0579. West: Winter, a long name, Harvest and garden 3, one without a name, Harvest and garden 5; its second version: Spring. Five named pages, three shown.
   if (width === 1280) it("T133 case B2 (S0-0579) five named pages in two versions: the first three and 2 more, a long name ends in … with its whole name as title", T, async () => {
@@ -58,7 +58,7 @@ for (const width of [1280, 390]) describe(`T133 refused ${width}px`, () => {
     clean("R3", wrong); expect(w.writes).toEqual([]);
   });
   if (width === 1280) it("T133 R4 a delete answered with 500 says that nobody knows whether West is still there", T, async () => {
-    const page = await open(width); await ask(); w.answer = { to: /^DELETE/, as: "500", times: 1 }; await press(page, /^Delete for good$/, D); clean("R4", await message(page, "No answer from the server. Reload the page to see whether “West” is still there.")); expect(w.writes.map(x => x.method), "sent once").toEqual(["DELETE"]);
+    const page = await open(width); await ask(); w.answer = { to: /^DELETE/, as: "500", times: 1 }; await press(page, /^Delete$/, D); clean("R4", await message(page, "No answer from the server. Reload the page to see whether “West” is still there.")); expect(w.writes.map(x => x.method), "sent once").toEqual(["DELETE"]);
   });
   if (width === 1280) it("T133 R5 Tab leaves the open menu: it is gone, and the arrows, Home and End aren't taken by it", T, async () => {
     const page = await open(width); await js(page, "T133.more('West').focus()"); await page.keyboard.press("Enter"); expect(await until(page, () => js<boolean>(page, "!!T133.menu()"), Boolean, 3000), "the menu is open").toBe(true);

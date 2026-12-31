@@ -2542,7 +2542,7 @@ ${inspectorHost ? `          // Changed here since the press: it goes on top of 
 ${inspectorHost ? "        checkLists();\n" : ""}        if (reverted.length) ${inspectorHost ? "redrawControls" : "populateAllControls"}();
         if (JSON.stringify(${inspectorHost ? "frameAtPress()" : "workingFrame"}) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
         ${inspectorHost ? `// Nothing of this window's was touched there (a theme beside it, another setting): sent once more on the fresh reading.
-        if (recovered || !again) return putFrame(funnelBase, put, true);` : "if (recovered) return putFrame(funnelBase, put);"}
+        if (recovered) return putFrame(funnelBase, put, true);` : "if (recovered) return putFrame(funnelBase, put);"}
         return res;
       }, function (${inspectorHost ? "error" : ""}) { ${inspectorHost ? `if (error && error.message === '${SAVE_TIMEOUT}') throw error; ` : ""}return res; });
     }, function (error) {
@@ -7329,8 +7329,11 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
   // caller owns where the server's message is rendered (the ruled dialog
   // renders it INSIDE itself and stays open); omitted → the pre-existing
   // board-level inline banner, unchanged.
+  var sharedWriting = false;
   function saveSharedSlots(putSlots, nearEl, onError) {
     if (boardSaveBlocked(nearEl)) { return; }
+    if (sharedWriting) return;
+    sharedWriting = true;
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }${inspectorHost ? ", BOARD.shared_page_tag" : ""}).then(function (res) {
       if (!res.ok) {
         // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
@@ -7347,7 +7350,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
         showInlineErr(nearEl, firstFieldError(res.body), res.body); return;`}
       }
       reloadPage();
-    }${inspectorHost ? ", function () { suppressNextLibClick = false; (onError || function (msg) { showInlineErr(nearEl, msg); })('Save not confirmed. Try again.'); }" : ""});
+    }${inspectorHost ? ", function () { suppressNextLibClick = false; (onError || function (msg) { showInlineErr(nearEl, msg); })('Save not confirmed. Try again.'); }" : ""}).finally(function () { sharedWriting = false; });
   }
   // Fill a <select> with the quote's sections (BOARD.sections); optional blank
   // first option "Choose a section…". Used by both shared-slot editors.
@@ -10088,7 +10091,8 @@ function boardPlacementScript(): string {
     var actions = '[data-add-page],[data-add-section],[data-page-kebab],[data-page-grip],[data-chip-kebab],[data-chip-grip]';
     shell.querySelectorAll('[data-lib-card],[data-funnel-body] :is(' + actions + ')').forEach(function (el) {
       // A failed read leaves the previous activity's sections here until Reload.
-      disableBoardControl(el, busy || window.__lgBoardOld && el.matches('[data-add-section],[data-lib-card]'));
+      el.toggleAttribute('inert', !!window.__lgBoardOld);
+      disableBoardControl(el, busy || window.__lgBoardOld);
     });
     shell.querySelectorAll('[data-add-shared-section]').forEach(function (el) { disableBoardControl(el, activityBusy || window.__lgBoardOld); });
     board.querySelectorAll('[data-funnel-col]').forEach(syncRename);

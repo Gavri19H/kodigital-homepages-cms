@@ -2166,7 +2166,7 @@ function auctionEditorHtml(
     // condition builder) + RELOCATED_RULES_SCRIPT (the relocated editor's OWN
     // picker + REST-driven CRUD) power the panel mounted above.
     scripts: auctionEditorScript(!!extra.canPickCappedOffer, !!extra.native) + (answerPicker ? SIM_ANSWER_PICKER_SCRIPT : "") + RULES_BUILDER_SCRIPT +
-      (extra.native ? renderRelocatedRulesScript(!!extra.defaultVersionPublicId, true) + extra.native.scripts :
+      (extra.native ? renderRelocatedRulesScript(true, true) + extra.native.scripts :
         extra.defaultVersionPublicId ? RELOCATED_RULES_SCRIPT_WITH_VERSION : RELOCATED_RULES_SCRIPT),
   });
 }
@@ -2439,7 +2439,7 @@ ${builder ? SEND_TAGGED : ""}  function val(id) { var el = byId(id); return el ?
 
   // dirty tracking on any input/change within the editor
   function markAuctionDirty(event) {
-    if (!event.target.closest('#lg-frr-root')) { markDirty(); }
+    if (!event.target.closest('#lg-frr-root, #lg-frr-quote, #lg-frr-funnel, #lg-frr-variant')) { markDirty(); }
   }
   root.addEventListener('input', markAuctionDirty);
   root.addEventListener('change', markAuctionDirty);

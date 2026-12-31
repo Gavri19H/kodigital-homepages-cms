@@ -268,7 +268,9 @@ describe("planted", () => {
   for (const width of WIDTHS) {
     test(`(ii) a sheet where the funnel's own look outranks the part's value is red (page ${width}); the part's value is green`, async () => {
       const result = await (sheet ??= (async () => {
-        const { c, plan } = await first();
+        // Release 1's scalar CSS case. Column presets now become grid markup before drawing.
+        const c = await contextOf();
+        const plan = await planOf(ROWS.find(row => row.control === "part-choice/style/card-colour")!);
         await start(c, plan, "funnel");
         const saved = await savePart(c.h, plan.target, node => newKeyWrite(node, plan.row, plan.values.a.values));
         if (saved) throw new Error(saved);

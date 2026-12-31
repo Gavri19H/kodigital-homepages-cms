@@ -11,7 +11,7 @@ type Line = { text: string; pad: number[]; color: string };
 async function menuFaults(funnel: string): Promise<string[]> {
   const lines = await js<Line[]>(w.page, "T133.lines()"), out: string[] = [];
   // T223 names the current theme and template. Only West starts with the centered template.
-  const expected = MENU.map(name => name === "Theme" ? "Theme Default theme" :
+  const expected = MENU.filter(name => name !== (funnel === "East" ? "Move left" : "Move right")).map(name => name === "Theme" ? "Theme Default theme" :
     name === "Template" && funnel === "West" ? "Template Centered card" : name);
   if (JSON.stringify(lines.map(l => l.text)) !== JSON.stringify(expected)) out.push("the lines are " + lines.map(l => l.text).join(", "));
   for (const l of lines) { if (JSON.stringify(l.pad) !== "[4,7,4,7]") out.push(`${l.text} is padded ${l.pad}`); if ((l.color === "#c0392b") !== (l.text === "Delete")) out.push(`${l.text} is ${l.color}`); }
@@ -99,7 +99,7 @@ for (const width of [1280, 390]) describe(`T133.1 ${width}px`, () => {
     await js(page, `(() => { const t = document.createTreeWalker(T133.dialog(), 4); for (let n; (n = t.nextNode());) n.data = n.data.replace(/Winter/, "Page 1"); })()`); const red = await faults(); expect(red.length, "blind for a page that isn't named").toBeGreaterThan(0); noteBreak("State", `delete question ${width}: Winter not named`, red[0]!.slice(0, 200));
     await page.keyboard.press("Enter"); expect(await until(page, () => js<boolean>(page, "!!T133.dialog()"), x => !x, 4000), "Enter closes the question").toBe(false); await page.waitForTimeout(500);
     expect([w.writes, names()], "Enter sends nothing").toEqual([[], ["East", "West"]]);
-    await item(w, "Delete"); await question(); await press(page, /^Delete for good$/, "T133.dialog()"); await until(page, names, n => n.length === 1); await enter(w, ["East"]);
+    await item(w, "Delete"); await question(); await press(page, /^Delete$/, "T133.dialog()"); await until(page, names, n => n.length === 1); await enter(w, ["East"]);
     expect([names(), w.sections()]).toEqual([["East"], ["Welcome", "Details", "Finish", "Extra"]]); expect(w.writes.map(x => x.method)).toEqual(["DELETE"]);
     // 17d8be2389: reopen the section list from the surviving column.
     const stored = w.kit.database.prepare("SELECT section_name FROM leadgen_sections WHERE section_name = 'Finish' AND status != 'archived'").all();
@@ -113,7 +113,7 @@ for (const width of [1280, 390]) describe(`T133.1 ${width}px`, () => {
     expect(await finish.isVisible(), "Finish still stands in the library").toBe(true);
   });
   it(`T133.1 row 7 ${width} Delete on East, the default, is refused and nothing is deleted`, T, async () => {
-    const page = await open(width), before = w.store(); await item(w, "Delete", "East"); await question(); await press(page, /^Delete for good$/, "T133.dialog()");
+    const page = await open(width), before = w.store(); await item(w, "Delete", "East"); await question(); await press(page, /^Delete$/, "T133.dialog()");
     const n = await until(page, () => js<number>(page, `T133.at("Make another funnel the default first.").length`), x => x > 0, 6000); expect(n, "the line of case A; there stands: " + await there(page, "T133.dialog()")).toBe(1);
     expect(w.store() === before, "nothing is deleted").toBe(true);
   });

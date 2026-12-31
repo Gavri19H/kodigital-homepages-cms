@@ -11,7 +11,7 @@ const copy = {
   three: "Read every word that stands below this small line of text today",
   meadow: "Meadow",
 };
-const kinds = { group: "Group", one: "Text", two: "Text", three: "Text", card: "Card", meadow: "Text", subtitle: "Subtitle", next: "Button" };
+const kinds = { group: "Group", one: "Text", two: "Text", three: "Text", card: "Card", meadow: "Text", subtitle: "Subtitle", next: "Continue" };
 type Part = keyof typeof kinds;
 const top = "[data-studio-topbar]", rail = ".studio-cell-library", canvas = ".studio-cell-canvas", inspector = ".studio-cell-inspector";
 const frame = "#lg-studio-canvas-frame", section = "[data-outline-current-section]", tiles = "#lg-add-parts-panel [data-part-id]";

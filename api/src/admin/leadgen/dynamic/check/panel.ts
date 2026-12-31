@@ -21,6 +21,13 @@ export const checkListScript = String.raw`function checkList(blocks, hints, foun
     function said(row) {
       var own = words && words(row, bare(row));
       if (own) return own;
+      if (!words) {
+        var text = bare(row), match;
+        if (row.rule === 'lander_closed') return 'Opening lander never shows. Check text and pop-up.';
+        if ((match = /^.* — '(.*)' is stored twice,/.exec(text))) return match[1] + ' stands on the shared page and on page 2.';
+        if ((match = /^(Accent .*? is too pale for the winner card):/.exec(text))) return match[1] + '.';
+        if ((match = /^Checkout offer has no payment keys [(](.*)[)]:/.exec(text))) return match[1] + ' has no payment keys. Visitors sent by the split cannot pay.';
+      }
       if (row.field === 'section_name') return 'Section name missing. Enter a name.';
       if (row.rule === 'email_identity_before_checkout') return "Buyers can't pay. Add an email question before the checkout.";
       if (/^live_change\.version\./.test(row.key || '')) return 'No visitors yet. Check its screens before it goes live.';

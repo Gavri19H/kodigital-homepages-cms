@@ -51,7 +51,21 @@ export const launchCheckScript = String.raw`
     if ((m = /^Checkout offer has no payment keys(?: \((.*)\))?: visitors the split sends to it cannot pay\.$/.exec(text))) {
       return (m[1] || 'Checkout') + ' has no payment keys. Visitors sent by the split cannot pay.';
     }
-    return text;
+    var labels = {
+      rule_never_matches: 'Rule cannot match. Check the available answers.',
+      returning_link: 'Link needs Remember progress.',
+      popup_never_opens: 'No button or answer opens this pop-up.',
+      raw_code: 'Unknown value. Visitors see the code.',
+      lost_partner_field: 'The partner no longer receives a required field.',
+      nothing_after_payment: 'Add a next step after payment.',
+      email_before_checkout: 'Ask for email before checkout.',
+      jump_past_routing: 'This jump skips a routing rule.',
+      jump_to_skipped: 'This jump may lead to a hidden screen.',
+      lead_condition: 'Lead condition uses a removed answer.',
+      deleted_question: 'This rule uses a deleted question.',
+      payment_keys: 'Checkout has no payment keys.'
+    };
+    return labels[row.rule] || text;
   }
 
   // Funnel and version, where the finding names them.
