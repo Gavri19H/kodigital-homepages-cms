@@ -1,0 +1,16 @@
+diff --git a/api/test/dyn-t359-2-design.test.ts b/api/test/dyn-t359-2-design.test.ts
+index 9a847fbe5..b73917667 100644
+--- a/api/test/dyn-t359-2-design.test.ts
++++ b/api/test/dyn-t359-2-design.test.ts
+@@ -181,6 +181,11 @@ async function longest(t:Scene,key:string){
+     const bad=[],bar=document.querySelector("${top}"),note=document.querySelector("[data-section-feedback]");
+     const els=[...${N([...words,".studio-unsaved"])}.map(k=>bar.querySelector(k))];
+     const rects=els.map(e=>e.getBoundingClientRect());
++    if(innerWidth===390){
++      const dot=rects.pop(), line=bar.querySelector("[data-studio-dirty-indicator]").getBoundingClientRect();
++      if(line.left<0||line.right>innerWidth+1||dot.top<Math.max(...rects.map(r=>r.bottom))-1||dot.bottom>line.bottom+1)
++        bad.push(["unsaved line",line,dot]);
++    }
+     for(const [i,r] of rects.entries()){
+       if(r.left<0||r.right>innerWidth+1||Math.abs(r.top+r.height/2-rects[0].top-rects[0].height/2)>4)bad.push(["outside row",els[i].outerHTML,r]);
+       for(const b of rects.slice(0,i))if(Math.min(b.right,r.right)-Math.max(b.left,r.left)>=1)bad.push(["overlap",b,r]);

@@ -1,0 +1,13 @@
+diff --git a/api/src/admin/leadgen/ui-auctions.ts b/api/src/admin/leadgen/ui-auctions.ts
+index dd3ca6f..cfcb422 100644
+--- a/api/src/admin/leadgen/ui-auctions.ts
++++ b/api/src/admin/leadgen/ui-auctions.ts
+@@ -2439,7 +2439,7 @@ ${builder ? SEND_TAGGED : ""}  function val(id) { var el = byId(id); return el ?
+ 
+   // dirty tracking on any input/change within the editor
+   function markAuctionDirty(event) {
+-    if (!event.target.closest('#lg-frr-root')) { markDirty(); }
++    if (!event.target.closest('#lg-frr-root, #lg-frr-quote, #lg-frr-funnel, #lg-frr-variant')) { markDirty(); }
+   }
+   root.addEventListener('input', markAuctionDirty);
+   root.addEventListener('change', markAuctionDirty);

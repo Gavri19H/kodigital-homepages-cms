@@ -1,0 +1,52 @@
+diff --git a/api/src/admin/leadgen/dynamic/l8/offer-save.ts b/api/src/admin/leadgen/dynamic/l8/offer-save.ts
+index 5c8fda1..4cfbc4e 100644
+--- a/api/src/admin/leadgen/dynamic/l8/offer-save.ts
++++ b/api/src/admin/leadgen/dynamic/l8/offer-save.ts
+@@ -191,7 +191,20 @@ export const offerSave = String.raw`
+     options.headers = { 'Content-Type': 'application/json' };
+     options.body = JSON.stringify(press.offer);
+     if (offerTag) options.headers['If-Match'] = offerTag;
+-    return saveFetch(url, options).then(function (response) {
++    // Diagnostic for retrying the same captured price edit. Keep the original If-Match.
++    var recheck = press.sentOnce && !again;
++    press.sentOnce = true;
++    function send() { return saveFetch(url, options); }
++    var responseOrWrite = !recheck ? send() :
++      saveFetch(url, { method: 'GET', credentials: 'same-origin', cache: 'no-store' }).then(function (read) {
++        if (read.status !== 200 || !read.headers.get('ETag')) throw new Error(unsure);
++        if (read.headers.get('ETag') === offerTag) return send();
++        return read.clone().json().then(function (stored) {
++          if (stored.name === press.offer.name && complete(stored, press)) return read;
++          return send();
++        });
++      });
++    return responseOrWrite.then(function (response) {
+       if (response.status >= 400 && response.status < 500) {
+         return response.json().catch(function () { return null; }).then(function (data) {
+           // Stored is still what this page knows, only written anew since: the same Save once more, with the tag of now.
+diff --git a/api/src/admin/leadgen/dynamic/l8/offers-handlers.ts b/api/src/admin/leadgen/dynamic/l8/offers-handlers.ts
+index d0e4b93..1c73f24 100644
+--- a/api/src/admin/leadgen/dynamic/l8/offers-handlers.ts
++++ b/api/src/admin/leadgen/dynamic/l8/offers-handlers.ts
+@@ -7,7 +7,7 @@ import {
+ } from "../../../../public/leadgen/dynamic/l8/model";
+ import {
+   createProductOffer, deleteProductOffer, duplicateProductOffer, InvalidProductOffer,
+-  listProductOffers, loadProductOffer, saveProductOffer,
++  listProductOffers, loadProductOffer, readOfferSnapshot, saveProductOffer,
+ } from "../../../../public/leadgen/dynamic/l8/store";
+ import { PaymentInputError } from "../../../../public/leadgen/dynamic/l10/server/identity";
+ import { resolvePlanFromAppAccount } from "../../../../public/leadgen/dynamic/l10/server/plans";
+@@ -100,8 +100,10 @@ export async function listOfferFunnels(db: D1Database, kind: "product" | "lead")
+ 
+ export async function readOfferHandler(c: AdminContext): Promise<Response> {
+   const offerId = c.req.param("id")!;
+-  const doc = await loadProductOffer(c.env.DB, offerId);
+-  if (!doc) return missingOffer(c);
++  const snapshot = await readOfferSnapshot(c.env.DB, offerId);
++  if (!snapshot) return missingOffer(c);
++  const { doc, number } = snapshot;
++  c.header("ETag", await numberedTag(doc, number));
+   const { readAuctionSplits } = await import("./auction-handlers");
+   const auctions = await readAuctionSplits(c.env.DB, { offer: offerId });
+   const split = auctions.map(({ id, name, members, price_list_gaps }) => ({

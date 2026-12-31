@@ -1,0 +1,15 @@
+diff --git a/api/test/dyn-t438-1-tabs.test.ts b/api/test/dyn-t438-1-tabs.test.ts
+index 8b318fe19..5340d6e68 100644
+--- a/api/test/dyn-t438-1-tabs.test.ts
++++ b/api/test/dyn-t438-1-tabs.test.ts
+@@ -203,6 +203,10 @@ async function visit(width: number, kind: "declined" | "fresh" | "another") {
+           await shop.connect(tab, BUYER);
+           await prepare(tab, "email", now.purchases, "new buyer", false);
+         }
++        if (tab === payer) await tab.evaluate(() => {
++          const store = (globalThis as any).sessionStorage;
++          for (const key of Object.keys(store)) if (key.startsWith("lg:")) store.removeItem(key);
++        });
+         await tab.goto(shop.address);
+         await until(3000, async () => (await words(tab)).includes(EMAIL));
+         if (await tab.locator("input:visible").count()) {

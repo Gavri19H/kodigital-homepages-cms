@@ -1,0 +1,13 @@
+diff --git a/api/test/helpers/dyn-t125-page.ts b/api/test/helpers/dyn-t125-page.ts
+index a10308453..f6cf09671 100644
+--- a/api/test/helpers/dyn-t125-page.ts
++++ b/api/test/helpers/dyn-t125-page.ts
+@@ -72,7 +72,7 @@ const EYES = String.raw`window.T125 = (() => {
+   const choices = root => { const out = []; for (const e of q("[aria-pressed], [role=radio], [role=option], label:has(input[type=radio]), select", root)) if (e.matches("select")) for (const o of e.options) out.push({ e, name: clean(o.text), on: o.selected, list: true }); else out.push({ e, name: text(e), on: e.getAttribute("aria-pressed") === "true" || e.getAttribute("aria-checked") === "true" || !!e.querySelector("input:checked") }); return out; };
+   const says = () => [...new Set(q("body *").filter(e => own(e) && !e.closest("option, svg, script, style, [data-t125=canvas]")).map(text))].filter(t => t.length < 300);
+   const at = t => q("body *").filter(e => !e.closest("option, svg, script, style") && (text(e) === t || own(e) === t) && ![...e.children].some(c => seen(c) && text(c) === t));
+-  const dot = () => { const s = press("Screens")[0], top = s ? box(s).top : 80; return q("*").some(e => { const r = box(e), c = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return r.bottom <= top && r.width <= 14 && r.width >= 4 && Math.abs(r.width - r.height) < 2 && c[0] > 180 && c[1] > 80 && c[1] < 190 && c[2] < 90 && c[3] !== 0; }); };
++  const dot = () => { const head = q(".lg-editor-head")[0]; if (!head) return false; const top = box(head).bottom; return q("*", head).some(e => { const r = box(e), c = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return r.bottom <= top && r.width <= 14 && r.width >= 4 && Math.abs(r.width - r.height) < 2 && c[0] > 180 && c[1] > 80 && c[1] < 190 && c[2] < 90 && c[3] !== 0; }); };
+   return { read, seen, own, text, spoken, q, box, mark, hit, is, press, holder, named, bar, list, rows, ofElement, middle, drawn, walk, panel, picker, templates, rowOf, lines, more, menu, dialog, navy, mains, go, choices, says, at, dot };
+ })();`;
+ 

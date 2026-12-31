@@ -1,0 +1,32 @@
+diff --git a/api/test/dyn-look-b2-number-drawn.test.ts b/api/test/dyn-look-b2-number-drawn.test.ts
+index d1943516e..113f430c7 100644
+--- a/api/test/dyn-look-b2-number-drawn.test.ts
++++ b/api/test/dyn-look-b2-number-drawn.test.ts
+@@ -197,7 +197,12 @@ describe("a number of the funnel's settings on the visitor's page", () => {
+       const w = globalThis as any, e = w.document.querySelector('button[data-question-id="q_next"]');
+       if (!e?.getClientRects().length) return null;
+       const r = e.getBoundingClientRect();
+-      return { width: Math.round(r.width), left: Math.round(r.left), below: Math.round(w.innerHeight - r.bottom) };
++      const footer = e.closest("[data-lg-pin-footer]");
++      if (!footer) return null;
++      const parent = footer.parentElement, css = w.getComputedStyle(parent), sticky = w.getComputedStyle(footer);
++      const pad = parseFloat(css.paddingLeft), start = parent.getBoundingClientRect().left + parent.clientLeft + pad;
++      const room = parent.clientWidth - pad - parseFloat(css.paddingRight);
++      return { width: r.width, left: r.left, room, start, position: sticky.position, bottom: sticky.bottom, below: w.innerHeight - r.bottom };
+     };
+     const seen = async (where: Where) => ({ 390: await both.measure(where, 390, at, undefined), 1280: await both.measure(where, 1280, at, undefined) });
+     const was = await seen("page");
+@@ -226,6 +231,12 @@ describe("a number of the funnel's settings on the visitor's page", () => {
+     const drawnNow = await seen("page");
+     console.log("B3 pinned", JSON.stringify({ was, page: drawnNow, preview: await seen("preview"), canvas: await seen("canvas"),
+       stored: both.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.a) }));
+-    expect(drawnNow).toEqual({ 390: { width: 390 - 2 * 43, left: 43, below: 31 }, 1280: { width: 333, left: Math.round((1280 - 333) / 2), below: 31 } });
++    for (const at of Object.values(drawnNow)) {
++      expect(at).toMatchObject({ position: "sticky", bottom: "31px" });
++      const expected = Math.min(333, at!.room - 2 * 43);
++      expect(Math.abs(at!.width - expected)).toBeLessThan(1);
++      expect(Math.abs(at!.left - at!.start - (at!.room - expected) / 2)).toBeLessThan(1);
++      expect(at!.below).toBeGreaterThanOrEqual(30);
++    }
+   }, TIMEOUT);
+ });

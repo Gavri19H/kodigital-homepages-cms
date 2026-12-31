@@ -1,0 +1,20 @@
+diff --git a/api/src/admin/leadgen/ui-rules-builder.ts b/api/src/admin/leadgen/ui-rules-builder.ts
+index 5f94ae2..0347b77 100644
+--- a/api/src/admin/leadgen/ui-rules-builder.ts
++++ b/api/src/admin/leadgen/ui-rules-builder.ts
+@@ -4603,7 +4603,14 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
+   // This line outlives every reading of the list: only a press that sends, or another variant, takes it away.
+   function unsureStands() { return !!topError && !topError.hidden && topError.textContent === UNSURE; }
+   // Refused or not sure, above the list and in sight.
+-  function refuseTop(msg) { showTopError(msg); topError.scrollIntoView({ block: 'center' }); }
++  function refuseTop(msg) {
++    showTopError(msg);
++    function reveal() {
++      if (!topError.hidden && topError.textContent === msg) topError.scrollIntoView({ block: 'center', behavior: 'instant' });
++    }
++    reveal();
++    requestAnimationFrame(function () { requestAnimationFrame(reveal); });
++  }
+   var notices = {};
+   function clearNotice(id) {
+     if (notices[id]) { notices[id].remove(); delete notices[id]; }

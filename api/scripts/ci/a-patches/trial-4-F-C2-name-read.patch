@@ -1,0 +1,14 @@
+diff --git a/api/test/dyn-t448-1-board.test.ts b/api/test/dyn-t448-1-board.test.ts
+index 5bc863d..292be8d 100644
+--- a/api/test/dyn-t448-1-board.test.ts
++++ b/api/test/dyn-t448-1-board.test.ts
+@@ -74,7 +74,9 @@ describe("piece 1", () => {
+       await nameEast(v,long);
+       await settle(p);
+       await openName(v,"west");
++      const oldBoard=await p.locator('[data-panel="builder"]').elementHandle();
+       await p.keyboard.press("Escape");
++      await p.waitForFunction(el=>!!el&&!el.isConnected,oldBoard,{timeout:10000});
+       await settle(p);
+       const snapshot=async()=>{
+         const body=await visible(p,board).innerText();

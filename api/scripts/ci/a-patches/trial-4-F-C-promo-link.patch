@@ -1,0 +1,15 @@
+diff --git a/api/src/public/leadgen/dynamic/l8/model.ts b/api/src/public/leadgen/dynamic/l8/model.ts
+index f9feb73ff..aa1cfe1d9 100644
+--- a/api/src/public/leadgen/dynamic/l8/model.ts
++++ b/api/src/public/leadgen/dynamic/l8/model.ts
+@@ -550,8 +550,8 @@ export function validateOfferDoc(value: unknown, options: { couponRule?: boolean
+     settings,
+     payment_settings: optional(paymentSettings),
+     label_settings: optional(labelSettings),
+-  }, ({ products, provider, payment_settings, settings: read, price_lists }, _path, issues) => {
+-    if (provider === "paypro" && read?.promo_from_link) {
++  }, ({ products, provider, payment_settings, settings: read, price_lists, codes }, _path, issues) => {
++    if ((provider === "paypro" || !codes?.from_link) && read?.promo_from_link) {
+       issue(issues, "settings.promo_from_link", "Promotion codes from the link work only with Stripe offers.");
+     }
+     // The payment step charges a sale or extra price only through its coupon (l10/server/intent.ts readSelection).

@@ -1,0 +1,13 @@
+diff --git a/api/test/dyn-t127-4-kept.test.ts b/api/test/dyn-t127-4-kept.test.ts
+index c5f5e380d..a163c26d9 100644
+--- a/api/test/dyn-t127-4-kept.test.ts
++++ b/api/test/dyn-t127-4-kept.test.ts
+@@ -89,7 +89,7 @@ describe("1280px", () => {
+   it("T127.1 colour boxes: every name is one of the 14, and one name is one colour", T, () => inWorld(1280, {}, async w => {
+     const out: string[] = []; for (const place of ["Layout Progress", "Layout Footer", "Layout Redirect", "Layout Background", "Layout Logo"]) {
+       await go(w, place); await openFolds(w.page); if (place === "Layout Progress") { await openTab(w.page, "Look"); await openFolds(w.page); }
+-      const boxes = await js<[string, string][]>(w.page, `T125.q("select", T127.root()).flatMap(s => { const spot = s.parentElement.querySelector("[data-el-spot]"); return spot && T125.seen(spot) ? [[s.options[s.selectedIndex].textContent.trim().replace(/^Theme: /, ""), getComputedStyle(spot).backgroundColor]] : []; })`);
++      const boxes = await js<[string, string][]>(w.page, `T125.q('select, [data-insp-control^="tpl/redirect."] > .lg-pick > summary', T127.root()).flatMap(s => { const spot = (s.matches("summary") ? s.parentElement.parentElement : s.parentElement).querySelector("[data-el-spot]"); return spot && T125.seen(spot) ? [[(s.matches("summary") ? s : s.options[s.selectedIndex]).textContent.trim().replace(/^Theme: /, ""), getComputedStyle(spot).backgroundColor]] : []; })`);
+       if (!boxes.length) out.push(`${place}: no colour box`); const seen = new Map<string, string>();
+       for (const [name, colour] of boxes) { if (!COLOURS.includes(name)) out.push(`${place}: "${name}" is no colour name`); if (seen.has(name) && seen.get(name) !== colour) out.push(`${place}: "${name}" is two colours`); seen.set(name, colour); }
+     } expect(out).toEqual([]);

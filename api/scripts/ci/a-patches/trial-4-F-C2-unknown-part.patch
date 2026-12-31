@@ -1,0 +1,25 @@
+diff --git a/api/src/admin/leadgen/dynamic/check/panel.ts b/api/src/admin/leadgen/dynamic/check/panel.ts
+index bc965fe..a7cd579 100644
+--- a/api/src/admin/leadgen/dynamic/check/panel.ts
++++ b/api/src/admin/leadgen/dynamic/check/panel.ts
+@@ -21,6 +21,7 @@ export const checkListScript = String.raw`function checkList(blocks, hints, foun
+     function said(row) {
+       var own = words && words(row, bare(row));
+       if (own) return own;
++      if (bare(row).indexOf("isn't a component this build recognizes") !== -1) return 'Unknown part. Replace it with one from the library.';
+       if (row.field === 'section_name') return 'Section name missing. Enter a name.';
+       if (row.rule === 'email_identity_before_checkout') return "Buyers can't pay. Add an email question before the checkout.";
+       if (/^live_change\.version\./.test(row.key || '')) return 'No visitors yet. Check its screens before it goes live.';
+diff --git a/api/src/admin/leadgen/ui-section-studio.ts b/api/src/admin/leadgen/ui-section-studio.ts
+index 04b1a7c..df412a6 100644
+--- a/api/src/admin/leadgen/ui-section-studio.ts
++++ b/api/src/admin/leadgen/ui-section-studio.ts
+@@ -9948,7 +9948,7 @@ ${inspector ? `    leaveRow(node.question_id);` : `    clearNodeRow(node);
+     var vehicleKinds = ${VEHICLE_SOURCE_KINDS_JSON};
+     walkTree(state.content.components, 1, function (node, depth) {
+       var meta = studioMeta.types[node.type];
+-      if (!meta) { issues.push({ qid: node.question_id, message: 'Unknown component type ' + node.type }); return; }
++      if (!meta) { return; } // Let the server check dynamically registered types.
+       // §7.4 relabel: issues speak operator words (label), never raw type ids.
+       var label = typeLabel(node.type) + (node.internal_field ? ' (' + node.internal_field + ')' : '');
+       var req = meta.required || {};
