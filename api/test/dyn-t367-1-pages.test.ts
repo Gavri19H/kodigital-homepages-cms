@@ -199,7 +199,7 @@ for(const width of widths) describe("piece 5 "+width,()=>{
 
 import { noteWindows, answer, openQuestion, question } from "./helpers/dyn-t229-question";
 import { startWorld as templates, enter } from "./helpers/dyn-t127-page";
-import { apply, openMenu, press } from "./helpers/dyn-t125-page";
+import { toSwitch, openMenu, press } from "./helpers/dyn-t125-page";
 import { accent, finger, topSave, typeColour } from "./helpers/dyn-t367-page";
 import { ask, save, words, type Width } from "./helpers/dyn-t367-rows";
 import { ownValueWords } from "../src/admin/leadgen/themes-handlers";
@@ -263,7 +263,7 @@ async function askAt(width:Width,what:Action,run:(p:Page,trigger:()=>Promise<voi
       await enter(w);
       const name=w.names[6]!;
       const trigger=async()=>{
-        if(what==="apply template") await apply(w);
+        if(what==="apply template") await toSwitch(w);
         else {await openMenu(w,name); await press(p,/^Delete/,"T125.menu()");}
       };
       await run(p,trigger,[name],async()=>JSON.stringify([w.templates(),w.row()]));
@@ -286,6 +286,7 @@ async function askAt(width:Width,what:Action,run:(p:Page,trigger:()=>Promise<voi
     await openFolds(p);
     const trigger=async()=>{
       if(what==="delete theme") {
+        await openTab(p,"Library");
         const name=p.getByText("Autumn",{exact:true}).filter({visible:true}).first();
         if(await name.count()) await name.click({timeout:1500});
         await p.getByRole("button",{name:/^Delete( theme)?$/}).first().click({timeout:2000});
@@ -320,6 +321,7 @@ async function trial(width:Width,what:Action,how:"Cancel"|"Escape"|"twice"|"refu
       await p.waitForTimeout(60);
     }
     await settle(p);
+    if(what==="save shared") r.check("PROBE",{writes,status:await p.locator("[data-insp-host-status],[role=alert],[role=status]").filter({visible:true}).allInnerTexts(),save:await topSave(p).isEnabled(),asked:await openQuestion(p)},"probe",false);
     const read=await openQuestion(p);
     // T229 openQuestion reads words only. question also identifies the title,
     // line, card and buttons. The order leaves the actual wording open.
@@ -353,7 +355,7 @@ async function trial(width:Width,what:Action,how:"Cancel"|"Escape"|"twice"|"refu
     const heading=p.locator("[data-t229-title]").last();
     r.check(what,text.slice(0,140),"title and one short line",await heading.isVisible() && await line.isVisible() &&
       await line.evaluate((e:any)=>{const d=e.ownerDocument,r=d.createRange();r.selectNodeContents(e);return new Set(Array.from(r.getClientRects(),(b:any)=>Math.round(b.top))).size===1;}));
-    const lines=text.split(/\n/).filter(Boolean);
+    const lines=[await heading.innerText(),await line.innerText(),...await card.getByRole("button").allInnerTexts()].map(s=>s.trim()).filter(Boolean);
     r.check(what,lines,"title, short explanation, Cancel and action",lines.length>=4 && lines.includes("Cancel"));
     if(expected.length>5) {
       const scroll=await card.evaluate((e:any)=>[e,...e.querySelectorAll("*")].some(x=>x.scrollHeight>x.clientHeight+1 && /auto|scroll/.test(e.ownerDocument.defaultView.getComputedStyle(x).overflowY)));
