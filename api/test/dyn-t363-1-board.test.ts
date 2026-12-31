@@ -51,7 +51,7 @@ const planFlow:Flow={
     await at.waitFor({state:"hidden"});
     return p.locator("[name=event]").first();
   },
-  press:p=>visible(p,"[data-l11-save]").first().evaluate((e:any)=>e.click()),
+  press:p=>visible(p,"#lg-variant-save").first().evaluate((e:any)=>e.click()),
   stored:w=>JSON.stringify(w.rows("SELECT json FROM leadgen_dyn_quote_settings WHERE area='connectors'")),
   place:plan,
   async draft(p){

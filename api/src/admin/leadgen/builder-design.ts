@@ -1306,7 +1306,6 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
   }
 }
 /* T129: Connections. One white table, a line per connection, opened in its place. */
-[data-builder] #lg-quote-editor[data-connectors-active][data-event-plan][data-event-plan] .lg-editor-head #lg-variant-save{display:none}
 .lg-qpanel[data-fo-hosting=scr-connections] :is([data-insp-root],[data-l11-plan]),
 .lg-qpanel[data-fo-hosting=scr-event-plan] .l11-rows>:is([data-l11-list],[data-l11-picker],[data-l11-site]),
 .lg-qpanel[data-fo-hosting=scr-event-plan] .l11-rows [data-l11-add]{display:none!important}
