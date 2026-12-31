@@ -2411,7 +2411,7 @@ ${panelPieces}
   &>summary{font:600 11.5px/1.45 var(--a-font)}
   &>summary:focus-visible{outline-offset:1px!important}
   & .lg-insp-control:has(>.lg-insp-toggle){margin-top:4px}
-  & .lg-insp-toggle{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;margin:0;padding:5px 0;border-bottom:1px solid #EEF1F6}
+  & .lg-insp-toggle{display:flex;flex-direction:row;justify-content:space-between;align-items:center;margin:0;padding:5px 0;border-bottom:1px solid #EEF1F6}
   & .lg-insp-toggle .form-label{margin:0;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
   & .lg-insp-toggle input::before{content:none}
   & [data-insp-control$="/facebook-status"]>:not(.form-label){font:400 11.5px/1.45 var(--a-font)}
