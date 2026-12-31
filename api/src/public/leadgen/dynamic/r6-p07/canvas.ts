@@ -128,6 +128,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     if (peek) style(host, "overflow:hidden");
     var colour = role(show.dot_tab_colour, "var(--lg-primary,currentColor)");
     var nav = show.nav !== "swipe" ? add(host, "div", "slide-nav") : null;
+    if (nav) nav.setAttribute("data-lg-slide-nav", String(show.nav || "dots"));
     if (nav) style(nav, "grid-row:2;display:flex;align-items:center;justify-content:center;gap:.4em;color:" + colour);
     if (nav && tabs) style(nav, "grid-row:1;padding:.2em;border-radius:999px;background:" +
       role(show.tab_track_colour, "var(--lg-dyn-ink-wash,var(--lg-card))") +
