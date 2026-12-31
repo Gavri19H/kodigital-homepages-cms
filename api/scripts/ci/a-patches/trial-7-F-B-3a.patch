@@ -1,0 +1,15 @@
+--- a/api/src/admin/leadgen/quotes-tabs/themes.ts
++++ b/api/src/admin/leadgen/quotes-tabs/themes.ts
+@@ -709,11 +709,7 @@
+ export const themeLibraryActionsV2 = THEME_LIBRARY_ACTIONS
+   .replace("'button_defaults.text_role': 'Button text'", "'button_defaults.text_role': 'Text colour'")
+   .replace("function describeRemaining(value, path) {", "function describeRemaining(value, path) { if (path === 'version') return;")
+-  .replace("labels[path] || path", "labels[path] || path.split('_').join(' ').split('.').join(' ')")
+-  .replace(/if \(notes.length && !window.confirm.*return null;/, `if (notes.length) return window.__studio.messages.confirmStep({
+-        title: 'Save a copy?', body: 'These settings stay with this funnel.', items: notes.map(function (note) { return note.replace(' stays on the funnel only', ''); }),
+-        cancel: 'Cancel', confirm: 'Save copy'
+-      }).then(function (yes) { return yes ? createLibraryTheme(Object.assign({}, body, { name: name })) : null; });`);
++  .replace("labels[path] || path", "labels[path] || path.split('_').join(' ').split('.').join(' ')");
+ 
+ // `v2`: the full editor. ?inspector=1 keeps its script to the byte.
+ const themesTabScript = (v2: boolean) => `
