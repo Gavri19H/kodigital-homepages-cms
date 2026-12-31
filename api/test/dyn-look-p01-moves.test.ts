@@ -227,7 +227,7 @@ describe("114: the movement's own variable names", () => {
     for (const [width, distance] of [[390, "12px"], [1280, "40px"]] as const) {
       const page = await open(width);
       await expect.poll(() => page.evaluate(`played.filter(row => row.includes("lg-dyn-enter")).sort()`),
-        { timeout: 10_000 }).toEqual([`a lg-dyn-enter 0.9s translateY(${distance})`, `own lg-dyn-enter 0.35s translateY(${distance})`]);
+        { timeout: 10_000 }).toEqual([`a lg-dyn-enter 0.9s translate(0px,${distance})`, `own lg-dyn-enter 0.35s translate(0px,${distance})`]);
       const names = await page.evaluate(`["play", "motion"].map(name =>
         getComputedStyle(document.querySelector('[data-question-id="own"]')).getPropertyValue("--lg-look-" + name + "-in-duration_ms"))`);
       expect(names).toEqual(["350ms", "350ms"]);

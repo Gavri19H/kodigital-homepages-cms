@@ -6113,7 +6113,7 @@ ${builder ? `      // As Save does: a version on its way is waited for before an
           return;
         }
       }
-      var built = buildParseConfig(${builder ? "fixedStored || fixedPrice()" : ""});
+      var built = buildParseConfig(${builder ? "fixedStored" : ""});
       if (built.mapped === 0) {
         renderParserSaveErrors([{ message: 'Map at least one canonical Carrier field before saving (\\u00a711.7).' }]);
         return;

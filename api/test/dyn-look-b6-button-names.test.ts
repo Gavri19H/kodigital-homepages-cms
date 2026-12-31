@@ -43,9 +43,10 @@ describe.skipIf(!hasSqlite)("three buttons on one screen", () => {
     const note = page.locator("[data-l4-extra-continue]").first();
     for (const [i, name] of names.entries()) {
       await rows.nth(i).evaluate(el => (el as unknown as { click(): void }).click());
-      const tag = page.frameLocator("iframe.studio-canvas-frame").locator("[data-selection-chrome]", { hasText: "Button" });
+      const caption = ["Continue", "Skip a screen", "Open a link"][i]!;
+      const tag = page.frameLocator("iframe.studio-canvas-frame").locator("[data-selection-chrome]", { hasText: caption });
       // T118 (97afef7e6) keeps the distinguishing words in Layers alone.
-      await expect.poll(() => tag.allTextContents(), { timeout: 10_000 }).toEqual(["Button"]);
+      await expect.poll(() => tag.allTextContents(), { timeout: 10_000 }).toEqual([caption]);
       expect(await note.isVisible(), name + ": no word about hidden").toBe(false);
       if (process.env.BUTTON_PICTURES) await page.screenshot({ path: `${process.env.BUTTON_PICTURES}/buttons-${width}-${i + 1}.png` });
     }

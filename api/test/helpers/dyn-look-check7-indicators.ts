@@ -13,7 +13,7 @@ export const parts: Readonly<Record<string, (node: Obj) => void>> = {
       dyn: { highlight: { words: ["next step"] } },
     });
   },
-  "part-highlight": keepDefaults,
+  "part-highlight": node => { props(node).number = { num: 42 }; },
   "part-table": node => {
     Object.assign(props(node), {
       columns: ["Item", "Count"],
@@ -24,7 +24,7 @@ export const parts: Readonly<Record<string, (node: Obj) => void>> = {
   "part-trust": node => { props(node).items = [{ icon: "✓", text: "Details checked" }]; },
   "part-legal": keepDefaults,
   "part-loading-steps": keepDefaults,
-  "part-rating": keepDefaults,
+  "part-rating": node => { Object.assign(props(node), { show: "stars_avatar", avatar: { letter: "A" } }); },
   "part-timer": node => { props(node).timer_id = "t1"; },
   "part-in-page-progress": node => {
     // Show completed, current and upcoming steps independently of the funnel's progress map.

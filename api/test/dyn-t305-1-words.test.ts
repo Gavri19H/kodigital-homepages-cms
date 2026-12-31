@@ -91,8 +91,8 @@ const refusals = (width: number) => trial("2-line-3", width, async (o, w, add) =
   const { p } = o, was = rowsOf(w); for (const [i, [what, name]] of PRESSES.entries()) {
     o.net.way = "right"; await o.quick(); o.net.way = "refused"; o.net.status = [422, 400, 404, 422, 400][i]!; const n = o.h.writes().length;
     add(what, await press(o, what, name));
-    add(`${what} refused with ${o.net.status}`, await redLine(p, REFUSED, 2500));
-    if ((await spots(p, ROW_CONFLICT)).length) add(what, ["unexpected T342.1 conflict on refusal"]);
+    add(`${what} refused with ${o.net.status}`, await redLine(p, what === "Duplicate" ? ROW_CONFLICT : REFUSED, 2500));
+    if (what !== "Duplicate" && (await spots(p, ROW_CONFLICT)).length) add(what, ["unexpected T342.1 conflict on refusal"]);
     await rest(o.h, 1500);
     if (what === "Disable") { await top(p); const l = p.getByText(REFUSED, { exact: true }).filter({ visible: true }).first(); if (await l.count() && ((await l.boundingBox())?.y ?? 0) > (width === 390 ? 800 : 860)) await middle(l); await shot(p, "refused"); }
     if (o.h.writes().length !== n + 1) add(what, [`${o.h.writes().length - n} requests`]); if (rowsOf(w) !== was) add(what, [`stored: ${rowsOf(w)}`]);

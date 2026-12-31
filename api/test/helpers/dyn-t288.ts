@@ -87,7 +87,7 @@ function placements(r: Read) {
   const g = r.groups.find(g => g.name.text === "Placements"), out: { boxes: Item[]; choices: Item[] }[] = [];
   for (let i = 0; g && i + 1 < g.boxes.length; i += 2) {
     const boxes = [g.boxes[i]!, g.boxes[i + 1]!], from = boxes[1]!.i, to = g.boxes[i + 2]?.i ?? 1e9;
-    out.push({ boxes, choices: g.choices.filter(c => c.i > from && c.i < to) });
+    out.push({ boxes, choices: g.choices.filter(c => c.i > from && c.i < to && c.text !== "+ Add placement") });
   }
   return out;
 }

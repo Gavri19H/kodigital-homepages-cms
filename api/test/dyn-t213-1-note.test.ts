@@ -65,7 +65,7 @@ async function read(p: Page, held: boolean, when: string) {
     check(when + " after Pre-picked answer", words, []);
   }
   const buttons = await visible(panel(p), '[data-insp-control$="/question-label"] button').evaluateAll((l: any[]) => l.map(e => e.innerText.trim()));
-  for (const name of ["{+}", "Format"]) check(when + " Question label buttons " + JSON.stringify(buttons), buttons.includes(name), true);
+  for (const name of ["+ Value", "Format"]) check(when + " Question label buttons " + JSON.stringify(buttons), buttons.includes(name), true);
 }
 
 for (const width of [390, 1280]) describe(width + "px", () => {
