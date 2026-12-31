@@ -58,7 +58,7 @@ export async function world(entries: readonly string[], touch = false) {
         for(const k of ["enter","start","delay_s","loop","nudge","pull_up"])delete form[k];
       }
       if (a.layout) { delete a.layout.nudge_x; delete a.layout.nudge_y; }
-      if (a.design_overrides?.size) delete a.design_overrides.size.width;
+      if (a.design_overrides?.size) { delete a.design_overrides.size.width; delete a.design_overrides.size.height; }
       if (e==="part-picture" || e==="part-beforeafter") {
         a.props.logoMediaId = a.props.logoMediaId.replace("22160%22","22800%22").replace("2248%22","22240%22");
         delete a.props.dyn.picture;

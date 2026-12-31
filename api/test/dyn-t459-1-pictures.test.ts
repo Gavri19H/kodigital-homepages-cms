@@ -55,7 +55,7 @@ describe("piece 3", () => {
               q.choices = q.choices.map(({ label, value, analytics_id }: Obj) => ({ label, value, analytics_id }));
             }
             const items = Object.fromEntries(["v0", "v1"].map(v => [v, { kind: "picture", media: "a.png", alt: v }]));
-            q.props.dyn = { answer_media: { ...(type === "ImageCardAnswerGrid" ? {} : { items }), ...(saved ? {} : { place }) } };
+            q.props.dyn = { answer_media: { size: "m", ...(type === "ImageCardAnswerGrid" ? {} : { items }), ...(saved ? {} : { place }) } };
             if (saved) q.look = { answer_picture: { "place.order": order } };
             return q;
           });

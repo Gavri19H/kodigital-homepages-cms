@@ -150,7 +150,7 @@ function createLeadgenDb(DatabaseSync: DatabaseSyncCtor): SqliteDb {
 
 function buildEnv(db: D1Database): Env {
   return {
-    DB: db, CACHE: {} as KVNamespace, MEDIA: {} as R2Bucket, APP_ENV: "test",
+    DB: db, CACHE: { get: async () => null, put: async () => {}, delete: async () => {} } as unknown as KVNamespace, MEDIA: {} as R2Bucket, APP_ENV: "test",
     ADMIN_HOST: "localhost", ADMIN_BASE_URL: "http://localhost:8787", ADMIN_BASE_PATH: "/admin",
     CACHE_API_ENABLED: "false", HTML_CACHE_TTL_SECONDS: "60", OPENAI_TEXT_MODEL: "gpt-test",
     OPENAI_IMAGE_MODEL: "img-test", SITE_PROVISIONING_DRY_RUN: "true",
