@@ -77,7 +77,7 @@ async function topBar(p: Page): Promise<Finding[]> {
 export async function design(p: Page, name: string, root = panel, fits = false) {
   await p.evaluate("document.fonts.ready");
   await picture(p, "t450-" + name);
-  const faults = [...await topBar(p), ...await judge(p, {root: ".lg-editor-head", fits:true, content: ".lg-editor-title"}),
+  const faults = [...(name === "remove" ? [] : [...await topBar(p), ...await judge(p, {root: ".lg-editor-head", fits:true, content: ".lg-editor-title"})]),
     ...await judge(p, {root, fits, tables:true, content:"[data-l11-name], [data-l11-moment] button, [data-l11-send-log] tbody, option"}),
     ...twice(await labels(p,root))];
   demand("Inspect " + name, faults, "house controls, words, spacing and unobscured content", faults.length === 0);

@@ -95,7 +95,7 @@ for(const [i,width] of [390,1280].entries()) describe("piece "+(24+i),()=>{
         await go(w,"Layout Progress"); await progressStyle(w,/^Named steps/);
         await openFolds(page);
         await check(1,"Hover Show label",async()=>{
-          const row=page.locator('[data-insp-control="theme-progress/look/show-the-label-e-g-step-2-of-5"]:visible').first();
+          const row=page.locator('[data-insp-control="theme-progress/look/show-step-names"]:visible').first();
           const help=row.locator('[title],[data-tip],[data-tooltip],button[aria-label*="Help" i]').first();
           await (await help.count()?help:row).hover();
           const text=await row.evaluate((e:any)=>[e,...e.querySelectorAll("*"),...e.ownerDocument.querySelectorAll('[role=tooltip]')].map(x=>[x.title,x.getAttribute("data-tip"),x.getAttribute("data-tooltip"),x.getAttribute("role")==="tooltip"?x.innerText:""].join(" ")).join(" ").trim());

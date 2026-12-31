@@ -85,7 +85,8 @@ describe("a number of the funnel's settings on the visitor's page", () => {
     const key = id.endsWith("/width-on-desktop") ? "section_slot.max_width_px" : "mobile.side_margin_px";
     const box = frame ? page.locator(`[data-tplbox-panel="background"] input[data-frame-key="${key}"]`)
       : page.locator(`[data-insp-control="${id}"] input[data-insp-input]`);
-    if (!frame) await page.locator(`[data-insp-entry="${screen}"] [data-insp-tab-btn="${settings ? "Buttons" : "Look"}"]`).click();
+    if (settings) await page.locator('[data-insp-entry="part-defaults"] select[data-defaults-list]').selectOption({ label: "Buttons" });
+    else if (!frame) await page.locator(`[data-insp-entry="${screen}"] [data-insp-tab-btn="Look"]`).click();
     await box.waitFor({ state: "attached" });
     await openParents(box);
     await box.waitFor();

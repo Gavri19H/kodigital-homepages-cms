@@ -161,7 +161,9 @@ describe("piece 11",()=>{
       try {
         for(const w of width===390?[390,375,360]:[1280,1024,900,768,641]) {
           await p.setViewportSize({...original,width:w});
-          const issues=await p.locator(".lg-card[data-lg-choice]").evaluateAll((els,limit)=>els.filter(e=>{
+          const own=p.locator('[data-question-id="'+n.question_id+'"] .lg-card[data-lg-choice]:visible');
+          expect(await own.count()).toBeGreaterThan(0);
+          const issues=await own.evaluateAll((els,limit)=>els.filter(e=>{
             const r=e.getBoundingClientRect();return r.width===0||r.left< -1||r.right>limit+1||e.scrollWidth>e.clientWidth+1;
           }).map(e=>e.textContent),w);
           expect.soft(await p.locator(card).count(),"Picture answers present "+w).toBeGreaterThan(0);

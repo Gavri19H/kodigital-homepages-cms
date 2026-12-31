@@ -63,7 +63,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   const open = async (path: string) => { page = await context.newPage(); await page.goto(ORIGIN + path); await page.waitForTimeout(1_000); };
   const deletes = () => sent.filter(line => line.startsWith("DELETE"));
   const funnels = () => (db.prepare("SELECT funnel_name FROM leadgen_funnels ORDER BY id").all() as { funnel_name: string }[]).map(row => row.funnel_name);
-  const guard = () => page.locator("[data-board-guard]");
+  const guard = () => page.locator("dialog.studio-confirm[open], [data-board-guard]:visible");
   const press = async (name: string) => {
     await page.locator(`[data-funnel-col]`, { hasText: name }).first().locator("[data-funnel-kebab]").click();
     await page.locator('[data-board-menu="funnel"] [data-menu-action="delete"]').click();
@@ -75,8 +75,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await guard().waitFor();
     const words = (await guard().innerText()).replace(/\s+/g, " ");
     for (const part of ["Second way", "1 version", "1 page with 1 screen", "gone for good", "stay in Sections"]) expect(words).toContain(part);
-    expect(await guard().locator("button:visible").allInnerTexts()).toEqual(["Cancel", "Delete for good"]);
-    const box = (await guard().locator(".lg-board-guard-panel").boundingBox())!;
+    expect(await guard().locator("button:visible").allInnerTexts()).toEqual(["Cancel", "Delete"]);
+    const box = (await guard().boundingBox())!;
     expect([box.x >= 0, box.x + box.width <= width]).toEqual([true, true]);
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/delete-${width}.png` });
     await page.keyboard.press("Enter");
@@ -84,7 +84,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect([deletes(), funnels()]).toEqual([[], ["Harbour funnel", "Second way"]]);
 
     await press("Second way");
-    await guard().getByRole("button", { name: "Delete for good" }).click();
+    await guard().getByRole("button", { name: "Delete" }).click();
     await expect.poll(funnels).toEqual(["Harbour funnel"]);
     expect(deletes()).toHaveLength(1);
   });
@@ -95,7 +95,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await open(`/admin/leadgen/quotes/${quote.public_id}/edit`);
     for (const [name, reason] of [["Second way", "Stop its A/B test first."], ["Harbour funnel", "Make another funnel the default first."]] as const) {
       await press(name);
-      await guard().getByRole("button", { name: "Delete for good" }).click();
+      await guard().getByRole("button", { name: "Delete" }).click();
       await expect.poll(() => guard().innerText()).toContain(reason);
       expect(await guard().locator("button:visible").allInnerTexts()).toEqual(["Close"]);
       await guard().getByRole("button", { name: "Close" }).click();
@@ -143,13 +143,13 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await guard().waitFor();
     expect(await guard().innerText()).toContain("Switched-off rules left without a funnel:"); expect((await guard().innerText()).replace(/\s+/g, " ")).toContain("“Evening visitors”.");
     await context.route("**/api/admin/leadgen/funnels/*", route => route.request().method() === "DELETE" ? route.abort() : route.fallback());
-    await guard().getByRole("button", { name: "Delete for good" }).click();
+    await guard().getByRole("button", { name: "Delete" }).click();
     await page.getByText("No answer from the server. Reload the page to see whether “Second way” is still there.").waitFor();
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/silent-${width}.png` });
     await context.route("**/api/admin/leadgen/quotes/*/routing-rules", route => route.abort());
     await press("Second way");
     await guard().getByText("Its rules couldn’t be read. Try again.").waitFor(); // T133: the question opens and offers no Delete
-    expect(await guard().getByRole("button", { name: "Delete for good" }).count()).toBe(0);
+    expect(await guard().getByRole("button", { name: "Delete" }).count()).toBe(0);
     expect(funnels()).toEqual(["Harbour funnel", "Second way"]);
   });
 

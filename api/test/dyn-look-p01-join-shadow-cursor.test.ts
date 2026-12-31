@@ -39,7 +39,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("from one shadow number 
       await page.goto("https://editor.invalid/admin/leadgen/quotes/61/edit?inspector=2#tab=templates");
       await page.locator('[data-template-view="settings"]').click();
       await page.locator('[data-insp-screen="part-defaults"]').click();
-      await page.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').click();
+      await page.locator('[data-insp-entry="part-defaults"] select[data-defaults-list]').selectOption({ label: "Answers" });
       await panel.locator("[data-look-kind-toggle]").click();
       await panel.locator("[data-look-tab-toggle]").first().waitFor();
       const box = panel.locator('[data-look-tab="box"]');

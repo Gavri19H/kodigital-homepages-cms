@@ -34,7 +34,7 @@ export const state = (p: Page) => p.evaluate(`(() => { const LINE = ${N(LINE)};
   if (open) {
     const buttons = [...root.querySelectorAll("button")].filter(b => drawn(b) && /^(Save rule|Cancel|Delete)$/.test(clean(b.innerText))), save = buttons.find(b => clean(b.innerText) === "Save rule");
     for (let x = save; x && x !== document.body && !panel; x = x.parentElement) { const c = getComputedStyle(x).backgroundColor; if (x.contains(name) && c !== "rgba(0, 0, 0, 0)" && c !== "transparent") panel = x; }
-    if (panel) out.panel = box(panel); if (save) out.save = box(save); if (buttons.length === 3) out.low = Math.max(...buttons.map(b => b.getBoundingClientRect().bottom));
+    if (panel) out.panel = box(panel); if (save) out.save = box(save); if (buttons.length === (document.getElementById("lg-frr-modal-title").textContent.trim() === "New rule" ? 2 : 3)) out.low = Math.max(...buttons.map(b => b.getBoundingClientRect().bottom));
     if (save) out.under = [...root.querySelectorAll("*")].filter(e => !e.closest("button, script, style, option") && own(e) && drawn(e) && e.getBoundingClientRect().top >= save.getBoundingClientRect().bottom - 1).map(e => clean(e.innerText)).join(" / ").slice(0, 200);
     const all = [...root.querySelectorAll("*")].filter(e => !e.closest("script, style, option, svg"));
     const head = all.find(e => own(e) === "Allowed URL" && drawn(e) && e.closest("summary, button, [role=button]")), fold = head && head.closest("summary, button, [role=button]");

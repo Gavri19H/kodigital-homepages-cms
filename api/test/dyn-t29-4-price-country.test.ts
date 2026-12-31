@@ -11,7 +11,7 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 async function country(page: Awaited<ReturnType<typeof screenPage>>) {
   const panel = page.tab.locator('[data-insp-entry]:visible');
   await panel.locator('[data-insp-tab-btn="Content"]').click();
-  const uk = panel.locator("fieldset").filter({ has: page.tab.locator("legend").filter({ hasText: '"UK"' }) });
+  const uk = panel.locator("fieldset").filter({ has: page.tab.locator("legend").filter({ hasText: /^UK$/ }) });
   return studioControl(uk.getByLabel("Price country", { exact: true })).reveal();
 }
 

@@ -126,7 +126,7 @@ describe.each(["saved", "inline"])("B7-5 · %s theme", kind => {
       const response = await admin.request(`/api/admin/leadgen/funnels/${FUNNEL}/theme`, { method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ theme_json: { ...(saved ? { theme_id: theme.id } : { version: 1 }), ...card.other, card_defaults: { background_role: "accent" } } }) }, e.bindings);
       expect(response.status, await response.text()).toBe(200);
-      expect(JSON.parse(e.read()).looks, "the card's save leaves the box's colour").toEqual(stored.looks);
+      expect(JSON.parse(e.read()).looks, "the card's save leaves the box's colour").toEqual(saved ? stored.looks : { ...stored.looks, question_card: { "box.fill.colour": "accent" } });
     };
     const steps = [cardBackground, () => e.panel("column", box)];
     const cardFirst = order === "card first";
@@ -135,7 +135,7 @@ describe.each(["saved", "inline"])("B7-5 · %s theme", kind => {
     // Alone, each draws as before: a box with a colour still shows through a card without a background of its own (X41).
     expect(await drawn(), "after the first").toEqual(cardFirst ? [{ card: none, box: none }, { card: accent, box: none }] : [{ card: none, box: blue }, { card: none, box: blue }]);
     await steps[1]!();
-    expect(JSON.parse(e.read())).toStrictEqual({ ...unchanged, card_defaults: { background_role: "accent" }, looks: { column: box } });
+    expect(JSON.parse(e.read())).toStrictEqual(saved ? { ...unchanged, card_defaults: { background_role: "accent" }, looks: { column: box } } : { ...unchanged, card_defaults: {}, looks: { column: box, question_card: { "box.fill.colour": "accent" } } });
     expect(await drawn(), "both").toEqual([{ card: none, box: blue }, { card: accent, box: blue }]);
   });
   it("keeps the same bytes on a second save", async () => {

@@ -201,14 +201,17 @@ for (const width of WIDTHS) {
       await s.send("PUT", `/funnels/${q.funnel}/frame`, { frame_config_json: { version: 1, template: "centered" } });
       const live = await visitor(s, "steps", width, { still: true });
       const chartsIn = "[data-lg-dyn-bars]";
-      const layout = (list: Locator) => list.evaluateAll(async (els: any[]) => {
-        await els[0].ownerDocument.fonts.ready;
-        return els.map(el => {
-          const shown = (key: string) => el.querySelector(key).checkVisibility({ checkVisibilityCSS: true });
-          return { number: shown("[data-lg-dyn-bar-value]"), tick: shown("[data-lg-dyn-bar-tick]"),
-            height: el.getBoundingClientRect().height };
+      const layout = async (list: Locator) => {
+        await list.nth(1).waitFor({ state: "attached" });
+        return list.evaluateAll(async (els: any[]) => {
+          await els[0].ownerDocument.fonts.ready;
+          return els.map(el => {
+            const shown = (key: string) => el.querySelector(key).checkVisibility({ checkVisibilityCSS: true });
+            return { number: shown("[data-lg-dyn-bar-value]"), tick: shown("[data-lg-dyn-bar-tick]"),
+              height: el.getBoundingClientRect().height };
+          });
         });
-      });
+      };
       const end = await layout(live.locator("[data-lg-section]:not([hidden]) " + chartsIn));
       expect(end.map(({ number, tick }) => [number, tick])).toEqual([[false, true], [false, true]]);
       const p = await editor(s, width);

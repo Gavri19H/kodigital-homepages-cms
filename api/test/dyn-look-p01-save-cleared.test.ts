@@ -176,7 +176,7 @@ it("B1d · clearing a required look saves the new-theme default", async () => {
   const chips = kind.locator(`[data-look-preset="${preset.control}"], ${folded}`);
   const picked = () => chips.locator('[data-look-chip][aria-pressed="true"]:visible').allTextContents();
   async function openSize() {
-    await page.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').click();
+    await page.locator('[data-insp-entry="part-defaults"] select[data-defaults-list]').selectOption({ label: "Answers" });
     await kind.locator("[data-look-kind-toggle]").click();
     await kind.locator('[data-look-tab-toggle="size"]').click();
     await chips.waitFor({ state: "visible" });

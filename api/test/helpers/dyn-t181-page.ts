@@ -119,7 +119,7 @@ export async function openTable(p: Page) {
   await there("The full answers table", visible(p, `${TABLE} [data-choice-field=label]`));
 }
 /** One box of ‘When picked, set’, by the answer's name over it and its own name. */
-export const setBox = (p: Page, answer: string, name: string) => visible(p, `${PANEL} fieldset`).filter({ has: p.locator("legend").filter({ hasText: new RegExp(`^\\s*"${answer}"\\s*$`) }) })
+export const setBox = (p: Page, answer: string, name: string) => visible(p, `${PANEL} fieldset`).filter({ has: p.locator("legend").filter({ hasText: new RegExp(`^\\s*${answer}\\s*$`) }) })
   .locator("label").filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }).locator("input");
 export async function typeOver(p: Page, box: Locator, words: string) {
   await press(p, box); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.press("Backspace"); await p.keyboard.type(words, { delay: 5 });

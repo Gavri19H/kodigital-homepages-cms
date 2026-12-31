@@ -48,7 +48,7 @@ export async function closeMores(page: Page) {
   await expect.poll(() => open.count()).toBe(0);
 }
 export async function addList(page: Page) {
-  await page.locator("button:visible").filter({ hasText: /^\s*Add price list\s*$/ }).click();
+  await page.locator("button:visible").filter({ hasText: /^\s*\+ Add price list\s*$/ }).click();
   await typeIn(page, box(page, "List name"), "Sale");
 }
 export async function coupon(page: Page, plan: string, id = "SALE1") {

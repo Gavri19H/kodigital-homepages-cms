@@ -51,7 +51,7 @@ export async function world436(kind = '') {
         delete d.slider_look.look; n.props.slider_type=kind;
       }
       if (e==="part-dropdown"&&kind==="search") n.type="SearchableDropdownQuestion";
-      if (e==="part-car"&&kind) {
+      if (e==="part-car"&&["cards","models","logo_tiles","buttons","dropdown","list_circles"].includes(kind)) {
         d.choice_look.car_look=kind==="cards"?"logo_tiles":kind==="models"?"buttons":kind;
         if(kind==="models") n.props.vehicle_asks="model";
       }

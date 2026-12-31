@@ -74,6 +74,8 @@ const CATALOGUE = generatedCatalogue.map(entry => {
     c.options?.some(option => option.label === "Take out of the row"));
   function extend(c: CatalogueControl): CatalogueControl[] {
     if (c.items) return [{ ...c, items: c.items.flatMap(extend) }];
+    if (["part-choice/style/answer-text-size", "part-picture-answers/style/answer-text-size", "part-picture-answers/style/tile-size"].includes(c.id) && c.options)
+      return [{ ...c, options: [{label: "Not set", isNew: false}, ...c.options] }];
     if (c.id === "theme-header/header/header-background") return [c, {
       ...c, id: counterColour, label: "Counter colour", drawn: "Theme: Text",
     }];
