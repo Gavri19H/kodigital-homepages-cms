@@ -85,7 +85,7 @@ describe.skipIf(!hasSqlite)("T253.1 What it sends, in two windows", () => {
       for (const [what, put, undo] of [
         ["LINE hidden", 'planted.style.visibility = "hidden"', 'planted.style.visibility = ""'],
         ["LINE twice", 'const e = planted.cloneNode(true); e.id = "second"; planted.after(e)', 'document.getElementById("second").remove()'],
-        ["a second message in the corner", 'window.showToast("Offer saved", "success")', 'document.querySelectorAll("#toast-container > *").forEach(e => e.remove())'],
+        ["a second message in the corner", 'window.showToast("Offer saved", "success")', 'document.querySelectorAll("#toast-container > *, [data-builder] > .toast-success").forEach(e => e.remove())'],
         ["a grey sentence beside Save", 'const s = document.querySelector("[data-insp-host-status]"); s.hidden = false; s.textContent = "Could not save: What it sends."', 'document.querySelector("[data-insp-host-status]").hidden = true'],
         ["LINE no alert", 'planted.removeAttribute("role")', 'planted.setAttribute("role", "alert")'],
       ] as const) {
