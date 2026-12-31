@@ -19,7 +19,7 @@ export const NINE = ["Amplitude", "Facebook", "Google Analytics", "Google Ads", 
 export const LINES = {
   refused: "Not saved. Try again.", unsure: "Save not confirmed. Try again.", other: "Changed in another window. Copy your change, reload, then save again.",
   https: "Enter an address that starts with https://.", header: "Header name: no spaces.",
-  keyRefused: "Key not saved. Try again.", keyUnsure: "Key not confirmed. Save it again.", older: "Not saved. Move this funnel to the new engine first.",
+  keyRefused: "Key not saved. Try again.", keyUnsure: "Key not confirmed. Save it again.", older: "Move to the new engine first.",
 };
 export const LONG = "W".repeat(60);
 export const TAG = "G-ZX98YU76TR";
