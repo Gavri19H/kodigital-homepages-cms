@@ -140,6 +140,7 @@ export const valueCanvasScript = String.raw`
           if (custom && comparison.gradient) add(box, 'div', 'data-p06-compare-shade');
           if (comparison.look !== 'side_by_side') {
             var handle = add(box, 'div', 'data-p06-compare-handle');
+            handle.setAttribute('data-lg-compare-handle', '');
             var knob = add(handle, 'span', 'aria-hidden', 'true');
             knob.textContent = '‹ ›';
             var colour = comparison.handle_colour;

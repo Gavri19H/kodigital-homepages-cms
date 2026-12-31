@@ -254,8 +254,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         box.appendChild(swatch);
       }
       box.appendChild(roles);
-      if (!studioPart || hex.value) box.appendChild(hex);
-      if (studioPart) hex.readOnly = true;
+      box.appendChild(hex);
       return box;
     }
     if (control.kind === "toggle" && !studioPart) {

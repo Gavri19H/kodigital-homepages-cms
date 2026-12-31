@@ -132,7 +132,7 @@ export async function world(width: number, given: Given, more: Obj[] = []): Prom
   } catch (e) { await stage.close(); throw e; }
 }
 export async function openText(w: World, qid = "p_text", tab = "Style") {
-  await w.page.locator(`[data-outline-qid="${qid}"] [data-outline-row]`).first().click(); await openTab(w.page, SIDE + " [role=tab], " + SIDE + " [data-insp-tab-btn]", tab); if (tab === "Style") await openFold(w.page); }
+  await w.page.locator(`[data-outline-qid="${qid}"] [data-outline-row]`).first().click(); await openTab(w.page, SIDE + " [role=tab], " + SIDE + " [data-insp-tab-btn]", tab); if (tab === "Style") await openFold(w.page, "Width and typography"); }
 export async function reload(w: World, qid = "p_text") { await w.page.reload(); await w.page.locator("[data-outline-current-section]").filter({ visible: true }).first().waitFor(); await settle(w.page); await openText(w, qid); }
 /** Waits until nothing is unsaved; the screen may load itself anew after a Save. */
 export const clean = (w: World): Promise<string> => dot(w.page, false, 5000).catch(async e => { if (!/context was destroyed/.test(String(e))) throw e;

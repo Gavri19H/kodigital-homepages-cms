@@ -797,6 +797,15 @@ ${v2 ? `        function showCaption(full, valueName) {
           if (typeof canvasSpans === 'function' && spansFor === canvasSpans) {
             chip.el.title = full;
             chip.el.style.cssText = 'display:inline;font:inherit;padding:0;border:none;background:rgba(37,99,235,.08)';
+            if (span.var === 'ready:today' && span.format === 'weekday') {
+              var meter = chip.el.cloneNode(false);
+              meter.style.cssText += ';position:absolute;visibility:hidden;white-space:nowrap';
+              meter.textContent = 'Wednesday';
+              chip.el.parentNode.appendChild(meter);
+              chip.el.style.display = 'inline-block';
+              chip.el.style.width = meter.getBoundingClientRect().width + 'px';
+              meter.remove();
+            }
             full = valueName || full;
           } else if (namesOnly) full = valueName || full;
           if (chip.el.textContent !== full) chip.el.textContent = full;
