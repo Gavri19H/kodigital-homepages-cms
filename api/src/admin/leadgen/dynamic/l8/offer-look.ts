@@ -109,7 +109,7 @@ body[data-area]:is(*,#l8-offer) :is(.admin-sidebar,.admin-nav) :is(.active,[aria
   & [data-p17-file-text], & input[type=datetime-local] {font:400 11.5px Inter,sans-serif!important;padding:6px 8px!important;border:1px solid #E1E6EE!important;border-radius:7px!important}
   & [data-l8-product] :is([name=count],[data-choice-bar]), & [data-l8-pricelist] input {height:30px!important;box-sizing:border-box}
   & [data-l8-product] details>.l8-actions{display:inline-flex;vertical-align:middle;gap:4px}
-  & [data-l8-product] details>.l8-actions button{padding-inline:6px}
+  & [data-l8-product] details>.l8-actions button{padding-inline:12px}
   & [data-l8-pricelist] summary{list-style:none}
   & [data-l8-pricelist] summary::before{display:none;content:none}
   & [data-l8-pricelist] summary::after{content:'▾';float:right;margin-left:auto}
