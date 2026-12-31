@@ -1,0 +1,26 @@
+diff --git a/api/src/admin/leadgen/builder-design.ts b/api/src/admin/leadgen/builder-design.ts
+index f4e4b6ea5..95ad5deec 100644
+--- a/api/src/admin/leadgen/builder-design.ts
++++ b/api/src/admin/leadgen/builder-design.ts
+@@ -2518,7 +2518,7 @@ ${panelPieces}
+ [data-builder] #lg-quote-editor [data-board-guard] .btn-danger:is(:hover,:active){border-color:var(--a-line);background:#fff;box-shadow:none}
+ [data-builder] #lg-quote-editor [data-board-guard][data-again] .btn-danger{color:var(--a-navy)}
+ [data-builder] #lg-quote-editor .lg-guard-name{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+-[data-header-save] :is([data-l1-save],[data-l7-save],[data-l11-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
++[data-header-save] :is([data-l1-save],[data-l7-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
+ [data-builder] #lg-quote-editor [data-funnel-settings] [data-engine-way]{display:table;margin:6px 0 0 auto!important;border:1px solid var(--a-line)!important;background:#fff;color:var(--a-navy)}
+ [data-builder] #lg-quote-editor [data-insp-entry=fn-board]:has(:is([data-insp-tab="Settings"],[data-insp-tab="Name"]):not([hidden])){display:flow-root;background:var(--a-bg)}
+ @media(max-width:900px){
+diff --git a/api/test/helpers/dyn-t142-page.ts b/api/test/helpers/dyn-t142-page.ts
+index 1ec8e00ee..9889461a8 100644
+--- a/api/test/helpers/dyn-t142-page.ts
++++ b/api/test/helpers/dyn-t142-page.ts
+@@ -259,7 +259,7 @@ export async function read(p: Page, which: Which, line: string): Promise<Reading
+       const b = left(e, e.matches(control) ? box(e.getBoundingClientRect()) : around(words(e).length ? words(e) : [e.getBoundingClientRect()]));
+       return b ? [{ e, b, name: text || clean(e.innerText) || clean(e.getAttribute("aria-label")) || e.tagName.toLowerCase() }] : [];
+     });
+-    const saves = painted.filter((x: any) => x.e.matches("button, [role=button]") && /^save( settings)?$/i.test(clean(x.e.innerText) || clean(x.e.getAttribute("aria-label"))));
++    const saves = painted.filter((x: any) => x.e.matches("button, [role=button]") && /^save( settings| data)?$/i.test(clean(x.e.innerText) || clean(x.e.getAttribute("aria-label"))));
+     const lines = units.filter(u => u.text === line).map(({ e }) => {
+       const rects = words(e), b = rects.length ? around(rects) : box(e.getBoundingClientRect());
+       let leaf = e; while (!own(leaf) && leaf.firstElementChild) leaf = leaf.firstElementChild;
