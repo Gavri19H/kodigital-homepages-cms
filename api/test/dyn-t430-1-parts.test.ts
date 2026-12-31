@@ -22,6 +22,8 @@ for (const width of widths) {
         const errors:string[]=[];
         for (const [name,value] of [["Number size","Huge"],["Exact number size",70],["Number size","Large"]] as const) {
           const r=TABLE.highlight!.find(x=>x.name===name)!;
+          await p.locator(`[data-outline-qid="${one.q}"] [data-outline-row]`).first().evaluate((e:any)=>e.click());
+          await p.locator(`[data-outline-qid="${one.q}"][data-outline-selected]`).first().waitFor({state:"attached"});
           await tab(p,r);
           await press(p,r,value);
           if(await p.locator("#lg-section-save").isEnabled()) await save(p);
@@ -55,6 +57,7 @@ for (const width of widths) {
       it(title(index===11?15:10,width)+" "+entry,async()=>{
         const e=await startEditor();
         try{
+          if(index===11){const card=structuredClone(e.part(entry));delete card.props.round_corners;e.setPart(entry,card);}
           await e.open(entry,width); await e.tab("Style");
           const style=e.page.locator(`[data-insp-entry="${entry}"] [data-insp-tab="Style"]`);
           await chooseElement(style,role);

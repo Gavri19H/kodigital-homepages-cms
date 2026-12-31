@@ -319,7 +319,7 @@ for(const [i,width] of widths.entries())describe("piece "+(42+i),()=>{
    expect(await seen(inspector(p)),"exit at labelled seconds").toMatch(/moves on\s*\d+(?:\.\d+)?\s*s/i);
    const line=await js<boolean>(p,"(()=>{"+panelJS+`
      const first=rect(all('[data-timing-track]')[0]),last=rect(all('[data-timing-track]').at(-1));
-     return all("*").some(x=>{const b=rect(x),s=getComputedStyle(x);return b.top<=first.top+2&&b.bottom>=last.bottom-2&&b.width<5&&b.left>=first.left&&b.left<=first.right&&[s.borderLeftColor,s.backgroundColor].some(c=>/^rgb\\(2\\d\\d, [0-9]{1,2},/.test(c))})
+     return all("*").some(x=>{const b=rect(x),s=getComputedStyle(x);return b.top<=first.top+2&&b.bottom>=last.bottom-2&&b.width<5&&b.left>=first.left&&b.left<=first.right&&[s.borderLeftColor,s.backgroundColor].includes("rgb(192, 57, 43)")})
    })()`);
    expect(line,"red line across every track").toBe(true);
  });

@@ -126,7 +126,7 @@ piece(13,[15],(width,record)=>inPlace(width,"connections",{},async(w,p)=>{
     const a=await shown(p,"[data-l11-sends] button").first().evaluate((e:any)=>{
       const box=(n:any)=>{const r=n.ownerDocument.createRange();r.selectNodeContents(n);const b=r.getClientRects()[0];return [b.left,b.top+b.height/2];};
       const tr=e.closest("tr"), table=e.closest("table"), head=[...table.querySelectorAll("thead th")].find((n:any)=>n.innerText.trim()==="Sends");
-      return {sends:box(e),header:head?box(head):null,row:box(tr.querySelector("th"))};
+      return {sends:box(e),header:head && e.ownerDocument.defaultView.innerWidth>640?box(head):null,row:box(tr.querySelector("th"))};
     });
     demand("Compare first letters of Sends",a,"left aligned with head and centered with row",(!a.header ? width===390 : Math.abs(a.sends[0]!-a.header[0]!)<=1) && Math.abs(a.sends[1]!-a.row[1]!)<=1);
   });

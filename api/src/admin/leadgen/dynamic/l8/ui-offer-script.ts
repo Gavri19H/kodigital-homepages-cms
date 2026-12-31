@@ -837,7 +837,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
         noteId = 'l8-issue-' + index;
         note = document.createElement('span');
         note.setAttribute('id', noteId);
-        ${searchIds ? "" : "note.setAttribute('role', 'alert'); "}note.className = 'form-error l8-issue';
+        note.setAttribute('role', 'alert'); note.className = 'form-error l8-issue';
         ${searchIds ? `var label = target.closest('label');
         if (label) {
           // Both prices share one row. Keep their messages below the pair.
@@ -861,7 +861,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
       ${searchIds ? "if (!first) { first = note; firstTarget = target; }" : "if (!first) first = isControl ? target : note;"}
     });${searchIds ? "\n    if (first) placeIssue(firstTarget, first);\n    if (hosted) return;" : ""}
     status.setAttribute('role', 'alert'); status.classList.add('form-error');
-    status.textContent = ${newOffer ? "first ? '' : " : ""}summary.join(' ');
+    status.textContent = summary.join(' ');
     ${searchIds ? "if (!first) status" : "(first || status)"}.scrollIntoView({ block: 'center' });
   }
 
