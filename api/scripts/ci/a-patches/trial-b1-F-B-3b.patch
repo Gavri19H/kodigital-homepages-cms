@@ -1,0 +1,10 @@
+--- a/api/src/admin/leadgen/inspector/widgets/ai-pictures.ts
++++ b/api/src/admin/leadgen/inspector/widgets/ai-pictures.ts
+@@ -1139,6 +1139,7 @@
+       form.many = all;
+       pressed(one, !all);
+       pressed(many, all);
++      if (available) loadStyles(form);
+       variation.textContent = '';
+       if (all) {
+         option(variation, 'label', 'The answer: ' + form.choices.map(label).join(', '));

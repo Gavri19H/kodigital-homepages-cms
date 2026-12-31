@@ -1,0 +1,11 @@
+--- a/api/test/dyn-t424-1-frame.test.ts
++++ b/api/test/dyn-t424-1-frame.test.ts
+@@ -92,6 +92,8 @@
+             const logo=page.locator('select[data-frame-key="header.logo_source"]:visible').first();
+             const original=await logo.inputValue();
+             await logo.selectOption("manual");
++            await page.waitForTimeout(1500);
++            console.log("PROBE "+await page.evaluate(`(()=>{const L=[...document.querySelectorAll('[data-frame-key="header.logo_source"]')],F=[...document.querySelectorAll('[data-frame-key="header.logo_media_id"]')];const up=e=>{const o=[];for(let x=e,i=0;x&&i<6;x=x.parentElement,i++)o.push(x.tagName+'.'+x.className+(x.hidden?'[hidden]':'')+':'+getComputedStyle(x).display);return o.join(' < ')};return JSON.stringify({src:L.map(e=>[e.value,up(e),(e.closest('.form-group')||e).nextElementSibling?.outerHTML.slice(0,160)]),file:F.map(up)},null,1)})()`));
+             const file=page.locator('[data-media-field]:visible:has([data-frame-key="header.logo_media_id"]) button:visible').first();
+             await file.waitFor();
+             if(await file.isEnabled())fields.push("Logo file");
