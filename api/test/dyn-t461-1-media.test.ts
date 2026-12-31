@@ -12,7 +12,7 @@ describe("piece 13",()=>{
     await select(p,one,"Content");
     await put(p,"Show","Video");
     await quiet(p);
-    const button=p.locator(panel).getByRole("button",{name:"Choose video",exact:true,includeHidden:true});
+    const button=p.locator(panel).getByRole("button",{name:"Choose video",exact:true,includeHidden:true}).and(p.locator("button:not([hidden], [hidden] *, [aria-hidden=true] *)"));
     const depths=await button.evaluateAll((buttons:any[])=>buttons.map(b=>{
       let n=0;
       for(let a=b.parentElement;a;a=a.parentElement) if(a.matches("details:not([open])")) n++;

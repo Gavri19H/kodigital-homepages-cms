@@ -132,7 +132,7 @@ for(const width of widths){
       await tab(p,"Who gets it"); const root=panel(p);
       await root.getByRole("button",{name:/Add region rule/i}).click();
       const sel=visible(root,'[data-rule-field="action"]').last();
-      await sel.selectOption({label:"Block"}); await settle(p);
+      await sel.selectOption({label:"Block these regions"}); await settle(p);
       const result=await sel.evaluate((e:any)=>{
         const s=(globalThis as any).getComputedStyle(e), c=e.ownerDocument.createElement("canvas").getContext("2d");c.font=s.font;
         return {free:e.clientWidth-parseFloat(s.paddingLeft)-Math.max(20,parseFloat(s.paddingRight)),need:c.measureText(e.selectedOptions[0].text).width};
@@ -145,7 +145,7 @@ for(const width of widths){
         await fill(d,"Fixed price (bid)","");
         await tab(d.p,"Who gets it");await panel(d.p).getByRole("button",{name:/Add region rule/i}).click();
         const row=visible(panel(d.p),"[data-region-rule]").last();
-        await row.locator('[data-rule-field="action"]').selectOption({label:"Block"});
+        await row.locator('[data-rule-field="action"]').selectOption({label:"Block these regions"});
         await press(d,"Save");
         await r.try("first Save",async()=>{
           const a=await nearby(await box(d,"Fixed price (bid)"));await tab(d.p,"Who gets it");

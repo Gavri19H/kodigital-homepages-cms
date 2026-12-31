@@ -8,7 +8,7 @@ import {startT08} from "./helpers/dyn-t437-visit";
 describe("piece 10",()=>{
   for(const width of [390,1280] as const)it("T437.1-3 P09:R7-277 drag a peek slide while the first picture loads "+width,()=>alone("part-slides",async(w,one)=>{
     const {s}=w;
-    const last=s.db.prepare("SELECT s.public_id id FROM leadgen_funnel_page_slots x JOIN leadgen_sections s ON s.id=x.section_id JOIN leadgen_funnel_pages p ON p.id=x.page_id JOIN leadgen_funnel_variants v ON v.id=p.variant_id JOIN leadgen_funnels f ON f.id=v.funnel_id WHERE f.public_id=? AND s.public_id<>? ORDER BY p.id DESC LIMIT 1").get(one.funnel,one.id) as Obj;
+    const last=s.db.prepare("SELECT s.public_id id FROM leadgen_funnel_variant_sections x JOIN leadgen_sections s ON s.id=x.section_id JOIN leadgen_funnel_pages p ON p.id=x.page_id JOIN leadgen_funnel_variants v ON v.id=p.variant_id JOIN leadgen_funnels f ON f.id=v.funnel_id WHERE f.public_id=? AND s.public_id<>? ORDER BY p.id DESC LIMIT 1").get(one.funnel,one.id) as Obj;
     for(const [id,name] of [[one.id,"first"],[last.id,"next"]] as const){
       const path="/sections/"+id,body=(await s.send("GET",path)).content_json;
       if(name==="first"){

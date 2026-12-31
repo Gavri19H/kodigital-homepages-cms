@@ -141,7 +141,7 @@ export async function plantedTwo(w: World, name: string, said: string, screen: s
 }
 /** A second list, named Extra, below Sale. */
 export async function addExtra(page: Page) {
-  await page.locator("button:visible").filter({ hasText: /^\s*Add price list\s*$/ }).click();
+  await page.locator("button:visible").filter({ hasText: /^\s*\+ Add price list\s*$/ }).click();
   await typeIn(page, box(page, "List name", 1), "Extra");
 }
 /** Opens the More of a box and types into it. */
