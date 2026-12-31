@@ -353,7 +353,7 @@ async function trial(width:Width,what:Action,how:"Cancel"|"Escape"|"twice"|"refu
     const heading=p.locator("[data-t229-title]").last();
     r.check(what,text.slice(0,140),"title and one short line",await heading.isVisible() && await line.isVisible() &&
       await line.evaluate((e:any)=>{const d=e.ownerDocument,r=d.createRange();r.selectNodeContents(e);return new Set(Array.from(r.getClientRects(),(b:any)=>Math.round(b.top))).size===1;}));
-    const lines=text.split(/\n/).filter(Boolean);
+    const lines=[await heading.innerText(),await line.innerText(),...await card.getByRole("button").allInnerTexts()].map(s=>s.trim()).filter(Boolean);
     r.check(what,lines,"title, short explanation, Cancel and action",lines.length>=4 && lines.includes("Cancel"));
     if(expected.length>5) {
       const scroll=await card.evaluate((e:any)=>[e,...e.querySelectorAll("*")].some(x=>x.scrollHeight>x.clientHeight+1 && /auto|scroll/.test(e.ownerDocument.defaultView.getComputedStyle(x).overflowY)));
