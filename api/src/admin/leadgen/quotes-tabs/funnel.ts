@@ -10091,7 +10091,8 @@ function boardPlacementScript(): string {
     var actions = '[data-add-page],[data-add-section],[data-page-kebab],[data-page-grip],[data-chip-kebab],[data-chip-grip]';
     shell.querySelectorAll('[data-lib-card],[data-funnel-body] :is(' + actions + ')').forEach(function (el) {
       // A failed read leaves the previous activity's sections here until Reload.
-      disableBoardControl(el, busy || window.__lgBoardOld && el.matches('[data-add-section],[data-lib-card]'));
+      el.toggleAttribute('inert', !!window.__lgBoardOld);
+      disableBoardControl(el, busy || window.__lgBoardOld);
     });
     shell.querySelectorAll('[data-add-shared-section]').forEach(function (el) { disableBoardControl(el, activityBusy || window.__lgBoardOld); });
     board.querySelectorAll('[data-funnel-col]').forEach(syncRename);
