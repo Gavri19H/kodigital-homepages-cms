@@ -5942,7 +5942,7 @@ ${builder ? `    if (input.disabled || input.readOnly) { return; }
 ${builder ? `        var field = lastParseInput.closest('.lg-parse-row').getAttribute('data-parse-field');
         // A fixed price is read from the response root, list or no list, and
         // takes the first usable piece: the reply goes before a plain text.
-        if (fixedStored || fixedPrice()) {
+        if (fixedStored && fixedPrice()) {
           var pieces = splitPaths(lastParseInput.value, true, field).map(trimStr).filter(Boolean);
           var at = 0;
           while (at < pieces.length && REPLY_PIECE.test(pieces[at])) { at++; }
@@ -6113,7 +6113,7 @@ ${builder ? `      // As Save does: a version on its way is waited for before an
           return;
         }
       }
-      var built = buildParseConfig(${builder ? "fixedStored || fixedPrice()" : ""});
+      var built = buildParseConfig(${builder ? "fixedStored" : ""});
       if (built.mapped === 0) {
         renderParserSaveErrors([{ message: 'Map at least one canonical Carrier field before saving (\\u00a711.7).' }]);
         return;

@@ -21,6 +21,8 @@ for(const width of [375,390,1280]) describe("piece "+(width===375?8:width===390?
   };
   it("T434.1-10 P08:R7-265 jump links clear the header "+width,async()=>{
     const p=w.page;
+    await p.goto(new URL("/admin/leadgen/themes",w.edit).href);
+    await p.locator(".tm-jumps").waitFor({state:"visible"});
     const problems:string[]=[];
     for(const id of ["colours","type","shapes"]){
       const a=p.locator('a[href="#tm-panel-'+id+'"]:visible').first();

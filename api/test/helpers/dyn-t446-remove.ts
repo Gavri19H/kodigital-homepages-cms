@@ -108,7 +108,7 @@ async function fix(p: Page, keyboard = false) {
   expect(await note(p).innerText()).toMatch(/Kept for an answer that is gone.*mood_swings/);
   expect(await style(p).getAttribute("aria-selected")).toBe("true");
   expect(await group(p).getAttribute("open")).not.toBeNull();
-  expect(await group(p).locator("summary").first().innerText()).toContain("Pictures and icons on the answers");
+  expect(await group(p).locator("summary").first().innerText()).toContain("Answer pictures");
 }
 
 export async function removeLeftover(width:number){

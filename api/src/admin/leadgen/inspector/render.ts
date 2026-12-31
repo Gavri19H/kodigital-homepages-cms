@@ -184,6 +184,7 @@ function selectOptions(control: CatalogueControl, source: Binding | undefined, c
 // Catalogue labels include parenthetical author notes. Store keys, option
 // values and action captions stay unchanged when shortening the field name.
 const shortLabels: Record<string, string> = {
+  "Ready to go live?": "Launch checks",
   "Look for the whole funnel": FUNNEL_LOOK_HEADING,
   "Show (today’s status and type filters, as chips)": "Show",
   "Count this screen in the progress (same as this screen being in a progress step)": "Include in progress",

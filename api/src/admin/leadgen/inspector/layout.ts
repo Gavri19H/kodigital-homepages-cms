@@ -890,7 +890,7 @@ ${choiceBarScript}    function shape(group) {
         var text = field.getAttribute('aria-label');
         var name = Object.hasOwn(names, text) ? names[text] :
           field.closest('div[data-insp-list]') && /^(Text|Picture|Title|Tab|Stays|Icon) [0-9]+$/.test(text) ? text : '';
-        if (!name || field.closest('label') || field.closest('[data-studio-colour],[data-look-control=colour]')) return;
+        if (!name || !field.isConnected || field.closest('label') || field.closest('[data-studio-colour],[data-look-control=colour]')) return;
         var label = field.studioFieldName;
         if (label && label.isConnected) {
           if (label.textContent !== name) label.textContent = name;

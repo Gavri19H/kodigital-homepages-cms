@@ -192,7 +192,7 @@ export function renderOneTap(
       ...runtime,
       payment: {
         mount(child, request, callbacks) {
-          Object.defineProperty(request, "revisedAddon", { value: revisedAddon, configurable: true });
+          Object.defineProperty(request, "revisedAddon", { value: revisedAddon, configurable: true, enumerable: true });
           provider.mount(child, request, {
             success(result: PaymentSuccess) {
               receipt = { ...result, addonName: result.addonName ?? product!.name };

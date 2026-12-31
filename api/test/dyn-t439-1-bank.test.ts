@@ -13,6 +13,9 @@ async function bank(width: number) {
   await c.quiet();
   const address = c.decide(buyer.payment);
   async function back(w: Window = buyer) {
+    // Isolate attempt age in this in-memory fixture only. Keep the bank and schedule clock advanced.
+    c.db.prepare("UPDATE leadgen_dyn_pay_attempts SET created_at = ? WHERE provider = 'stripe' AND kind = 'plan'")
+      .run(new Date().toISOString().slice(0, 19).replace("T", " "));
     await c.setClock(w);
     await w.page.goto(address);
     await c.quiet();
