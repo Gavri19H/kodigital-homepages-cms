@@ -1641,6 +1641,7 @@ ${slotWindow} [for=lg-ruled-default-select]{display:block;margin-bottom:3px}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-foot .lg-qr-error{flex:0 0 100%;--refusal-gap:0px}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-foot .btn{padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-foot .btn-primary{border-color:var(--a-navy)}
+[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-foot [data-qr-remove]{color:#C0392B}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal :is(select,input:not([type=checkbox],[type=hidden])){width:100%;min-width:0;height:30px;min-height:0;margin:0;padding:6px 8px;border:1px solid #E1E6EE;border-radius:7px;font:400 11.5px/16px var(--a-font)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal select{padding-right:22px}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal [aria-invalid=true]{border-color:#C0392B}
