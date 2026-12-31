@@ -89,7 +89,7 @@ export async function wait<T>(read: () => Promise<T>, right: (v: T) => boolean, 
 const at = (p: Page, id: string) => p.locator(`[data-t304-at="${id}"]`);
 
 export async function openFold(p: Page, name = "Size") {
-  await js(p, EYES); const id = await js<string>(p, `(e => e ? T304.tag(e) : "")(T304.heads().find(e => T304.text(e).replace(/[^\\p{L} ]/gu, "").trim() === ${N(name)}))`); if (!id) throw new Error("no fold " + name);
+  await js(p, EYES); const id = await js<string>(p, `(e => e ? T304.tag(e) : "")(T304.heads().find(e => T304.text(e).replace(/[^\\p{L} ]/gu, "").trim() === ${N(name)} || (${N(name)} === "Size" && T304.text(e) === "Width and typography")))`); if (!id) throw new Error("no fold " + name);
   const open = () => js<boolean>(p, `(e => e.getAttribute("aria-expanded") === "true" || !!e.closest("details")?.open)(document.querySelector('[data-t304-at="${id}"]'))`);
   if (!await open()) await at(p, id).click(); if (!await wait(open, Boolean)) throw new Error("the fold " + name + " doesn't open"); await settle(p); }
 export async function pick(p: Page, name: string, choice: string) {
@@ -132,7 +132,7 @@ export async function world(width: number, given: Given, more: Obj[] = []): Prom
   } catch (e) { await stage.close(); throw e; }
 }
 export async function openText(w: World, qid = "p_text", tab = "Style") {
-  await w.page.locator(`[data-outline-qid="${qid}"] [data-outline-row]`).first().click(); await openTab(w.page, SIDE + " [role=tab], " + SIDE + " [data-insp-tab-btn]", tab); if (tab === "Style") await openFold(w.page); }
+  await w.page.locator(`[data-outline-qid="${qid}"] [data-outline-row]`).first().click(); await openTab(w.page, SIDE + " [role=tab], " + SIDE + " [data-insp-tab-btn]", tab); if (tab === "Style") await openFold(w.page, "Width and typography"); }
 export async function reload(w: World, qid = "p_text") { await w.page.reload(); await w.page.locator("[data-outline-current-section]").filter({ visible: true }).first().waitFor(); await settle(w.page); await openText(w, qid); }
 /** Waits until nothing is unsaved; the screen may load itself anew after a Save. */
 export const clean = (w: World): Promise<string> => dot(w.page, false, 5000).catch(async e => { if (!/context was destroyed/.test(String(e))) throw e;

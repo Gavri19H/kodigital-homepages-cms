@@ -9,7 +9,7 @@ type Rule = (typeof RULES)[number];
 type Part = "head" | "menu" | "dialog" | "settings" | "name";
 interface Screen { name: string; part: Part; world?: Options; funnel?: string; do?: (w: World) => Promise<unknown>; line?: string }
 const ask = async (w: World, name = "West") => { await item(w, "Delete", name); if (!await until(w.page, () => js<boolean>(w.page, "!!T133.dialog()"), Boolean, 6000)) throw new Error("no question; there stands: " + await there(w.page)); await w.page.waitForTimeout(400); };
-const refuse = async (w: World, name?: string) => { await ask(w, name); await press(w.page, /^Delete for good$/, "T133.dialog()"); };
+const refuse = async (w: World, name?: string) => { await ask(w, name); await press(w.page, /^Delete$/, "T133.dialog()"); };
 const N = "T133.name()";
 const SCREENS: Screen[] = [
   { name: "screens-funnel", part: "head", world: { versions: true } }, { name: "screens-actions", part: "menu", do: w => openMenu(w) }, { name: "screens-delete", part: "dialog", do: w => ask(w) },

@@ -53,7 +53,7 @@ async function more(at: Locator) {
 }
 async function add(p: Page) {
   await tab(p, "Prices");
-  await (await byName(p, "Add price list")).click();
+  await (await byName(p, "+ Add price list")).click();
   await prices(p).waitFor();
   await settle(p);
 }
@@ -258,7 +258,7 @@ async function design(p: Page, screen: Screen, state = "") {
   const id = screen === "offer-id-check";
   const area = id ? head : root;
   const region = { root: area, panelSpacing: !id, tables: !id, tabs: await visibleWords(p.locator(area + " [role=tab]:visible")) };
-  const anchor = id ? saleRow(p) : screen === "offer-plan-more" ? product(p) : state === "empty" ? await byName(p,"Add price list") : nameBox(p);
+  const anchor = id ? saleRow(p) : screen === "offer-plan-more" ? product(p) : state === "empty" ? await byName(p,"+ Add price list") : nameBox(p);
   await toTop(anchor);
   if (id) await anchor.scrollIntoViewIfNeeded();
   await settle(p); await picture(p,file); await toTop(anchor);
@@ -441,7 +441,7 @@ for (const width of [390,1280] as const) describe(width + "px", () => {
     await add(p);
     await nameBox(p).fill("Summer ".repeat(11) + "end");
     for (let i=2; i<=7; i++) {
-      await (await byName(p,"Add price list")).click();
+      await (await byName(p,"+ Add price list")).click();
       const next = prices(p).nth(i-1).locator("[name=list_name]:visible");
       await next.waitFor(); await next.fill("Sale " + i);
     }

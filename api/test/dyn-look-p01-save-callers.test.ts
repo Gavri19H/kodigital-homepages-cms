@@ -294,7 +294,7 @@ it("B6 · one theme panel Save draws the button fill on the visitor page at 390 
 
   const url = editor + "/admin/leadgen/themes?embed=1&theme=" + encodeURIComponent(id) + "&screen=part-defaults";
   expect((await page.goto(url))?.status()).toBe(200);
-  await page.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').click();
+  await page.locator('[data-insp-entry="part-defaults"] select[data-defaults-list]').selectOption({ label: "Answers" });
   const button = page.locator('[data-look-kind="button"]');
   await button.locator("[data-look-kind-toggle]").click();
   await button.locator('[data-look-tab-toggle="box"]').click();

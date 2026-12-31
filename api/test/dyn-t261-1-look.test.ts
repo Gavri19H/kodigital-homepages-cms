@@ -52,7 +52,7 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
     await s.tall("offer-new-more");
     const state = { ...STATE.NEW, need: [...STATE.NEW.need, "remove"] };
     await holds(s, "NEW More", state);
-    await s.pressable("Add product").click(); await s.pressable("Add price list").click(); await s.rest();
+    await s.pressable("Add product").click(); await s.pressable("+ Add price list").click(); await s.rest();
     expect(await s.page.locator("[data-l8-product]:visible").count(), "SET-UP: two products").toBe(2);
     await s.tall("FULLEST-new");
     await holds(s, "NEW fullest", state);

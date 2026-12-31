@@ -111,7 +111,7 @@ for (const [source, theme, shape] of [
   ["selected rule", undefined, "side_drawer"],
   ["theme shape", { dyn: { popups: { shape: "side_drawer" } } }, undefined],
   ["theme shape despite a refused popup variant", {
-    dyn: { popups: { shape: "side_drawer" } }, looks: { popup: { "place.variant": "card" } },
+    dyn: { popups: { shape: "side_drawer" } }, looks: { popup: { "place.variant": "unknown_shape" } },
   }, undefined],
 ] as const) {
   it.each(widths)(`draws the drawer from the ${source} at %i px and preserves the rule override`, async width => {

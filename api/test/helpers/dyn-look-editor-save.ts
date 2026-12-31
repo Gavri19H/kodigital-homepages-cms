@@ -442,7 +442,8 @@ const MEASURE = `async arg => {
     return m;
   });
   // As drawn (before any state is entered): whether the element already shows one of its states (a named step on).
-  const matches = (el, list) => list.split(",").some(p => { try { return p.trim() !== "" && el.matches(p.trim()); } catch { return false; } });
+  const splitStates = ${splitSelectorList};
+  const matches = (el, list) => splitStates(list).some(p => { try { return p.trim() !== "" && el.matches(p.trim()); } catch { return false; } });
   const drawnIn = els.map(({ el, e }) => Object.values(e.states || {}).some(list => matches(el, list)));
   const drawnInArg = els.map(({ el, e }) => Boolean(arg.state) && matches(el, e.states && e.states[arg.state] || ""));
   const placeDraws = drawnInArg.some(Boolean);
@@ -451,7 +452,7 @@ const MEASURE = `async arg => {
   const undo = [];
   if (arg.state && arg.qid && base.length && showScreen(base[0].n)) undo.push(screenBack);
   if (arg.state && !placeDraws) for (const { el, e } of els) {
-    const parts = (e.states && e.states[arg.state] || "").split(",").map(p => p.trim()).filter(Boolean);
+    const parts = splitStates(e.states && e.states[arg.state] || "");
     for (const part of parts) {
       const last = part.split(/\\s*[>+~]\\s*|\\s+/).filter(Boolean).pop() || "";
       const added = [];
@@ -473,7 +474,7 @@ const MEASURE = `async arg => {
     const pattern = e.states && e.states[arg.state] || "";
     if (!(placeDraws ? drawnInArg[n] : matches(el, pattern))) return { ...base[n], inState: false };
     // The picked marker is meaningful only in a verified state reading.
-    const only = { n: base[n].n, pseudo: "", parts: pattern.split(",").map(p => p.trim()).filter(Boolean) };
+    const only = { n: base[n].n, pseudo: "", parts: splitStates(pattern) };
     const [active] = read({ ...arg.reader, only });
     if (!active) throw new Error("Check 7 lost the " + arg.state + " state of " + e.selector);
     return { ...active, inState: true };

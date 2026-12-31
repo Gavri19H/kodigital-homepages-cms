@@ -128,7 +128,7 @@ describe("piece 12",()=>{
       const one=await stage.section("Passphrase",[
         {type:"QuestionHeadline",question_id:"title",props:{text:"Choose a passphrase"}},
         {type:"FreeTextQuestion",question_id:"part_password",question_key:"password",internal_field:"stored_pin",answer_type:"string",
-          required:true,props:{label:"Passphrase",dyn:{hidden_typing:{min_length:4}}}},
+          required:false,props:{label:"Passphrase",dyn:{secret:true,hidden_typing:{min_length:4}}}},
         {type:"ContinueButton",question_id:"go",props:{label:"Continue"}}],{vertical:"life"});
       const quote=await stage.send("POST","/quotes",{quote_name:"Spring",activity:"quote_funnel",verticals:["life"],status:"draft"});
       const id=quote.public_id;

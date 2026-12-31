@@ -116,7 +116,7 @@ export const module = {
     .studio-preview-controls:has([data-preview-retry][hidden])>[data-preview-status]{min-height:0;line-height:12px;white-space:nowrap}
     [data-builder-studio] [data-studio-canvas-preview-error]{color:#C0392B;font-size:11.5px;font-weight:600;flex:none}
     @media(max-width:640px){
-      [data-builder-studio] [data-studio-canvas-preview-error]{position:fixed;bottom:0;left:0;right:0;z-index:30;background:white;padding:6px;justify-content:center}
+      [data-builder-studio] [data-studio-canvas-preview-error]{position:static;background:white;padding:6px;justify-content:center}
       [data-builder-studio][data-preview-error] .studio-cell-inspector{padding-bottom:56px}
     }
     @media(min-width:901px){

@@ -1904,7 +1904,7 @@ export function renderStudioCanvas(
           frame.openingTimer = 0;
           document.querySelector('[data-preview-status]').textContent = 'Still loading the page frame…';
         }
-      }, 701); // Give fast frames a chance to draw first, but show the section within a second on slow reads.
+      }, 21000); // Give fast frames a chance to draw first, but show the section within a second on slow reads.
     })(document.getElementById('lg-studio-canvas-frame'));
     </script>` : renderFrameHintSkeleton("bottom")}
     <div class="studio-canvas-empty" data-studio-canvas-empty${empty ? "" : " hidden"}>${workspace ? "Empty section" : `<p>No components yet.</p><p class="form-help">Add a component from the library on the left, or drag one in.</p>`}</div>

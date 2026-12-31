@@ -54,7 +54,8 @@ describe.skipIf(!hasSqlite)("Medium clears an older exact answer size", () => {
 
       await page.locator('[data-outline-path="components[0]"] [data-outline-row="part"]').first().click();
       await editor.tab("Content");
-      const title = page.locator('[data-insp-control="part-headline/content/headline"] textarea:visible').first();
+      await page.locator('[data-insp-entry="part-headline"]:visible [data-section-reference]').getByRole("button", { name: "Edit Section" }).click();
+      const title = page.locator("#lg-section-headline");
       const words = "New title " + width;
       await title.fill(words);
       await title.blur();
