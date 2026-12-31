@@ -1,0 +1,13 @@
+diff --git a/api/src/admin/leadgen/ui-payload-builder.ts b/api/src/admin/leadgen/ui-payload-builder.ts
+index 7c5dde8e6..1b745daa0 100644
+--- a/api/src/admin/leadgen/ui-payload-builder.ts
++++ b/api/src/admin/leadgen/ui-payload-builder.ts
+@@ -5942,7 +5942,7 @@ ${builder ? `    if (input.disabled || input.readOnly) { return; }
+ ${builder ? `        var field = lastParseInput.closest('.lg-parse-row').getAttribute('data-parse-field');
+         // A fixed price is read from the response root, list or no list, and
+         // takes the first usable piece: the reply goes before a plain text.
+-        if (fixedStored || fixedPrice()) {
++        if (fixedStored && fixedPrice()) {
+           var pieces = splitPaths(lastParseInput.value, true, field).map(trimStr).filter(Boolean);
+           var at = 0;
+           while (at < pieces.length && REPLY_PIECE.test(pieces[at])) { at++; }

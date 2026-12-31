@@ -1,0 +1,11 @@
+--- a/api/src/admin/leadgen/quotes-tabs/themes.ts
++++ b/api/src/admin/leadgen/quotes-tabs/themes.ts
+@@ -2087,7 +2087,7 @@
+     `<div class="lg-set"><span class="form-label">${escapeHtml(label)}</span>${renderRoleStrip(key)}</div>`;
+   const colour = (r: (typeof ROLE_META)[number]): string => `<div class="lg-set" data-theme-role="${escapeHtml(r.role)}">
+     <span class="form-label" id="lg-colour-${escapeHtml(r.role)}">${escapeHtml(COLOUR_NAMES[r.role]!)}</span>
+-    <details class="lg-pick lg-theme-edit"><summary class="lg-pick-box" aria-haspopup="dialog" aria-labelledby="lg-colour-${escapeHtml(r.role)} lg-colour-says-${escapeHtml(r.role)}" title="Used by: ${escapeHtml(r.used_by)}" aria-description="Used by: ${escapeHtml(r.used_by)}"><span class="lg-pick-dot" data-role-swatch aria-hidden="true"></span><span class="lg-pick-says" id="lg-colour-says-${escapeHtml(r.role)}" data-role-source>Base design</span><button type="button" aria-label="Exact colour" data-exact-colour>⋯</button></summary>
++    <details class="lg-pick lg-theme-edit"><summary class="lg-pick-box" aria-haspopup="dialog" aria-labelledby="lg-colour-${escapeHtml(r.role)} lg-colour-says-${escapeHtml(r.role)}" title="Used by: ${escapeHtml(r.used_by)}" aria-description="Used by: ${escapeHtml(r.used_by)}"><span class="lg-pick-dot" data-role-swatch aria-hidden="true"></span><span class="lg-pick-says" id="lg-colour-says-${escapeHtml(r.role)}" data-role-source>Base design</span></summary>
+       <div class="lg-pick-menu" role="dialog" aria-label="${escapeHtml(COLOUR_NAMES[r.role]!)}">
+         ${renderRoleStrip(`palette.${r.role}`)}
+         ${renderHarmonyRow(r.role)}

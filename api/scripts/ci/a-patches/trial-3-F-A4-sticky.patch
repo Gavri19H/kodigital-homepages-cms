@@ -1,0 +1,11 @@
+--- a/api/src/admin/leadgen/builder-design.ts
++++ b/api/src/admin/leadgen/builder-design.ts
+@@ -903,7 +903,7 @@
+  [data-builder] .tm-topbar-v2.builder-head{gap:4px;padding-inline:6px}
+  [data-builder] .tm-topbar-v2 [data-builder-devices] button{padding-inline:5px}
+  [data-builder] .tm-topbar-v2 .builder-spacer{display:none}
+- [data-lg-editor=quote][data-lg-editor] [data-builder] #lg-quote-editor .lg-editor-head{position:sticky;top:0;z-index:51;background:white}
++ [data-lg-editor=quote][data-lg-editor] [data-builder] #lg-quote-editor .lg-editor-head{position:static;background:white}
+ }
+ [data-builder] #lg-quote-editor :is([data-l6-no-steps],[data-numbered-label],#lg-tpl-progress-numbered-note,[data-font-note]):not([hidden]),
+ [data-builder] .builder-theme [data-font-note]{display:block;font:400 11.5px/1.45 var(--a-font);margin:6px 0 0;padding:0;border:0;background:none;color:var(--a-muted)}

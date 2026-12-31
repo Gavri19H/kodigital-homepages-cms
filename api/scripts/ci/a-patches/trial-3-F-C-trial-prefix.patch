@@ -1,0 +1,13 @@
+diff --git a/api/test/helpers/dyn-t48-shop.ts b/api/test/helpers/dyn-t48-shop.ts
+index eb6a4402b..99eec1697 100644
+--- a/api/test/helpers/dyn-t48-shop.ts
++++ b/api/test/helpers/dyn-t48-shop.ts
+@@ -112,7 +112,7 @@ function takeNotes({ names, thanks }: { names: string[][]; thanks: string }) {
+       payable: pays.some((el: Any) => !el.disabled && el.getAttribute("aria-disabled") !== "true" && !el.closest("[inert]") && g.getComputedStyle(el).pointerEvents !== "none"),
+       retry: [...doc.querySelectorAll("button")].some((el: Any) => seen(el) && !el.disabled && /^(try again|retry)$/i.test(el.innerText.trim())),
+       bought: text.includes(thanks), picked: names.find(([, name]) => picked?.innerText.includes(name))?.[0] ?? "",
+-      line: text.find(line => line.startsWith("Renews at")) ?? "",
++      line: text.map(line => line.replace(/^7 days free\. /, "")).find(line => line.startsWith("Renews at")) ?? "",
+       crossed: crossed.filter((el: Any) => { for (let at = el; at; at = at.parentElement) if (g.getComputedStyle(at).textDecorationLine.includes("line-through")) return true; return false; }).map((el: Any) => el.textContent.trim()), text,
+     };
+     const now = JSON.stringify(note);

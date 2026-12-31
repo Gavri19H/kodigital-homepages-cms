@@ -1,0 +1,14 @@
+--- a/api/src/admin/leadgen/studio/section-view.ts
++++ b/api/src/admin/leadgen/studio/section-view.ts
+@@ -909,6 +909,11 @@
+     }
+     editor = document.createElement('div');
+     editor.setAttribute('data-part-start', node.question_id);
++    var range = Array.from(timingTab.querySelectorAll('[data-timing-part]')).find(function (r) { return r.dataset.timingPart === node.question_id; })?.querySelector('span:nth-child(2)');
++    if (range) {
++      if (!range.dataset.original) range.dataset.original = range.textContent;
++      range.textContent = startWords(node) + ' · ' + range.dataset.original;
++    }
+     editor.dataset.follows = String(!!timingTab.querySelector('[data-timing-part="' + CSS.escape(node.question_id) + '"][data-follows]'));
+     editor.dataset.caption = editor.textContent = (window.__studio.partName ? window.__studio.partName(node) : 'Part') + ' starts';
+     line.appendChild(editor);

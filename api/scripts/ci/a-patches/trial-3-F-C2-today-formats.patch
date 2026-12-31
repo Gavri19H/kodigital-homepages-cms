@@ -1,0 +1,46 @@
+diff --git a/api/test/dyn-t213-1-note.test.ts b/api/test/dyn-t213-1-note.test.ts
+index 0981a84..481c881 100644
+--- a/api/test/dyn-t213-1-note.test.ts
++++ b/api/test/dyn-t213-1-note.test.ts
+@@ -14,28 +14,23 @@ const afterPick = (p: Page) => pre(p).evaluate((box: any) => {
+   return result;
+ });
+ 
+-// S0 14:54Z. The existing names and choices are frozen, including the
+-// overlapping format lists. Compare the visible control at each width.
++// T326 row 17. Today offers date formats, with button choices excluded from More formats.
+ const todayOptions = [
+   ["As answered", "Number", "Date", "Words"],
+-  ["Don’t round", "Whole", "1 decimal", "2 decimals"],
+   ["None", "From the question", "In the visitor’s unit"],
+   ["As answered", "Lower case", "Capitalised", "CAPITALS"],
+-  ["As is", "Whole number", "1 decimal", "2 decimals", "Two digits (07)", "Percent (0.15 → 15%)", "12,345", "Short (500K)",
+-    "kg shown in lbs", "lbs shown in kg", "cm shown in inches", "cm shown in ft + in", "In the visitor's unit", "March 1",
+-    "Mar 1", "March 1, 2027", "Mar 01, 2027", "Monday", "March", "2027", "$12.34", "$12", "07:04", "1:02:03", "7 min",
+-    "As words", "Yes / No", "A, B and C", "A and B and C", "lower case", "Capitalised", "CAPITALS", "Country name (IL → Israel)"],
++  ["Mar 1", "March 1, 2027", "Mar 01, 2027", "Monday", "March", "mar27", "2027", "MAR"],
+ ];
+ async function formats(p: Page, when: string) {
+   const settings = visible(more(p), "[data-l1-span]");
+   const names = await visible(settings, ".form-label,summary").evaluateAll((list: any[]) => list.map(x => x.innerText.trim()));
+-  check(when + " settings", names, ["Show it as", "Round to", "Unit", "Letters", "If there is no answer, show", "More formats"]);
++  check(when + " settings", names, ["Show it as", "Unit", "Letters", "More formats", "If empty, show"]);
+   const expand = visible(settings, "summary").first();
+   if (!await expand.count()) return;
+   await press(p, expand);
+   await frame(p);
+   const options = await visible(settings, "select, [role=group]").evaluateAll((list: any[]) => list.map(x =>
+-    [...(x.options || x.querySelectorAll("button"))].filter((o: any) => x.options || o.checkVisibility()).map((o: any) => o.textContent.trim())));
++    [...(x.options || x.querySelectorAll("button"))].filter((o: any) => x.options ? !o.hidden : o.checkVisibility()).map((o: any) => o.textContent.trim())));
+   check(when + " choices", options.filter(a => a.length), todayOptions);
+   await inspect(p, "note-formats-" + when);
+   await press(p, expand);
+@@ -54,7 +49,7 @@ async function read(p: Page, held: boolean, when: string) {
+     check(when + " label " + JSON.stringify(chip), chip.some(s => /Suits you\s*Today/.test(s)), true);
+     const tail = words.slice(words.findIndex(x => /^\+\s*Variable$/.test(x)) + 1);
+     check(when + " immediately to Today's settings " + JSON.stringify(tail),
+-      /^(?:Today|ready:today)$/i.test(tail[0] ?? "") && tail[1] === "Show it as" && tail.at(-1) === "More formats", true);
++      /^(?:Today|ready:today)$/i.test(tail[0] ?? "") && tail[1] === "Show it as" && tail.at(-2) === "More formats" && tail.at(-1) === "If empty, show", true);
+     check(when + " heading immediately after Pre-picked answer", words[0], "+ Variable");
+     await formats(p, when);
+   } else {

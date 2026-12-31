@@ -1,0 +1,13 @@
+diff --git a/api/src/public/leadgen/dynamic/l9/model.ts b/api/src/public/leadgen/dynamic/l9/model.ts
+index 19afd87f88..39cc97c32e 100644
+--- a/api/src/public/leadgen/dynamic/l9/model.ts
++++ b/api/src/public/leadgen/dynamic/l9/model.ts
+@@ -815,7 +815,7 @@ export function renderPricedCheckout(props: ProjectedProps, prices: PreviewPrici
+   // The visitor's layout comes last: it wins over the skeleton's plain rows.
+   return `<style>${PREVIEW_CSS}[data-l9-priced]:not([data-l9-mode=one_tap]){display:grid;gap:var(--lg-space-md)}` +
+     `[data-l9-priced] [data-l9-preview-plan]:not([data-l9-plan]){align-items:center}` +
+-    `${checkoutLayoutCss()}${summaryLookCss()}[data-l9-priced] :is([data-l9-price],[data-l9-unit]>b){white-space:nowrap}${canvasPlansCss(prices.desktopMin ?? "640px")}</style>` + renderCheckoutPreview(props, prices);
++    `${checkoutLayoutCss()}${summaryLookCss()}${canvasPlansCss(prices.desktopMin ?? "640px")}</style>` + renderCheckoutPreview(props, prices);
+ }
+ 
+ export function renderCheckoutSkeleton(node: Record<string, unknown>): string {

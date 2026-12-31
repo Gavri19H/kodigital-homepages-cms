@@ -1,0 +1,50 @@
+--- a/api/src/public/leadgen/designs/default-funnel/styles.ts
++++ b/api/src/public/leadgen/designs/default-funnel/styles.ts
+@@ -1155,10 +1155,7 @@
+     }),
+     rule(`${scope} .lg-el-row > .lg-el[data-el-basis]`, {
+       "flex-grow": "0",
+-      "flex-basis": "min(var(--lg-el-basis), calc((100% - " + answerGrid.gap + ") / 2))",
+-    }),
+-    rule(`${scope} .lg-el-row:has(> .lg-el:nth-child(3)) > .lg-el[data-el-basis]`, {
+-      "flex-basis": "min(var(--lg-el-basis), calc((100% - 2 * " + answerGrid.gap + ") / 3))",
++      "flex-basis": "var(--lg-el-basis)",
+     }),
+     rule(`${scope} .lg-el-row > .lg-el[data-align="start"]`, { "align-items": "flex-start" }),
+     rule(`${scope} .lg-el-row > .lg-el[data-align="center"]`, { "align-items": "center" }),
+@@ -2879,12 +2876,6 @@
+       "flex-direction": "row",
+       "flex-wrap": "wrap",
+     }),
+-    // A decorated Contact stack can have additional editor children.
+-    // Preserve renderStack's grid for its grouped input layout.
+-    rule(`${scope} .lg-stack[data-direction="horizontal"][data-l1-group-look]:not([data-mobile="keep"]):has(> .lg-name-group)`, {
+-      display: "grid",
+-      "grid-template-columns": "repeat(auto-fit,minmax(clamp(26%,(40rem - 100%) * 1000,100%),1fr))",
+-    }),
+     rule(`${scope} .lg-stack[data-align="start"]`, { "align-items": "flex-start" }),
+     rule(`${scope} .lg-stack[data-align="center"]`, { "align-items": "center" }),
+     rule(`${scope} .lg-stack[data-align="end"]`, { "align-items": "flex-end" }),
+@@ -4510,13 +4501,17 @@
+           background: color.card,
+         }),
+         rule(`${scope} .lg-frame-region.lg-frame-progress--icon_on_track.lg-frame-progress--icon-${iconId} .lg-progress-fill::before`, {
+-          content: "none",
+-        }),
+-        rule(`${scope} .lg-frame-progress--icon-${iconId} .lg-progress-mark`, {
+-          position: "absolute", top: "50%", right: "0", transform: "translate(50%,-50%)",
+-          "z-index": "2", "object-fit": "scale-down", "max-width": "none",
++          // a real image gets more of the chip than a mask glyph does (a logo is
++          // wide, not a 24×24 square), but stays inside the ring.
+           width: "calc(var(--lg-progress-marker) * 0.7)",
+           height: "calc(var(--lg-progress-marker) * 0.7)",
++          background: "transparent",
++          "-webkit-mask-image": "none",
++          "mask-image": "none",
++          "background-image": "var(--lg-progress-icon-url)",
++          "background-repeat": "no-repeat",
++          "background-position": "center",
++          "background-size": "contain",
+         }),
+       ]),
+       // percent: the fill is CANDY-STRIPED, so a visitor tells it apart from

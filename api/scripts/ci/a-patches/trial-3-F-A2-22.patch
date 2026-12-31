@@ -1,0 +1,11 @@
+--- a/api/src/admin/leadgen/studio/section-view.ts
++++ b/api/src/admin/leadgen/studio/section-view.ts
+@@ -638,7 +638,7 @@
+ [data-start-bar] button,[data-phase-bar] button{flex:1;min-width:0;border:0;padding:5px 2px;background:white;color:#1A1F36;font:600 10.5px Inter,sans-serif}
+ [data-start-bar] button[aria-pressed=true],[data-phase-bar] button[aria-pressed=true]{background:#1A1F36;color:white}
+ [data-timing-track] i{cursor:ew-resize;touch-action:none}
+-[data-builder-studio][data-timing-view] [data-insp-control]:is([data-insp-control$="/parts"],[data-insp-control$="/parts-appear"]){display:none}
++[data-builder-studio][data-timing-view] [data-insp-group="section-settings/timing/parts"],[data-builder-studio][data-timing-view] [data-insp-control]:is([data-insp-control$="/parts"],[data-insp-control$="/parts-appear"]){display:none}
+ ${studioPanel} [data-part-start] :is(:disabled,[data-choice-bar] button[aria-pressed=true]:disabled){opacity:.55}
+ ${studioPanel} [data-insp-tab] details:is(${notFolds})[open]>summary+*:not([hidden],summary){margin-top:var(--setting-gap)}
+ ${studioPanel} :is([data-insp-widget-slot],.lg-insp-control,.form-group,li,td,fieldset,details,div):not([data-insp-form=joined],[role=menu],[data-look-control],[data-look-key],[data-look-preset],[data-studio-colour],.lg-l6-actions,.lg-choice-emoji-palette)

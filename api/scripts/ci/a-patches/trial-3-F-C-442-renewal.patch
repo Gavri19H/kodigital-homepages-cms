@@ -1,0 +1,13 @@
+diff --git a/api/test/dyn-t442-1-visitor.test.ts b/api/test/dyn-t442-1-visitor.test.ts
+index 09b0ef9..f764c2d 100644
+--- a/api/test/dyn-t442-1-visitor.test.ts
++++ b/api/test/dyn-t442-1-visitor.test.ts
+@@ -31,7 +31,7 @@ describe("piece 9",()=>{
+ async function setup(shop:Awaited<ReturnType<typeof startShop>>,face:Obj={format:"mmss",separator:"colon",size:"small"}){
+   const q=await shop.quote("North");
+   const products=[4,12,1].map(n=>({...FOUR_PLAN,key:"new_"+n,name:n+"-Week",provider_ref:"price_week"+n,
+-    interval:{unit:"week",count:n},period:{unit:"week",count:n}}));
++    ...(n!==4 && {renews_into:"new_4"}),interval:{unit:"week",count:n},period:{unit:"week",count:n}}));
+   const offer=await shop.offer("Club",products);
+   const email=await shop.screen("Email",[text("intro","Email"),emailQuestion,go("next")]);
+   const pay=await shop.screen("Pay",[text("details","Pay"),go("forward")]);

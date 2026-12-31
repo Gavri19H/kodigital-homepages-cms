@@ -1,0 +1,11 @@
+--- a/api/src/admin/leadgen/looks-copy/part-panel.ts
++++ b/api/src/admin/leadgen/looks-copy/part-panel.ts
+@@ -100,7 +100,7 @@
+         jump.textContent = "Button wait › Timing";
+         jump.className = "studio-timing-link";
+         jump.setAttribute("data-button-timing", "");
+-        fields[0].before(jump);
++        panel.querySelector('[data-insp-tab="Content"]').prepend(jump);
+         fields.forEach((field: any) => hold(field, true));
+       }
+     }
