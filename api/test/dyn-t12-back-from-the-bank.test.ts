@@ -207,9 +207,8 @@ describe.skipIf(!hasBrowser && !process.env.T12_BROWSER)("T12.1 back from the ba
     side.plans[0]!.price.regular = LATER;
     await shop!.later(61_000);
     const from = await answer(false);
-    const first = await settle(15_000, ["retry", "thanks"]);
+    const first = await settle(15_000, ["pay", "retry", "thanks"]);
     const said = await text();
-    if (first.what === "retry") await button(RETRY).click();
     await page.waitForTimeout(300);
     const pay = await settle(15_000, ["pay"]);
     const label = pay.what === "pay" ? await button(PAY).innerText() : "";
@@ -217,7 +216,7 @@ describe.skipIf(!hasBrowser && !process.env.T12_BROWSER)("T12.1 back from the ba
     const seen = await came(7, plain(one), from, { first: first.what, said: said.replace(/\s+/g, " ").slice(0, 300), label });
     expect(before).toBe(0);
     expect(seen.end).toBe("no thanks");
-    expect(first.what).toBe("retry");
+    expect(first.what).toBe("pay");
     expect(said).toMatch(REFUSED);
     expect(amounts(label)).toEqual([dollars(LATER)]);
     // And the press charges what the button said.
