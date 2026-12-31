@@ -76,7 +76,7 @@ export async function rowFindings(page: Page, view: View): Promise<Told[]> {
     for (const k of boxes) if (!has('box-'+k)) say('Minimal','no box '+CAPS[k]+' is shown');
     for (const k of bars) if (!has('bar-'+k)) say('Minimal','no bar '+BARS[k].join(' / ')+' is shown');
     for (const k of Object.keys(BARS)) if (!bars.includes(k)&&!(edit&&['when','sees'].includes(k))) for (const t of BARS[k]) if (leaf(t,win)) say('Minimal',t+' stands there and belongs to another choice or in the closed fold');
-    for (const k of Object.keys(BUTTONS)) if (!has('btn-'+k)) say('Minimal','no button '+BUTTONS[k]+' is shown');
+    for (const k of Object.keys(BUTTONS)) { const want = k!=='delete' || document.getElementById('lg-frr-modal-title').textContent.trim()!=='New rule'; if (!!has('btn-'+k)!==want) say('Minimal','wrong visibility for '+BUTTONS[k]); }
     // the fold More
     if (has('fold')) { const f=by('fold'), d=f.closest('details'), is=f.hasAttribute('aria-expanded')?f.getAttribute('aria-expanded')==='true':d&&d!==win&&win.contains(d)?d.open:has('cap-status'); if (is!==open) say('Minimal','More is '+(is?'open':'closed')+' instead of '+(open?'open':'closed')); }
     // from top to bottom
