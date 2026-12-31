@@ -1,0 +1,54 @@
+diff --git a/api/src/admin/leadgen/dynamic/l8/offer-look.ts b/api/src/admin/leadgen/dynamic/l8/offer-look.ts
+index d37e265..a17e7f4 100644
+--- a/api/src/admin/leadgen/dynamic/l8/offer-look.ts
++++ b/api/src/admin/leadgen/dynamic/l8/offer-look.ts
+@@ -122,7 +122,7 @@ body[data-area]:is(*,#l8-offer) :is(.admin-sidebar,.admin-nav) :is(.active,[aria
+   & [data-l8-issue-path="label_settings"] :is(.form-group,.l8-entry,.form-help){max-width:540px}
+   & [data-l8-issue-path="label_settings"] button{margin-top:6px}
+   & [data-l8-new] .builder-more[open]>summary {margin-bottom:9px}
+-  & .l8-issue{color:#C0392B}
++  & .l8-issue{color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
+   @media(max-width:640px){
+     & :is(table:has([data-l8-label]),table:has([data-l8-label]) tbody,[data-l8-label],[data-l8-label] td){display:block;width:100%;min-width:0;box-sizing:border-box}
+     & table:has([data-l8-label]) thead{display:none}
+diff --git a/api/test/dyn-t442-1-saved.test.ts b/api/test/dyn-t442-1-saved.test.ts
+index ddac344..9b82ced 100644
+--- a/api/test/dyn-t442-1-saved.test.ts
++++ b/api/test/dyn-t442-1-saved.test.ts
+@@ -71,10 +71,11 @@ for(const width of [390,1280] as const) describe("piece 7",()=>{
+   it("T442.2 design saved offer refusal "+width,async()=>{
+     const two=await openTwo(width),p=two.page;
+     try {
+-      await field(p,"Offer name").fill("Long "+"L".repeat(75));
++      const draftName="Long "+"L".repeat(75);
++      await field(p,"Offer name").fill(draftName);
+       await setPriceA(p,"19.999"); await toTop(p); await saveButton(p).first().click();
+       await picture(p,"T442-refused-"+width);
+-      const failures=await form(p,"offer-plans",REGULAR);
++      const failures=await form(p,"offer-plans",REGULAR,draftName);
+       if(failures.length) throw Error("Save wrong price → "+JSON.stringify(failures)+" expected CMS design");
+     } finally {await two.close();}
+   },120000);
+diff --git a/api/test/helpers/dyn-t242-offer.ts b/api/test/helpers/dyn-t242-offer.ts
+index 24600a3..9ff1673 100644
+--- a/api/test/helpers/dyn-t242-offer.ts
++++ b/api/test/helpers/dyn-t242-offer.ts
+@@ -166,7 +166,7 @@ export const doubled = (open: string[][], other: string[][]) =>
+   [...twice([...(open[0] ?? []), ...(other[0] ?? [])]), ...open.slice(1).flatMap(group => twice(group))];
+ 
+ /** Top line, common settings and the refusal's two lines, with everything scrolled to its top. */
+-export async function form(page: Page, screen: Screen, sentence: string): Promise<Finding[]> {
++export async function form(page: Page, screen: Screen, sentence: string, expectedName = "Shop"): Promise<Finding[]> {
+   return page.evaluate(`(() => {
+     const drawn = e => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().height>1;
+     const text = e => (e.innerText||'').replace(/\\s+/g,' ').trim();
+@@ -192,7 +192,8 @@ export async function form(page: Page, screen: Screen, sentence: string): Promis
+       const names = row.map(e=>[text(e),e.title,e.getAttribute('aria-label')].filter(Boolean).join(' '));
+       const missing = [];
+       if (!names.some(n=>/Back to Product offers/.test(n))) missing.push('Back');
+-      if (!names.some(n=>/\\bShop\\b/.test(n))) missing.push('name');
++      const expectedName = ${JSON.stringify(expectedName)};
++      if (!row.some(e=>text(e)===expectedName || e.title===expectedName)) missing.push('name');
+       if (!names.some(n=>/\\b(active|draft|archived)\\b/i.test(n))) missing.push('status');
+       if (!/^Save$/.test(text(save))) missing.push('Save');
+       if (line.top<-1) missing.push('Save on the screen (top '+line.top+', still scrolled '+stood+')');

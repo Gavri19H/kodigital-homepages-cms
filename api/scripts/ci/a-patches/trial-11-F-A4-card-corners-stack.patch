@@ -1,0 +1,14 @@
+diff --git a/api/src/admin/leadgen/looks-copy/part-panel.ts b/api/src/admin/leadgen/looks-copy/part-panel.ts
+index 2082320..5e318fa 100644
+--- a/api/src/admin/leadgen/looks-copy/part-panel.ts
++++ b/api/src/admin/leadgen/looks-copy/part-panel.ts
+@@ -1068,6 +1068,9 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>)
+       const switches = doc.createElement("div");
+       switches.setAttribute("data-studio-switches", "");
+       switches.appendChild(toggle);
++      if (entry === "part-card" && data.role === "info_card" && commonCorner.parentNode === style) {
++        fold(style, "Corners").appendChild(commonCorner);
++      }
+       commonCorner.after(switches);
+       const disclose = (open: boolean) => {
+         toggle.setAttribute("aria-checked", String(open));

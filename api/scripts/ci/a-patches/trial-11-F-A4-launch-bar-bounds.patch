@@ -1,0 +1,15 @@
+diff --git a/api/test/helpers/dyn-t284.ts b/api/test/helpers/dyn-t284.ts
+index aaf3bc0..0a1fc41 100644
+--- a/api/test/helpers/dyn-t284.ts
++++ b/api/test/helpers/dyn-t284.ts
+@@ -20,7 +20,9 @@ const panel84 = document.querySelector('[data-panel="activation"]');
+ let G84; const look84 = () => { G84 = undefined; };
+ const tabs84 = () => { if (G84 === undefined) { const g = group(FIVE, 4); G84 = g ? { ...g, line: Math.min(...g.tabs.map(x => at(x).top)) + 60 } : null; } return G84; };
+ // What stands over the five tabs; a little lower too, so that a part that slipped down is found and called a second row.
+-const high84 = e => { const g = tabs84(); return !!g && at(e).top < g.line && !g.box.contains(e) && !(panel84 && panel84.contains(e)); }, over84 = e => high84(e) && seen(e);
++const high84 = e => { const g = tabs84(); const head = e.closest("#lg-quote-editor > .lg-editor-head");
++  const pinned = head && getComputedStyle(head).position === "sticky";
++  return !!g && (pinned || at(e).top < g.line) && !g.box.contains(e) && !(panel84 && panel84.contains(e)); }, over84 = e => high84(e) && seen(e);
+ const barButton = re => [...document.querySelectorAll("button, [role=button], summary, a")].filter(e => over84(e) && re.test(called(e))).sort((a, b) => a.matches("a") - b.matches("a"))[0];
+ const mid = e => (at(e).top + at(e).bottom) / 2;
+ // Words as a person reads them: innerText (hidden words are out, small letters drawn as capitals are capitals), without the signs beside them. The smallest element that says t.

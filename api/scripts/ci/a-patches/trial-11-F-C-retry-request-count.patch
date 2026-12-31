@@ -1,0 +1,77 @@
+diff --git a/api/test/dyn-t442-1-saved.test.ts b/api/test/dyn-t442-1-saved.test.ts
+index ddac344..04ffe19 100644
+--- a/api/test/dyn-t442-1-saved.test.ts
++++ b/api/test/dyn-t442-1-saved.test.ts
+@@ -89,10 +89,14 @@ for(const width of [390,1280] as const) describe("piece 8",()=>{
+       check(rows,"save","Double Save",first,"one conditional write",first.length===1 && first[0]?.status===200 && first[0].match);
+       await setPriceA(p,"17.99"); two.loseNext();
+       await press(two,"lost",LOST);
+-      const count=two.asked.length;
++      const count=two.asked.length, lost=two.asked[count-1]!;
+       await saveButton(p).first().click();
+       const s=await until(p,()=>standing(p),a=>a.saved&&!a.lost&&!a.saving,STOP);
+-      check(rows,"save","Save again after stored but lost",[s,two.asked],"confirmed 17.99 without a second write",s.saved&&!s.lost && count===two.asked.length && (await two.stored()).products[0].regular_cents===1799);
++      const replay=two.asked[count];
++      check(rows,"save","Save again after stored but lost",[s,count,two.asked.length,replay?.status],"17.99 confirmed by one conditional replay, stored version unchanged",
++        s.saved&&!s.lost && lost.lost && lost.status===200 && !!lost.etag && count+1===two.asked.length &&
++        replay?.status===200 && !replay.lost && replay.match && replay.body===lost.body && replay.etag===lost.etag &&
++        (await two.stored()).products[0].regular_cents===1799);
+       await two.reload();
+       await setPriceA(p,"16.99");
+       await two.store(o=>{o.name="There";},"other window");
+@@ -140,11 +144,12 @@ for(const width of [390,1280] as const) describe("piece 14",()=>{
+     const two=await openTwo(width), p=two.page;
+     try{
+       const endpoint="**/api/admin/leadgen/dyn/l8/offers/"+new URL(p.url()).pathname.split("/").pop();
+-      const calls:string[]=[];
++      const calls:string[]=[], puts:{body:string|null,match:string|undefined}[]=[];
+       let down=true;
+       await p.route(endpoint,async route=>{
+         const method=route.request().method();
+         calls.push(method);
++        if(method==="PUT") puts.push({body:route.request().postData(),match:route.request().headers()["if-match"]});
+         if(!down) return route.fallback();
+         if(method==="GET")return route.abort();
+         await route.fulfill({status:code,json:{error:"private server detail"}});
+@@ -158,9 +163,11 @@ for(const width of [390,1280] as const) describe("piece 14",()=>{
+       check(rows,"refused","Save fails "+code,[state,draft],expected+" and retained draft",
+         state.says.includes(expected)&&!state.says.includes("private server detail")&&draft==="17.99"&&!!state.dot);
+       down=false;calls.length=0;
+-      await press(two,"Save again",SAVED);
+-      check(rows,"refused","Retry",calls,"one write, reading first after uncertainty",
+-        calls.filter(m=>m!=="GET").length===1 && (code===422||calls[0]==="GET") && (await two.stored()).products[0].regular_cents===1799);
++      const retry=await press(two,"Save again",SAVED);
++      check(rows,"refused","Retry",calls,"one conditional retry with the same draft, Saved and 17.99 stored",
++        calls.filter(m=>m!=="GET").join()==="PUT" && puts.length===2 && !!puts[1]?.match && puts[1].match!=="*" &&
++        puts[1].body===puts[0]?.body && retry.length===1 && retry[0]?.status===200 && retry[0].match &&
++        (await two.stored()).products[0].regular_cents===1799);
+       report(rows,"refused");
+     }finally{await two.close();}
+   },120000);
+diff --git a/api/test/helpers/dyn-t278.ts b/api/test/helpers/dyn-t278.ts
+index 1695f0a..98964f2 100644
+--- a/api/test/helpers/dyn-t278.ts
++++ b/api/test/helpers/dyn-t278.ts
+@@ -13,7 +13,7 @@ export const SAVED = "Saved.";
+ /** The stored offer as the server hands it out. */
+ // eslint-disable-next-line @typescript-eslint/no-explicit-any
+ export type Whole = Record<string, any>;
+-export interface Asked { status: number; match: boolean; lost: boolean }
++export interface Asked { etag?: string | null; body?: string; status: number; match: boolean; lost: boolean }
+ export interface Two {
+   shop: Shop; page: Page; editor: OfferEditor; there: Page;
+   /** Here's Saves alone, in their order. status 0 = not answered yet. */
+@@ -61,11 +61,12 @@ export async function openTwo(width: 390 | 1280): Promise<Two> {
+   let lose = false, theirs: string | null = null;
+   const shop = await openShop({ priceRepair: { width, withAppId: true, async save(body, match, run) {
+     if (theirs !== null && body === theirs) return run();
+-    const one: Asked = { status: 0, match: match !== null, lost: lose };
++    const one: Asked = { body, status: 0, match: match !== null, lost: lose };
+     lose = false;
+     asked.push(one);
+     const reply = await run();
+     one.status = reply.status;
++    one.etag = reply.headers.get("ETag");
+     return one.lost ? null : reply;
+   } } });
+   try {

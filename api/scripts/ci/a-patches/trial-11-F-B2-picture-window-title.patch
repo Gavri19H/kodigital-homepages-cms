@@ -1,0 +1,13 @@
+diff --git a/api/src/admin/leadgen/inspector/widgets/ai-pictures.ts b/api/src/admin/leadgen/inspector/widgets/ai-pictures.ts
+index 9b5c63c07..ee7476e80 100644
+--- a/api/src/admin/leadgen/inspector/widgets/ai-pictures.ts
++++ b/api/src/admin/leadgen/inspector/widgets/ai-pictures.ts
+@@ -1692,7 +1692,7 @@ registerInspectorWidget({
+       var reason = slot.querySelector('[data-ai-unavailable]');
+       function show(index) {
+         slot.pictureTab = index;
+-        var picker = slot.closest('.lg-media-picker-panel');
++        var picker = slot.querySelector('.lg-media-picker-panel');
+         var heading = picker && picker.querySelector('.studio-events-head .form-label');
+         if (heading) heading.textContent = tabs[index].textContent;
+         Array.prototype.forEach.call(tabs, function (tab, i) {

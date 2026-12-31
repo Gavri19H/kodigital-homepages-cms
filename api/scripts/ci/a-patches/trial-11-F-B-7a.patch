@@ -1,0 +1,29 @@
+diff --git a/api/src/admin/leadgen/builder-design.ts b/api/src/admin/leadgen/builder-design.ts
+index f4e4b6ea5..38ac5e7dd 100644
+--- a/api/src/admin/leadgen/builder-design.ts
++++ b/api/src/admin/leadgen/builder-design.ts
+@@ -1306,7 +1306,6 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
+   }
+ }
+ /* T129: Connections. One white table, a line per connection, opened in its place. */
+-[data-builder] #lg-quote-editor[data-connectors-active][data-event-plan][data-event-plan] .lg-editor-head #lg-variant-save{display:none}
+ .lg-qpanel[data-fo-hosting=scr-connections] :is([data-insp-root],[data-l11-plan]),
+ .lg-qpanel[data-fo-hosting=scr-event-plan] .l11-rows>:is([data-l11-list],[data-l11-picker],[data-l11-site]),
+ .lg-qpanel[data-fo-hosting=scr-event-plan] .l11-rows [data-l11-add]{display:none!important}
+@@ -1399,7 +1398,6 @@ ${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow
+     &[data-panel=dyn-connectors] :is(button[aria-pressed],button[role=tab],button[role=radio]){border-radius:6px}
+     &[data-fo-hosting=scr-event-plan]{
+       & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
+-      & .event-plan button{font-weight:600!important;padding:5px 12px!important}
+       & .event-plan>.table-wrapper{flex-shrink:1;border-bottom:1px solid #E1E6EE}
+       &>.l11-rows{flex-shrink:0}
+     }
+@@ -2518,7 +2516,7 @@ ${panelPieces}
+ [data-builder] #lg-quote-editor [data-board-guard] .btn-danger:is(:hover,:active){border-color:var(--a-line);background:#fff;box-shadow:none}
+ [data-builder] #lg-quote-editor [data-board-guard][data-again] .btn-danger{color:var(--a-navy)}
+ [data-builder] #lg-quote-editor .lg-guard-name{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+-[data-header-save] :is([data-l1-save],[data-l7-save],[data-l11-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
++[data-header-save] :is([data-l1-save],[data-l7-save],[data-l12-save],#lg-save-allocations,[data-funnel-settings-save]){display:none!important}
+ [data-builder] #lg-quote-editor [data-funnel-settings] [data-engine-way]{display:table;margin:6px 0 0 auto!important;border:1px solid var(--a-line)!important;background:#fff;color:var(--a-navy)}
+ [data-builder] #lg-quote-editor [data-insp-entry=fn-board]:has(:is([data-insp-tab="Settings"],[data-insp-tab="Name"]):not([hidden])){display:flow-root;background:var(--a-bg)}
+ @media(max-width:900px){

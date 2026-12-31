@@ -1,0 +1,16 @@
+diff --git a/api/test/helpers/dyn-t227-page.ts b/api/test/helpers/dyn-t227-page.ts
+index e6d70ac..ac1f619 100644
+--- a/api/test/helpers/dyn-t227-page.ts
++++ b/api/test/helpers/dyn-t227-page.ts
+@@ -220,7 +220,10 @@ export async function eventPlan(p: Page, o: { open?: boolean; side?: boolean } =
+   const out = new Set([...cardFaults(first.card), ...headFaults(first, ["Moment"]), ...nameFaults(first)]), read = new Set<string>(), been = new Set<string>();
+   if (o.open && !first.rows.some(r => r.kind === "open")) out.add("OPEN: no open event in the table");
+   if (o.side && !(first.box && first.box.wide > 0)) out.add("SCROLL: the table can't be scrolled right");
+-  for (const x of o.side ? [0, 99999] : [0]) for (const y of [0, 200, 500, ...(o.side ? [] : Array.from({ length: 16 }, (_, i) => 620 + 120 * i)), ...(o.side ? [] : [100, 330]), 99999]) {
++  // Preserve both horizontal ends. Fill the vertical gap between 500 and the end.
++  const sideSteps = o.side && first.box ? Array.from({length: Math.max(0, Math.ceil((first.box.most - 500) / 120) - 1)}, (_, i) => 620 + 120 * i) : [];
++  if (o.side) console.log("T227 vertical stops", sideSteps, first.box?.most, first.under, first.clip.bottom);
++  for (const x of o.side ? [0, 99999] : [0]) for (const y of [0, 200, 500, ...(o.side ? sideSteps : Array.from({ length: 16 }, (_, i) => 620 + 120 * i)), ...(o.side ? [] : [100, 330]), 99999]) {
+     await js(p, `(() => { const b = T227.scroller(T227.table("plan")); if (b) b.scrollTo(${x}, ${y}); })()`); await p.waitForTimeout(60);
+     const g = (await look(p, "plan"))!, at = `${Math.round(g.box?.side ?? 0)}/${Math.round(g.box?.scroll ?? 0)}`; if (been.has(at)) continue; been.add(at);
+     const r = lineFaults(await snap(p), g); r.out.forEach(t => out.add(`LINES: scrolled ${at}: ${t}`)); r.read.forEach(n => read.add(n));

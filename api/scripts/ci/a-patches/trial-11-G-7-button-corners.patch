@@ -1,0 +1,21 @@
+diff --git a/api/test/helpers/dyn-t334-page.ts b/api/test/helpers/dyn-t334-page.ts
+index 2fe3bb3..cd0a59b 100644
+--- a/api/test/helpers/dyn-t334-page.ts
++++ b/api/test/helpers/dyn-t334-page.ts
+@@ -207,10 +207,14 @@ export async function choose(r: Room, p: Tab, [key, value]: Choice) {
+     await settle(p);
+     return;
+   }
+-  const row = control(p, r.entry, key);
++  // T460.1 groups the Button preset with its four radii inside Corners.
++  const buttonCorners = r.entry === "part-button" && key === "corners";
++  const row = buttonCorners
++    ? area.locator('[data-insp-entry="part-button"]:visible [data-part-fold="Corners"] [data-look-preset="part-button/style/corners"]')
++    : control(p, r.entry, key);
+   // Responsive controls can replace the original row entirely. Use the painted
+   // choice, or its list, when that happens. Only open a fold on a visible path.
+-  if (!await row.isVisible()) {
++  if (!buttonCorners && !await row.isVisible()) {
+     const named = area.locator("button:visible,[role=radio]:visible").filter({ hasText: new RegExp("^" + value + "$") });
+     if (await named.count() === 1) { await named.click(); await settle(p); return; }
+     if (key === "height" && await named.count() > 1) {

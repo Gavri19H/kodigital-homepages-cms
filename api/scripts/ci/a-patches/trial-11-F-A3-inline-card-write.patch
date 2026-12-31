@@ -1,0 +1,13 @@
+diff --git a/api/src/admin/leadgen/frame-handlers.ts b/api/src/admin/leadgen/frame-handlers.ts
+index 7288dd3..8c46c51 100644
+--- a/api/src/admin/leadgen/frame-handlers.ts
++++ b/api/src/admin/leadgen/frame-handlers.ts
+@@ -654,7 +654,7 @@ async function reconcileDefaults(c: AdminContext, funnel: LeadgenFunnelRow, raw:
+   for (const { row, key, value, changed, field } of edits) {
+     // The editor copies the preset group on first edit. Its unchanged fields must not replace a look.
+     if (!changed && previous && field.stored === oldFieldOf(row, previous)?.stored) continue;
+-    if (!changed && !prior && value === undefined && saved?.looks?.[row.role]?.[key] === undefined) continue;
++    if (!changed && (!prior || (row.role === "question_card" && !prior[row.role])) && value === undefined && saved?.looks?.[row.role]?.[key] === undefined) continue;
+     if (!changed && !Object.keys(field.look).length) continue;
+     const plan = planLookSave({ scope: "funnel", targetId: funnel.public_id, current: { theme: raw }, rows: MAP_ROWS,
+       role: row.role, changes: changed ? { [key]: value ?? null } : field.look });

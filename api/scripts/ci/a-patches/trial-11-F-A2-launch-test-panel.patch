@@ -1,0 +1,87 @@
+diff --git a/api/src/admin/leadgen/quotes-tabs/ab.ts b/api/src/admin/leadgen/quotes-tabs/ab.ts
+index ccc869b..a260998 100644
+--- a/api/src/admin/leadgen/quotes-tabs/ab.ts
++++ b/api/src/admin/leadgen/quotes-tabs/ab.ts
+@@ -115,6 +115,7 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
+       style="width:${pct}%;background:${colours[index % colours.length]}">${label}</span>`;
+   }).join("");
+ 
++  const armNotes: string[] = [];
+   const allocRows = variants
+     .map((v) => {
+       const pct = v.traffic_allocation_bp / 100;
+@@ -131,14 +132,14 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
+       const deleteBtn = canDeleteArm
+         ? `<button type="button" class="btn btn-sm btn-danger" data-delete-variant="${escapeHtml(v.public_id)}" data-variant-label="${escapeHtml(v.variant_label)}">Delete variant</button>`
+         : "";
++      if (builder) armNotes.push(`<div><strong>${escapeHtml(v.variant_label)}</strong>${overridesLine}${variesLine}</div>`);
+       return `<div class="lg-alloc-row" data-variant="${escapeHtml(v.public_id)}">
+     <span class="lg-alloc-label"><strong>${escapeHtml(v.variant_label)}</strong></span>
+     <label class="lg-alloc-pct"><input type="number" class="form-input lg-alloc-input" data-alloc-input
+       data-variant-id="${escapeHtml(v.public_id)}" data-variant-label="${escapeHtml(v.variant_label)}"
+       data-active-id="${activeVariants.includes(v) ? v.id : ""}"
+       min="0" max="100" step="0.01" value="${escapeHtml(String(pct))}" /> %</label>
+-    ${overridesLine}
+-    ${variesLine}
++    ${builder ? "" : overridesLine + "\n    " + variesLine}
+     ${deleteBtn}
+     <p class="form-help lg-hidden" data-delete-variant-err="${escapeHtml(v.public_id)}" role="alert"></p>
+   </div>`;
+@@ -186,7 +187,9 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
+ 
+   return `<div class="lg-qpanel" data-panel="ab">${whose}
+   <style>
+-    ${builder ? `[data-panel="ab"] :is(.toolbar,.lg-ab-preview-row,.lg-alloc-list){gap:8px;flex-wrap:wrap}
++    ${builder ? `:is([data-panel="ab"],[data-panel="ab-test"]) :is(.toolbar,.lg-ab-preview-row,.lg-alloc-list){gap:8px;flex-wrap:wrap}
++    [data-panel="ab-test"] .lg-ab-preview-row{display:flex;align-items:center}
++    [data-panel="ab-test"] #lg-ab-preview-session{flex:1 1 120px;min-width:0}
+     [data-panel="ab"] .lg-alloc-list{display:grid;margin-block:10px}
+     [data-panel="ab"] [data-alloc-segment]:nth-child(even){background:#2A5D93!important}
+     [data-panel="ab"] [data-alloc-segment]:nth-child(odd){background:#1B3A5C!important}` : ""}
+@@ -203,9 +206,17 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
+       <button type="button" id="lg-save-allocations" class="btn btn-primary"${builder ? ` data-shares-tag="${escapeHtml(funnel?.shares_tag ?? "")}"` : ""}>Save allocations</button>${builder ? '<p class="form-help" data-ab-shares-line role="status" hidden></p>' : ""}
+       <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="${escapeHtml(addVariantState)}"${addVariantAttrs}>Add variant${builder ? "" : "&#8230;"}</button>
+       ${builder ? "" : lifecycle}
+-    </div>${winnerNote}${waitingNote}
+-    ${builder ? "" : `<p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). After you stop the test, the largest share wins. Ties go to the oldest version.</p>`}${addVariantWhy}
++    </div>${winnerNote}${builder ? "" : waitingNote}
++    ${builder ? "" : `<p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). After you stop the test, the largest share wins. Ties go to the oldest version.</p>`}${builder ? "" : addVariantWhy}
+   </div>
+-  ${builder ? `<div class="card" data-ab-test-settings><h3>Test settings</h3><div class="toolbar">${lifecycle}</div>${preview}</div>` : preview}
++  ${builder ? `</div>
++<div class="lg-qpanel" data-panel="ab-test">
++  <div class="card" data-ab-test-settings>
++    <h3>Test settings</h3>
++    <div class="toolbar">${lifecycle}</div>
++    ${addVariantWhy}${waitingNote}
++    ${armNotes.join("")}
++  </div>
++  ${preview}` : preview}
+ </div>`;
+ }
+diff --git a/api/src/admin/leadgen/ui-quotes.ts b/api/src/admin/leadgen/ui-quotes.ts
+index 31d5f94..bc33c3e 100644
+--- a/api/src/admin/leadgen/ui-quotes.ts
++++ b/api/src/admin/leadgen/ui-quotes.ts
+@@ -177,7 +177,7 @@ function quoteTabs(dynamic: readonly QuoteTab[]): string {
+     ["Look", [{ key: "themes", label: "Themes" }, { key: "templates", label: "Templates" }]],
+     ["Logic", logic.flatMap(key => dynamic.filter(tab => tab.key === key))],
+     ["Data", dynamic.filter(tab => !logic.includes(tab.key))],
+-    ["Launch", [{ key: "ab", label: "A/B" }, { key: "activation", label: "Activation" }, { key: "analytics", label: "Analytics" }]],
++    ["Launch", [{ key: "ab", label: "A/B" }, { key: "ab-test", label: "Test" }, { key: "activation", label: "Activation" }, { key: "analytics", label: "Analytics" }]],
+   ];
+   return `<nav class="lg-qtabs" aria-label="Funnel editor tabs">
+   <div class="lg-qgroups" role="tablist" aria-label="Funnel editor">${groups.map(([name], index) =>
+diff --git a/api/test/dyn-t444-1-ab.test.ts b/api/test/dyn-t444-1-ab.test.ts
+index ac562cb..2e1be6b 100644
+--- a/api/test/dyn-t444-1-ab.test.ts
++++ b/api/test/dyn-t444-1-ab.test.ts
+@@ -52,7 +52,7 @@ for (const [i, width] of widths.entries()) describe("piece " + (9 + i), () => {
+       const path = "/funnels/" + w.q.funnel + "/traffic";
+       const versions = () => w.rows("SELECT v.public_id, v.traffic_allocation_bp AS bp FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id=v.funnel_id WHERE f.funnel_name='East' ORDER BY v.variant_label");
+       await saves(c, 9, w.s, p, {
+-        path, button: visible(p, "#lg-save-allocations"), reload,
++        path, button: visible(p, "#lg-variant-save"), reload,
+         type: async n => { await shares.first().fill(String(n)); await shares.nth(1).fill(String(100-n)); await shares.nth(1).press("Tab"); },
+         value: async () => Number(await shares.first().inputValue()),
+         stored: async () => Number(versions()[0]!.bp)/100,

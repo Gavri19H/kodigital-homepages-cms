@@ -1,0 +1,39 @@
+diff --git a/api/src/admin/leadgen/inspector/render.ts b/api/src/admin/leadgen/inspector/render.ts
+index ecf418c..2085e11 100644
+--- a/api/src/admin/leadgen/inspector/render.ts
++++ b/api/src/admin/leadgen/inspector/render.ts
+@@ -329,7 +329,21 @@ export function createControlRenderer(bindings: Readonly<Record<ControlId, Bindi
+     const same = binding.config?.sameField;
+     if (Array.isArray(same)) for (const controlId of same) if (controlId !== id && binding.covers.includes(controlId)) sameField.add(controlId);
+   }
++  const splitCaptions: Record<string, string> = {
++    "scr-traffic-split/offers/find-offers-to-add": "Find offers",
++    "scr-traffic-split/offers/offers-in-this-split": "Selected offers",
++    "scr-traffic-split/offers/shares-and-caps-at-a-glance": "Shares and caps",
++    "scr-traffic-split/who-goes-where/how-a-condition-is-built": "Condition format",
++    "scr-traffic-split/who-goes-where/answer-values-the-buckets-read": "Bucket answers",
++    "scr-traffic-split/settings/quote-it-belongs-to": "Quote",
++    "scr-traffic-split/settings/use-card-timing-and-slot-filling-on-dynamic-pages": "Dynamic card timing",
++    "scr-traffic-split/settings/when-a-card-is-clicked": "On card click",
++    "scr-traffic-split/card-look/reply-card-field-card-slot": "Card field mapping",
++    "scr-traffic-split/used-by/funnel-versions-using-this-split": "Funnel versions",
++  };
+   return function render(control: CatalogueControl): string {
++    const short = splitCaptions[control.id];
++    if (short) control = { ...control, label: short };
+     // WI-03: the two switches that mark the canvas are drawn by the developer page, in no panel.
+     if (/^part-answers-table\/style\/show-.*-editor-only$/.test(control.id)) return "";
+     if (control.t !== "group") {
+diff --git a/api/src/admin/leadgen/ui-auctions.ts b/api/src/admin/leadgen/ui-auctions.ts
+index dd3ca6f..466bc7c 100644
+--- a/api/src/admin/leadgen/ui-auctions.ts
++++ b/api/src/admin/leadgen/ui-auctions.ts
+@@ -1002,7 +1002,7 @@ function renderParticipatingRow(p: ParticipatingOffer): string {
+ 
+ function renderParticipatingPanel(a: LeadgenAuctionApi, participating: ParticipatingOffer[], activity: string, verticals: string[], builder: boolean): string {
+   const rows = participating.map(renderParticipatingRow).join("");
+-  const empty = participating.length === 0 ? `<p class="form-help" data-participating-empty>No participating offers yet — search and add offers matching the Quote's activity/vertical.</p>` : "";
++  const empty = participating.length === 0 ? `<p class="form-help" data-participating-empty>${builder ? "Search to add offers." : "No participating offers yet — search and add offers matching the Quote's activity/vertical."}</p>` : "";
+   const vertOptions = verticals.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+   return `<div class="lg-apanel" data-panel="participating">
+   <div class="card">

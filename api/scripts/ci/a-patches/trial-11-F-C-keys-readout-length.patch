@@ -1,0 +1,79 @@
+diff --git a/api/src/admin/leadgen/inspector/engine.ts b/api/src/admin/leadgen/inspector/engine.ts
+index d9236c1..d51a5eb 100644
+--- a/api/src/admin/leadgen/inspector/engine.ts
++++ b/api/src/admin/leadgen/inspector/engine.ts
+@@ -1331,7 +1331,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
+       body.textContent = '';
+       (rows || (text ? [[text]] : [])).forEach(function (cells) {
+         var row = document.createElement(body.tagName === 'UL' ? 'li' : 'tr');
+-        if (body.tagName === 'UL') row.textContent = cells.join(' · ');
++        if (body.tagName === 'UL') {
++          row.textContent = cells.join(' · ');
++          if (cells.title) row.title = cells.title;
++        }
+         else cells.forEach(function (cell) {
+           var td = document.createElement('td');
+           td.textContent = cell;
+diff --git a/api/src/admin/leadgen/inspector/render.ts b/api/src/admin/leadgen/inspector/render.ts
+index ecf418c..ef2d69e 100644
+--- a/api/src/admin/leadgen/inspector/render.ts
++++ b/api/src/admin/leadgen/inspector/render.ts
+@@ -184,6 +184,7 @@ function selectOptions(control: CatalogueControl, source: Binding | undefined, c
+ // Catalogue labels include parenthetical author notes. Store keys, option
+ // values and action captions stay unchanged when shortening the field name.
+ const shortLabels: Record<string, string> = {
++  "Ready to go live?": "Launch checks",
+   "Look for the whole funnel": FUNNEL_LOOK_HEADING,
+   "Show (today’s status and type filters, as chips)": "Show",
+   "Count this screen in the progress (same as this screen being in a progress step)": "Include in progress",
+diff --git a/api/src/admin/leadgen/inspector/widgets/r6/p17.ts b/api/src/admin/leadgen/inspector/widgets/r6/p17.ts
+index b629b5d..f2398a3 100644
+--- a/api/src/admin/leadgen/inspector/widgets/r6/p17.ts
++++ b/api/src/admin/leadgen/inspector/widgets/r6/p17.ts
+@@ -522,7 +522,27 @@ const shared = String.raw`
+   p17Readout(P.productReady, function (record) { return p17ProductOfferId(record); }, function (id) {
+     return p17Get(api + '/dyn/l8/offers/' + encodeURIComponent(id) + '/ready').then(function (res) {
+       var rows = (res.rows || []).map(function (row) {
+-        return [row.check, (row.ok === false ? 'No · ' : row.ok === true ? '' : 'Not checked · ') + row.detail + (row.fix ? ' · ' + row.fix : '')];
++        var names = {
++          'Every plan has a provider price ID': 'Price IDs',
++          'Stripe price and coupon IDs found in Stripe': 'Stripe IDs',
++          'PayPro products found in PayPro': 'PayPro IDs',
++          'App plan IDs known to the app': 'App plans',
++          "Visitor's email asked before the checkout": 'Buyer email',
++          'Price lists match the other offers in the split': 'Split prices'
++        };
++        var result = row.ok === false ? 'Failed' : row.ok ? 'Ready' : 'Unchecked';
++        if (row.check === 'Live keys' && row.ok === false) {
++          result = / is missing[.]$/.test(row.detail) ? 'Add ' + row.detail.replace(/ is missing[.]$/, '') : row.detail;
++        } else if (row.check === 'Every plan has a provider price ID') {
++          result = row.detail.split('.')[0] + (row.ok ? '' : ' · Add IDs');
++        } else if (row.check === "Visitor's email asked before the checkout") {
++          result = 'Check in funnel';
++        } else if (row.check === 'Price lists match the other offers in the split' && row.ok === true) {
++          result = row.detail.indexOf('outside') >= 0 ? 'No split' : 'Match';
++        }
++        var cells = [names[row.check] || row.check, result];
++        cells.title = [row.check, row.detail, row.fix].filter(Boolean).join(' · ');
++        return cells;
+       });
+       return { rows: rows.length ? rows : [['Nothing to check']] };
+     });
+@@ -611,7 +631,7 @@ const fieldScript = String.raw`
+   // Replace / Remove write (the page's own writeKey reads each row's data-l8-key when clicked). The set's own key is
+   // "<mode>_<shared name>"; with none saved the checkout uses the shared key, and the row says so. Never the mode.
+   function p17KeySetStatus(info) {
+-    return info.last4 ? ' \u00b7 ends in ' + info.last4 : '';
++    return info.last4 ? ' \u00b7 …' + info.last4 : '';
+   }
+   // One line; the date is its title and opens under it on a tap, Enter or Space.
+   function p17KeySetShow(status, own, shared) {
+@@ -743,7 +763,7 @@ const fieldScript = String.raw`
+           var keyNote = document.createElement('p');
+           keyNote.className = 'form-help';
+           keyNote.setAttribute('data-p17-key-set-note', '');
+-          keyNote.textContent = 'Shows and saves this set of keys. The offer stays in the mode chosen in Plans \u203a Mode.';
++          keyNote.textContent = 'Change offer mode in Plans.';
+           slot.appendChild(keyNote);
+         }
+         if (config.display) {

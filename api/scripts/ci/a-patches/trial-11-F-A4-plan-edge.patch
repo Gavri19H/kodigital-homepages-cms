@@ -1,0 +1,17 @@
+diff --git a/api/test/helpers/dyn-t227-page.ts b/api/test/helpers/dyn-t227-page.ts
+index e6d70ac..89512c1 100644
+--- a/api/test/helpers/dyn-t227-page.ts
++++ b/api/test/helpers/dyn-t227-page.ts
+@@ -97,7 +97,11 @@ export function lineFaults(img: Img, g: Look): { read: string[]; out: string[] }
+   if (g.under > 2 && g.under <= g.clip.bottom) out.push(...edgeFaults(img, "under the heads", g.under, from, to, UNDER_HEADS, !!g.box?.scroll));
+   g.rows.forEach((r, i) => { const whole = r.top >= g.under - 1.5 || r.kind === "open" && r.bottom > g.under + 8;
+     // A row's line lies on the pixel under it: a row that ends with the window's own edge is read at the next place. The last row has no next place.
+-    if (!whole || r.bottom > g.clip.bottom + (i === g.rows.length - 1 ? .6 : -1) || r.bottom < g.clip.top || !r.free) return;
++    const last = i === g.rows.length - 1;
++    const more = g.place === "plan" && g.box && g.box.scroll < g.box.most;
++    if (last && g.place === "plan" && r.bottom <= g.clip.bottom + 1)
++      console.log("T227 final line", g.box?.scroll, g.box?.most, r.bottom, g.clip.bottom, g.table.bottom);
++    if (!whole || r.bottom > g.clip.bottom + (last && !more ? .6 : -1) || r.bottom < g.clip.top || !r.free) return;
+     read.push(String(i)); out.push(...edgeFaults(img, `${r.kind === "name" ? "row" : r.kind === "group" ? "group" : "open settings"} “${r.text.slice(0, 24)}”`, r.bottom, from, to)); });
+   return { read, out };
+ }

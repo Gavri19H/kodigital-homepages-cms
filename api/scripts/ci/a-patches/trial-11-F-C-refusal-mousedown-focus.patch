@@ -1,0 +1,17 @@
+diff --git a/api/src/admin/leadgen/inspector/product-offer-host.ts b/api/src/admin/leadgen/inspector/product-offer-host.ts
+index b1288f9..3c5565d 100644
+--- a/api/src/admin/leadgen/inspector/product-offer-host.ts
++++ b/api/src/admin/leadgen/inspector/product-offer-host.ts
+@@ -211,8 +211,10 @@ export const productOfferHost = String.raw`
+       function guard(event) {
+         if (event.detail > 1) { event.preventDefault(); event.stopImmediatePropagation(); }
+       }
+-      document.addEventListener('click', guard, true);
+-      setTimeout(function () { document.removeEventListener('click', guard, true); }, 500);
++      ['mousedown', 'click'].forEach(function (type) {
++        document.addEventListener(type, guard, true);
++        setTimeout(function () { document.removeEventListener(type, guard, true); }, 500);
++      });
+       refuse([stopped], standing());
+       (stopped.focus || stopped.target).focus({ preventScroll: true });
+       return Promise.resolve({ saved: [], failed: [{ owner: owner, message: stopped.message }] });
