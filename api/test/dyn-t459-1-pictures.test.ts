@@ -197,7 +197,7 @@ for (const [i, width] of WIDTHS.entries()) describe("piece " + (4 + i), () => {
   it("T459.1-8 P03:R6A-22 separate show rules on two reviews " + width, async () => {
     const panel = await openPart("ratings","part-reviews",[{type:"Reviews",question_id:"ratings",props:{reviews:["Lin","Ben"].map(name=>({stars:5,text:"Clear steps.",name}))}},next()]);
     const rules = panel.locator("[data-r6-review-rule]");
-    expect(await rules.allTextContents().then(t=>t.map(s=>s.trim().split(/\s/)[0])).then(t=>t.join(",")), "Opened Reviews, expected one Show rule per review").toBe("Lin,Ben");
+    expect(await rules.locator("td:first-child").allTextContents().then(t=>t.map(s=>s.trim().split(/\s/)[0])).then(t=>t.join(",")), "Opened Reviews, expected one Show rule per review").toBe("Lin,Ben");
   }, WIDE);
 });
 
