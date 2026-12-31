@@ -4482,13 +4482,13 @@ ${allowFallback ? `  // After every change of a picker, by hand or by the link: 
 
 ${allowFallback ? "  // Gives the rules it read, also when a newer reading draws the list; null when it failed.\n" : ""}  function refetchRules() {${allowFallback ? "\n    if (currentVariantPub === '') { return Promise.resolve(null); }\n    var read = ++reads, got = null; lines = {}; renderTable();" : ""}${withVersion ? "\n    var loadingLinkedVersion = currentVariantPub === boot.default_version_public_id;" : ""}
     ${allowFallback ? "return saveFetch" : "fetch"}(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules')
-      .then(function (r) { return r.json()${allowFallback ? ".then(function (body) { if (!r.ok || !body || !isArr(body.items) || body.items.some(function (row) { return !row; })) { throw new Error('not read'); } got = body.items; got.forEach(function (rule) { if (rule) { known[rule.public_id] = true; } }); return body; })" : ""}; })
+      .then(function (r) { return r.json()${allowFallback ? ".then(function (body) { if (!r.ok || !body || !isArr(body.items)) { throw new Error('not read'); } got = body.items; got.forEach(function (rule) { if (rule) { known[rule.public_id] = true; } }); return body; })" : ""}; })
       .then(function (body) {
         ${ignoreLateRead}${allowFallback ? "letGo(true); listed = true; unread = false; if ((topError && topError.textContent === NOT_LOADED) || (lostSave && storedRule(got, lostSave))) { showTopError(''); } " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
         renderTable();
         showBody(true);${allowFallback ? "\n        judge(got);" : ""}
       }, function () { ${ignoreLateRead}${allowFallback
-        ? "letGo(false); unread = true; if (!unsureStands()) { showTopError(NOT_LOADED); } if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; } judge(null);"
+        ? "letGo(false); unread = true; if (!unsureStands()) { showTopError(''); } if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; } judge(null);"
         : "showTopError('Could not load this variant\\u2019s rules.');"} })${allowFallback ? ".then(function () { return got; }, function () { return null; })" : ""};
   }
   function sortedRules() {
@@ -4603,14 +4603,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
   // This line outlives every reading of the list: only a press that sends, or another variant, takes it away.
   function unsureStands() { return !!topError && !topError.hidden && topError.textContent === UNSURE; }
   // Refused or not sure, above the list and in sight.
-  function refuseTop(msg) {
-    showTopError(msg);
-    function reveal() {
-      if (!topError.hidden && topError.textContent === msg) topError.scrollIntoView({ block: 'center', behavior: 'instant' });
-    }
-    reveal();
-    requestAnimationFrame(function () { requestAnimationFrame(reveal); });
-  }
+  function refuseTop(msg) { showTopError(msg); topError.scrollIntoView({ block: 'center' }); }
   var notices = {};
   function clearNotice(id) {
     if (notices[id]) { notices[id].remove(); delete notices[id]; }

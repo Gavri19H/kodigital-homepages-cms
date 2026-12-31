@@ -7,7 +7,7 @@ import {
 } from "../../../../public/leadgen/dynamic/l8/model";
 import {
   createProductOffer, deleteProductOffer, duplicateProductOffer, InvalidProductOffer,
-  listProductOffers, loadProductOffer, readOfferSnapshot, saveProductOffer,
+  listProductOffers, loadProductOffer, saveProductOffer,
 } from "../../../../public/leadgen/dynamic/l8/store";
 import { PaymentInputError } from "../../../../public/leadgen/dynamic/l10/server/identity";
 import { resolvePlanFromAppAccount } from "../../../../public/leadgen/dynamic/l10/server/plans";
@@ -100,10 +100,8 @@ export async function listOfferFunnels(db: D1Database, kind: "product" | "lead")
 
 export async function readOfferHandler(c: AdminContext): Promise<Response> {
   const offerId = c.req.param("id")!;
-  const snapshot = await readOfferSnapshot(c.env.DB, offerId);
-  if (!snapshot) return missingOffer(c);
-  const { doc, number } = snapshot;
-  c.header("ETag", await numberedTag(doc, number));
+  const doc = await loadProductOffer(c.env.DB, offerId);
+  if (!doc) return missingOffer(c);
   const { readAuctionSplits } = await import("./auction-handlers");
   const auctions = await readAuctionSplits(c.env.DB, { offer: offerId });
   const split = auctions.map(({ id, name, members, price_list_gaps }) => ({

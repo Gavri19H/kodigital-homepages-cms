@@ -73,12 +73,7 @@ export function confirmStep(step: { title: string; body: string; confirm: string
     title.textContent = step.title;
     dialog.appendChild(title);
     const body = document.createElement("p");
-    step.body.split("\n").forEach(function (line) {
-      const row = document.createElement("span");
-      row.style.display = "block";
-      row.textContent = line;
-      body.appendChild(row);
-    });
+    body.textContent = step.body;
     dialog.appendChild(body);
     if (step.items && step.items.length) {
       const list = document.createElement("div");

@@ -203,10 +203,6 @@ async function visit(width: number, kind: "declined" | "fresh" | "another") {
           await shop.connect(tab, BUYER);
           await prepare(tab, "email", now.purchases, "new buyer", false);
         }
-        if (tab === payer) await tab.evaluate(() => {
-          const store = (globalThis as any).sessionStorage;
-          for (const key of Object.keys(store)) if (key.startsWith("lg:")) store.removeItem(key);
-        });
         await tab.goto(shop.address);
         await until(3000, async () => (await words(tab)).includes(EMAIL));
         if (await tab.locator("input:visible").count()) {

@@ -372,11 +372,10 @@ async function timeline(p: Page, check: Check, state: string, step: number) {
       const b=rect(bar),track=rect(bar.parentElement);
       return {text,times,bar:[b.left-track.left,b.right-track.left],width:track.width,ink:getComputedStyle(bar).backgroundColor};
     });
-    const ticks=all("[data-timing-rows] footer span").map(clean).filter(t=>/^\\d+(?:\\.\\d+)?\\s*s$/.test(t));
-    const scale=ticks.map(parseFloat);
+    const scale=words.match(/0(?:\\.0+)?\\s*s\\s*[-–—]\\s*(\\d+(?:\\.\\d+)?)\\s*s/);
     const copies=all("*").filter(e=>/^(Title|Text|Address|Choice|Button)\\b/.test(own(e))&&
       !e.closest("[data-timing-part],select")&&!moves.some(b=>moveRow(b).contains(e))&&!/^Button wait/i.test(own(e))).map(own);
-    return {lines,words,scale:scale[0]===0 && scale[1]===scale[2]/2 ? scale[2] : null,copies};
+    return {lines,words,scale:Number(scale?.[1]),copies};
   })()`);
   const { words, lines, scale, copies } = data;
   const content = ["Lake","Water","Home","Travel","Continue"];

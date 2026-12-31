@@ -30,15 +30,7 @@ const readToast = (words: string) => {
     return null;
   }
   return seen.map(e => {
-    const css = w.getComputedStyle(e);
-    if (css.position === "fixed" && css.top !== "auto" && e.getBoundingClientRect().top < w.innerHeight/2) {
-      // Disable only the pack's progress clearance, even with a prebuilt runtime.
-      if (!e.hasAttribute("data-r6-toast-preview") && e.style.top.includes("px")) {
-        console.log("Visitor toast top before trial", e.style.top);
-        e.style.top = "max(1rem,env(safe-area-inset-top))";
-      }
-    }
-    const r = e.getBoundingClientRect(), top = r.top < 100 && css.position === "fixed";
+    const r = e.getBoundingClientRect(), css = w.getComputedStyle(e), top = r.top < 100 && css.position === "fixed";
     return { left: n(r.left), width: n(r.width), height: n(r.height), edge: css.position === "fixed" ? n(top ? r.top : w.innerHeight - r.bottom) : "in the page", from: top ? "top" : "bottom",
       size: css.fontSize, font: css.fontFamily.split(",")[0], colour: css.color, behind: /rgba?\([^)]*\)|color\([^)]*\)/.exec(css.backgroundImage)?.[0] ?? css.backgroundColor, line: `${css.borderTopWidth} ${css.borderTopWidth === "0px" ? "" : css.borderTopColor}`, corners: css.borderTopLeftRadius, shadow: css.boxShadow };
   });

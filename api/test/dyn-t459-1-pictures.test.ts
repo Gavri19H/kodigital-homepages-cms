@@ -189,7 +189,6 @@ for (const [i, width] of WIDTHS.entries()) describe("piece " + (4 + i), () => {
     const actions = await cards();
     await actions.locator("[data-picture-library]").first().evaluate((e:any) => e.click());
     await picker().waitFor();
-    await picker().getByRole("tab",{name:"Size and crop"}).click();
     const hand = picker().locator("[data-crop-hand]:visible").first();
     expect(await hand.isVisible() && await hand.isEnabled(), "Opened answer Library, expected enabled Crop by hand for this picture").toBe(true);
     await hand.click();
@@ -198,7 +197,7 @@ for (const [i, width] of WIDTHS.entries()) describe("piece " + (4 + i), () => {
   it("T459.1-8 P03:R6A-22 separate show rules on two reviews " + width, async () => {
     const panel = await openPart("ratings","part-reviews",[{type:"Reviews",question_id:"ratings",props:{reviews:["Lin","Ben"].map(name=>({stars:5,text:"Clear steps.",name}))}},next()]);
     const rules = panel.locator("[data-r6-review-rule]");
-    expect(await rules.locator("td:first-child").allTextContents().then(t=>t.map(s=>s.trim().split(/\s/)[0])).then(t=>t.join(",")), "Opened Reviews, expected one Show rule per review").toBe("Lin,Ben");
+    expect(await rules.allTextContents().then(t=>t.map(s=>s.trim().split(/\s/)[0])).then(t=>t.join(",")), "Opened Reviews, expected one Show rule per review").toBe("Lin,Ben");
   }, WIDE);
 });
 

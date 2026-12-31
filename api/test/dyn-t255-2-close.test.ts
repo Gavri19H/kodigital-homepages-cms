@@ -152,7 +152,7 @@ function reads(v: Visit) {
 // What lies over the middle of this thing, and the lock it stands in.
 const covers = (it: Locator) => it.first().evaluate((e: any) => {
   const d = e.ownerDocument, b = e.getBoundingClientRect(), x = b.left + b.width/2, y = b.top + b.height/2, hit = d.elementFromPoint(x,y), lock = e.closest("[inert]");
-  return {it:e.outerHTML.slice(0,200) as string, at:[x,y] as number[], disabled:e.matches("[data-funnel-name][aria-disabled=true]"), covered:!hit || !(e === hit || e.contains(hit)), elementFromPoint:(hit ? hit.outerHTML.slice(0,200) : "nothing") as string,
+  return {it:e.outerHTML.slice(0,200) as string, at:[x,y] as number[], covered:!hit || !(e === hit || e.contains(hit)), elementFromPoint:(hit ? hit.outerHTML.slice(0,200) : "nothing") as string,
     inert:(lock ? lock.outerHTML.slice(0,200) : "") as string};
 }, undefined, {timeout:1000});
 // A person tries: true = it worked, false = the lock really covers it, anything else is red.
@@ -160,8 +160,7 @@ async function tries(v: Visit, what: string, it: Locator, act: () => Promise<unk
   try { await act(); return true; }
   catch (e) {
     const cover = await covers(it).catch(x => ({covered:false, inert:"", lost:String(x).slice(0,200)}));
-    const locked = (cover.covered && !!cover.inert) ||
-      ("disabled" in cover && cover.disabled && await it.isDisabled() && !await v.p.locator("[data-funnel-name] input:visible").count());
+    const locked = cover.covered && !!cover.inert;
     console.log(`T255 NOTE V2 ${v.width} ${locked ? "LOCKED" : "NO WAY IN"}: ${what} ` + JSON.stringify(cover));
     check(locked, what + " can't be used and no lock covers it", {cover, said:String(e).slice(0,500)});
     return false;

@@ -166,7 +166,6 @@ export async function spring(width: number, shot: Shot = nothing) {
       await Promise.all([p.waitForURL(u => u.pathname.endsWith(`/quotes/${id}/edit`), { waitUntil: "load" }), link.click()]);
     };
     const good = async () => {
-      console.info("T142 setup Save", await p.locator("[data-l11-save]").isVisible(), "header", await p.locator("#lg-variant-save").isVisible());
       const [res] = await Promise.all([p.waitForResponse(r => r.request().method() === "PUT" && PUT_AREA.test(new URL(r.url()).pathname)),
         (await there("Save below", saveAt(p, "Save"))).click()]);
       check(res.ok(), "The set-up's Save was refused", res.status());

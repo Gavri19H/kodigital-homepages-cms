@@ -53,8 +53,6 @@ export const offerLookScript = String.raw`  function fold(card) {
     form.querySelector('[name=payment_forecast_url]').placeholder = 'Choose On to enter an address';
     form.querySelectorAll('[name^=paypro_p]').forEach(function (input) { input.placeholder = 'Choose a PayPro delivery first'; });
     var fallback = form.querySelector('[name=fallback_offer_id]');
-    fallback.setAttribute('data-personal-list', '');
-    fallback.style.textOverflow = 'ellipsis';
     function title() { fallback.title = fallback.selectedOptions[0].textContent; }
     fallback.addEventListener('change', title);
     title();
@@ -111,7 +109,7 @@ body[data-area]:is(*,#l8-offer) :is(.admin-sidebar,.admin-nav) :is(.active,[aria
   & [data-p17-file-text], & input[type=datetime-local] {font:400 11.5px Inter,sans-serif!important;padding:6px 8px!important;border:1px solid #E1E6EE!important;border-radius:7px!important}
   & [data-l8-product] :is([name=count],[data-choice-bar]), & [data-l8-pricelist] input {height:30px!important;box-sizing:border-box}
   & [data-l8-product] details>.l8-actions{display:inline-flex;vertical-align:middle;gap:4px}
-  & [data-l8-product] details>.l8-actions button{padding-inline:12px}
+  & [data-l8-product] details>.l8-actions button{padding-inline:6px}
   & [data-l8-pricelist] summary{list-style:none}
   & [data-l8-pricelist] summary::before{display:none;content:none}
   & [data-l8-pricelist] summary::after{content:'▾';float:right;margin-left:auto}
@@ -123,7 +121,7 @@ body[data-area]:is(*,#l8-offer) :is(.admin-sidebar,.admin-nav) :is(.active,[aria
   & [data-l8-static-label] button {justify-self:start;width:auto}
   & [data-l8-issue-path="label_settings"] :is(.form-group,.l8-entry,.form-help){max-width:540px}
   & [data-l8-issue-path="label_settings"] button{margin-top:6px}
-  & [data-l8-new] :is(#l8-pricelists + [data-l8-action=add-pricelist], #l8-codes + [data-l8-action=add-code]){display:block;width:fit-content;margin-top:6px}
+  & [data-l8-new] .builder-more[open]>summary {margin-bottom:9px}
   & .l8-issue{color:#C0392B}
   @media(max-width:640px){
     & :is(table:has([data-l8-label]),table:has([data-l8-label]) tbody,[data-l8-label],[data-l8-label] td){display:block;width:100%;min-width:0;box-sizing:border-box}

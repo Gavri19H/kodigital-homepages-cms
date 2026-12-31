@@ -330,13 +330,6 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     wrong = []; w = await startWorld(width, { pages: 3, set: true }); noteWindows(w.page); const { page } = w, events: any[] = [];
     await page.addInitScript({ content: EVENTS }); page.on("console", m => { const x = m.text(); if (x.startsWith("t229-event ")) events.push(JSON.parse(x.slice(11))); });
     await toUse(); const before = await picked();
-    // Exercise the existing legacy confirmation path for this gesture trial only.
-    await page.route("**/dyn/r6-m02/funnel-look", async route => {
-      const request = route.request().postDataJSON();
-      if (request.entry === "part-button" && request.unsaved && request.save === false)
-        return route.fulfill({ json: { today: true } });
-      return route.fallback();
-    });
     await tap(`T133.press(${USE})[0]`, "Use for funnel"); if (!await until(page, useButton, Boolean, 5000)) throw new Error("no question with Use; there stands: " + await there(page)); await settle(page); await step("the question", () => question(page, ASK));
     // At 390 the page is scrolled so that the canvas lies under the window; then the height of the browser follows, for the window stands in its middle.
     if (width === 390) { await (await (await titleInCanvas()).frame.frameElement()).evaluate((e, up) => { if (!up) return e.scrollIntoView({ block: "start" }); for (let p = e.parentElement; p; p = p.parentElement) p.scrollTop = 0; scrollTo(0, 0); }, spot === "title"); await page.waitForTimeout(400); }

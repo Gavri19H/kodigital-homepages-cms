@@ -791,7 +791,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
           if (pressed) return laterNames(product, true);
           // Prepare both prices so revealing a renewal line keeps the mounted form.
           const names = new Set<LaterPrice>(["regular", ...laterNames(product)]);
-          // Trial: retain only renewals requested by laterNames above.
+          if (product.renews_into) names.add("renewal");
           return [...names];
         };
         const showTotal = (amount?: string, charge?: Charge) => {

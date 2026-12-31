@@ -191,20 +191,7 @@ export const offerSave = String.raw`
     options.headers = { 'Content-Type': 'application/json' };
     options.body = JSON.stringify(press.offer);
     if (offerTag) options.headers['If-Match'] = offerTag;
-    // Diagnostic for retrying the same captured price edit. Keep the original If-Match.
-    var recheck = press.sentOnce && !again;
-    press.sentOnce = true;
-    function send() { return saveFetch(url, options); }
-    var responseOrWrite = !recheck ? send() :
-      saveFetch(url, { method: 'GET', credentials: 'same-origin', cache: 'no-store' }).then(function (read) {
-        if (read.status !== 200 || !read.headers.get('ETag')) throw new Error(unsure);
-        if (read.headers.get('ETag') === offerTag) return send();
-        return read.clone().json().then(function (stored) {
-          if (stored.name === press.offer.name && complete(stored, press)) return read;
-          return send();
-        });
-      });
-    return responseOrWrite.then(function (response) {
+    return saveFetch(url, options).then(function (response) {
       if (response.status >= 400 && response.status < 500) {
         return response.json().catch(function () { return null; }).then(function (data) {
           // Stored is still what this page knows, only written anew since: the same Save once more, with the tag of now.

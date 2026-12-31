@@ -690,9 +690,7 @@ function addEveryPart(db: SqliteDb, funnel: Row, variant: Row, without: readonly
     theme_json: funnel.theme_json!, frame_template_id: funnel.frame_template_id!,
     frame_config_json: JSON.stringify({
       ...frame,
-      header: { ...(frame.header as Obj), logo_source: "manual", logo_media_id: "check7/logo.webp",
-        brand_name_mode: "show", brand_name: "Sample name" },
-      cta_slots: [{ id: "call", slot: "header_right", label: "Call us", tel: "+15550100" }],
+      header: { ...(frame.header as Obj), logo_source: "manual", logo_media_id: "check7/logo.webp" },
       progress: { ...(frame.progress as Obj), show_label: false },
       // Keep the registered section slot immediately above the footer.
       brand_logos: { enabled: true, layout: "row", slot: "below_footer", items: [

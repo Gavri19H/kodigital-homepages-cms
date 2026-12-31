@@ -542,10 +542,6 @@ export function partLookEdits(before: unknown, after: unknown, rows: readonly Ma
     if (was?.look) out.push(...removals(local, was, node, was.look, nodePath));
     for (const { row, source } of controls(local, node)) {
       if (isRowMembership(row.binding) || staysInField(row)) continue;
-      if (was && row.control === "part-text/style/exact-size" && rowFor(row,was).role !== row.role) {
-        const original = partLookRows(was,rows).find(r => r.control === row.control);
-        if (original && same(oldFieldOf(row,node)?.stored, shownField(original,was,was.look)?.stored)) continue;
-      }
       const edit = editOf(row, was, node, was?.look, node.look, resets, source);
       if (edit) out.push({ row, nodePath, ...edit });
     }

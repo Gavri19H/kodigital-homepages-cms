@@ -42,7 +42,7 @@ const red = (t: Trial) => lib<Red[]>(t, `const w = ${N(RED)}, has = e => (e.text
     if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return [];
     const R = rects(e).map(r => { const q = { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; for (const p of upTo(e)) { if (p === document.body || p === document.documentElement) break; const b = at(p);
       if (clips(p, "X")) { q.left = Math.max(q.left, b.left); q.right = Math.min(q.right, b.right); } if (clips(p, "Y")) { q.top = Math.max(q.top, b.top); q.bottom = Math.min(q.bottom, b.bottom); } if (css(p, "clipPath") === "inset(50%)") q.right = q.left; } return q; }).filter(q => q.right - q.left > 2 && q.bottom - q.top > 2);
-    return R.length ? [{ top: px(R[0].top), onTop: e.matches('[data-site-line][role="alert"]') && !!e.parentElement.querySelector('[data-save-activation]') }] : []; });`);
+    return R.length ? [{ top: px(R[0].top), onTop: !!s && Math.max(...R.map(q => q.bottom)) <= low + 1 }] : []; });`);
 const noRed = async (t: Trial): Promise<Finding[]> => (await red(t)).map(r => ({ rule: "One place", says: `RED is still drawn, at ${r.top}` }));
 
 /** The line with the address, after view() has marked the card: ALL its letters, not only the first ones. */

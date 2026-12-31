@@ -162,9 +162,7 @@ describe("piece 12",()=>{
         for(const n of [stored,101,0]){
           if(n!==stored)await order.fill(String(n));
           const button=form.getByRole("button",{name:"Save rule",exact:true});
-          if(await button.isEnabled()) {
-            await Promise.all([p.waitForEvent("load",{timeout:15000}),button.click()]);
-          }
+          if(await button.isEnabled())await button.click();
           await p.waitForLoadState("networkidle");
           seen.push([w.one(w.winter)?.rule_name,w.one(w.winter)?.priority]);
         }
