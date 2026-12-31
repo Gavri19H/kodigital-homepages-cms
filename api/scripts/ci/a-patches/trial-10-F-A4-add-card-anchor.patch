@@ -1,0 +1,18 @@
+diff --git a/api/test/dyn-t200-1-names.test.ts b/api/test/dyn-t200-1-names.test.ts
+index 7082704..355f157 100644
+--- a/api/test/dyn-t200-1-names.test.ts
++++ b/api/test/dyn-t200-1-names.test.ts
+@@ -345,6 +345,13 @@ async function design(p: Page, screen: Screen, width: number, baseline: Mark[],
+   const root = screen.startsWith("canvas") ? desk : list;
+   const issues: Finding[] = [];
+   const drawing = async () => {
++    if (addOpen && width === 390) {
++      const item = p.frameLocator(frame).locator(part(key));
++      const before = await item.boundingBox();
++      await item.evaluate((e:any) => e.scrollIntoView({block:"center"}));
++      await settle(p);
++      console.log("T200 Card before and after centring", before, await item.boundingBox(), p.viewportSize());
++    }
+     const v = await view(p, [key]);
+     return [...v.faults, ...moved(baseline, v.parts)].map(s => problem(s.startsWith("Clear ") ? "Clear" : "Canvas", s));
+   };

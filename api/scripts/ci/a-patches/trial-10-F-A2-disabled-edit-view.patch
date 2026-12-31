@@ -1,0 +1,58 @@
+diff --git a/api/test/dyn-t445-1-window.test.ts b/api/test/dyn-t445-1-window.test.ts
+index c06d80f..43b6e4a 100644
+--- a/api/test/dyn-t445-1-window.test.ts
++++ b/api/test/dyn-t445-1-window.test.ts
+@@ -146,7 +146,7 @@ shared(3,row=>{
+     await p.mouse.move(2,2); await p.evaluate("document.activeElement?.blur()"); await settle(p);
+     const screen = edit?"offer-rule-edit":"offer-rule-new";
+     await picture(p,"T445-"+screen);
+-    const issues = await designTold(p,screen,false,width);
++    const issues = await designTold(p,screen,false,width,edit);
+     verify(!issues.length,issues,"T302 window measurements");
+   });
+   row(7,"Plant all T302 window faults",async ({p,width})=>{
+diff --git a/api/test/helpers/dyn-t289d.ts b/api/test/helpers/dyn-t289d.ts
+index 359b583..08b6551 100644
+--- a/api/test/helpers/dyn-t289d.ts
++++ b/api/test/helpers/dyn-t289d.ts
+@@ -5,7 +5,7 @@ import { fresh, measure, type Place, type Rule, type Screen } from "./dyn-t275-d
+ import { N, noteBreak, settle, type Finding } from "./dyn-t275-number";
+ 
+ // T289, the window of an offer rule: its measures, written from the task's page and its rulings only.
+-export type View = "new" | "new, More opened" | "redirect before" | "redirect after" | "edit";
++export type View = "new" | "new, More opened" | "redirect before" | "redirect after" | "disabled edit" | "edit";
+ export type Told = { rule: Rule; says: string };
+ export const CHANGED = "Changed in another window. Copy your change, reload, then save again.";
+ export const PICS = process.env.DESIGN_PICS || "";
+@@ -66,7 +66,7 @@ export async function mark(page: Page) {
+ export async function rowFindings(page: Page, view: View): Promise<Told[]> {
+   return await page.evaluate(String.raw`(() => { ${T}
+     const view=${N(view)}, out=[], say=(rule,says)=>out.push({rule,says}), win=by('window'), w=rect(win), phone=innerWidth<900;
+-    const redirect=view.startsWith('redirect'), after=view==='redirect after', open=view==='edit'||view.includes('opened'), edit=view==='edit';
++    const redirect=view.startsWith('redirect'), after=view==='redirect after', disabledEdit=view==='disabled edit', open=disabledEdit||view==='edit'||view.includes('opened'), edit=view==='edit';
+     const has=k=>drawn(by(k)), r=k=>k.startsWith('cap-')?tr(by(k)):rect(by(k));
+     // what stands and what is gone
+     const names=['name','priority','type','conditions','more','hint',...(redirect?['when','offer','percent']:[]),...(after?['sees','seconds']:[]),...(open?['status']:[]),...(view==='redirect before'?['allowed']:[])];
+@@ -112,7 +112,7 @@ export async function rowFindings(page: Page, view: View): Promise<Told[]> {
+       if (q.top<0||q.bottom>innerHeight+.5) say('Minimal',t+' is not in sight, it stands at '+R(q.top)+' to '+R(q.bottom)+' in '+innerHeight);
+       else { const x=document.elementFromPoint(Math.min(q.left+q.width/2,innerWidth-1),q.top+q.height/2); if (!x||!win.contains(x)) say('Phone and computer',t+' is covered'); } }
+     // the bars
+-    const should={match:view.startsWith('new')||redirect?'a':'',when:view==='redirect before'?'a':'b',status:edit?'b':'a',sees:''};
++    const should={match:view.startsWith('new')||disabledEdit||redirect?'a':'',when:view==='redirect before'?'a':'b',status:edit||disabledEdit?'b':'a',sees:''};
+     for (const k of bars) { if (!has('bar-'+k)) continue; const b=by('bar-'+k), s=getComputedStyle(b), t='the bar '+BARS[k].join(' / ');
+       for (const side of ['Top','Right','Bottom','Left']) if (s['border'+side+'Width']!=='1px'||s['border'+side+'Color']!=='rgb(228, 232, 239)'||s['border'+side+'Style']!=='solid') { say('Look',t+' has the line '+s['border'+side+'Width']+' '+s['border'+side+'Color']+' instead of 1px #E4E8EF'); break; }
+       if (Math.abs(parseFloat(s.borderTopLeftRadius)-7)>.1||Math.abs(parseFloat(s.borderBottomRightRadius)-7)>.1) say('Look',t+' has corners '+s.borderRadius+' instead of 7');
+diff --git a/api/test/helpers/dyn-t302.ts b/api/test/helpers/dyn-t302.ts
+index 076997b..4314c05 100644
+--- a/api/test/helpers/dyn-t302.ts
++++ b/api/test/helpers/dyn-t302.ts
+@@ -248,7 +248,7 @@ export async function plantAll(p: Page, screen: string, width: number, faults: P
+ 
+ /* ---------- design ---------- */
+ /** T289's judge for the window's older parts, this file's for the conditions. The page behind the window isn't judged. */
+-export async function designTold(p: Page, screen: string, address: boolean, width: number): Promise<(string | Finding302)[]> {
+-  await settle(p); await markOld(p); const it = address ? place(p, screen) : placeOf(p, screen as never), all = await judgeView(p, it, address ? "redirect before" : "new");
++export async function designTold(p: Page, screen: string, address: boolean, width: number, disabledEdit = false): Promise<(string | Finding302)[]> {
++  await settle(p); await markOld(p); const it = address ? place(p, screen) : placeOf(p, screen as never), all = await judgeView(p, it, address ? "redirect before" : disabledEdit ? "disabled edit" : "new");
+   return [...all.map(t => ({ rule: t.rule as Rule8, says: t.says })), ...conditionTold(await read(p), width)];
+ }

@@ -1,0 +1,39 @@
+diff --git a/api/test/dyn-t138-screens.test.ts b/api/test/dyn-t138-screens.test.ts
+index c651011..9fe6a1a 100644
+--- a/api/test/dyn-t138-screens.test.ts
++++ b/api/test/dyn-t138-screens.test.ts
+@@ -532,8 +532,12 @@ async function wholeName(p: Page) {
+   const row = visible(east(p),slot).filter({hasText:long}), name = exact(row,long);
+   const got = await name.evaluate((e:any) => {
+     const doc = e.ownerDocument, range = doc.createRange(), w = globalThis as any;
++    const css = w.getComputedStyle(e), box = e.getBoundingClientRect();
++    const titled = e.title === e.innerText && e.scrollWidth > e.clientWidth &&
++      css.whiteSpace === "nowrap" && css.overflowX === "hidden" && css.textOverflow === "ellipsis" &&
++      Math.abs(e.closest("[data-sec-chip]").getBoundingClientRect().height - 23) < 1;
+     range.selectNodeContents(e);
+-    const rects = [...range.getClientRects()].filter(r => r.width > 0), hidden = [];
++    const rects = titled ? [box] : [...range.getClientRects()].filter(r => r.width > 0), hidden = [];
+     for (const r of rects) {
+       for (let a=e; a; a=a.parentElement) {
+         const b = a.getBoundingClientRect(), s = w.getComputedStyle(a);
+@@ -1025,8 +1029,18 @@ function design(width: number, screen: Screen) {
+       extra("Phone and computer","all board actions",v => boardAccess(v,where));
+     }
+     if (screen === "screens-long-actions")
+-      extra("Phone and computer","whole open name",({p}) => styleBreak(p,"Phone and computer",where+" clipped open name",
+-        exact(east(p),long),{display:"block","min-width":"0","max-width":"24px",overflow:"hidden","white-space":"nowrap","text-overflow":"ellipsis"},()=>wholeName(p)));
++      extra("Phone and computer","whole open name",async ({p}) => {
++        const name = exact(east(p), long);
++        await wholeName(p);
++        const title = await name.getAttribute("title");
++        await name.evaluate((e:any) => e.removeAttribute("title"));
++        try {
++          await withFault(p, name, {display:"block","min-width":"0","max-width":"24px",overflow:"hidden","white-space":"nowrap","text-overflow":"ellipsis"},
++            () => mustNotice("Phone and computer",where+" clipped open name without title",()=>wholeName(p)));
++        } finally {
++          if (title !== null) await name.evaluate((e:any,t) => e.title=t,title);
++        }
++      });
+     if (screen === "screens-pages") {
+       extra("Look","page borders",({p}) => styleBreak(p,"Look",where+" wrong page border",details(p),
+         {"border-color":"#e4e8ef"},()=>pageLines(p)));

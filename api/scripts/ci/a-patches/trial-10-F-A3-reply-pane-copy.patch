@@ -1,0 +1,94 @@
+diff --git a/api/test/dyn-t287-reading-fold.test.ts b/api/test/dyn-t287-reading-fold.test.ts
+index 43185a4..c9e4939 100644
+--- a/api/test/dyn-t287-reading-fold.test.ts
++++ b/api/test/dyn-t287-reading-fold.test.ts
+@@ -6,7 +6,7 @@ import { run } from "./helpers/dyn-t03-rows";
+ import { hasSqlite } from "./helpers/x06-a2-sqlite";
+ import { inWorld, T, WIDTHS, type Here, type World } from "./helpers/dyn-t253";
+ import { READ } from "./helpers/dyn-t267";
+-import { SENTENCE, wire } from "./helpers/dyn-t271";
++import { REPLY_SENTENCE, wire } from "./helpers/dyn-t271";
+ import { judge, pressRead, readings, sorted, TEXT, typeIn } from "./helpers/dyn-t276";
+ import { boxes, emptyAll, measures, NAMES, open, plant, read, rule, RULES, scroll, setUp, STORED, unplant, WORDS, wordsOf } from "./helpers/dyn-t287";
+ 
+@@ -42,7 +42,7 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
+     c.ok("after the reload the whole sentence, matches and result.a stand there", [TEXT, "matches", "result.a"].every(v => stands.includes(v)), stands);
+     const stored = readings(w), sent = wr.reqs.length; await emptyAll(p); c.note(`second READ: ${await pressRead(p, wr)}`);
+     c.is("sent by the second press", wr.reqs.slice(sent).map(e => e.kind), []);
+-    c.ok("the refusal's sentence stands in the fold", await p.locator("[data-t287-fold]").getByText(SENTENCE).filter({ visible: true }).count() === 1, wordsOf(await read(p)));
++    c.ok("the refusal's sentence stands in the fold", await p.locator("[data-t287-fold]").getByText(REPLY_SENTENCE).filter({ visible: true }).count() === 1, wordsOf(await read(p)));
+     c.ok("the button stands", await p.locator(READ).isVisible()); c.is("the stored reading stays", sorted(readings(w)), sorted(stored));
+   });
+ 
+diff --git a/api/test/helpers/dyn-t271.ts b/api/test/helpers/dyn-t271.ts
+index 0be49eb..8fbf092 100755
+--- a/api/test/helpers/dyn-t271.ts
++++ b/api/test/helpers/dyn-t271.ts
+@@ -6,6 +6,7 @@ import { look, PRESS, settle, where, type Here, type World } from "./dyn-t253";
+ import { partnerKey, versions } from "./dyn-t267";
+ 
+ export const SENTENCE = "Map at least one canonical Carrier field before saving (§11.7).", AT_TOP = `Could not save: ${SENTENCE}`;
++export const REPLY_SENTENCE = "Not saved. Check each reply field and try again.";
+ export const KEY = '[data-parse-field="provider_id"] [data-parse-input]', LONGEST = 19_000;
+ const N = JSON.stringify, nap = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
+ export const wait = async (good: () => boolean | Promise<boolean>, ms: number) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await good()) return true; await nap(30); } return good(); };
+@@ -89,7 +90,7 @@ export const newer = (w: World, last: number) => versions(w).filter(v => v.v > l
+ export interface Said { words: string; side: string; px: number }
+ /** Every place where the sentence can be read now: in the tab of Reading the reply, or outside of it (Save on top). Marked data-t271 for measuring. */
+ export async function sentences(p: Page): Promise<{ top: Said[]; reply: Said[] }> {
+-  const l = await look(p), all = await p.evaluate(`(() => { const S = ${N(SENTENCE)}, tidy = t => (t || "").replace(/\\s+/g, " ").trim(), pane = document.querySelector(${N(KEY)})?.closest("[data-insp-tab]");
++  const l = await look(p), all = await p.evaluate(`(() => { const S = ${N(SENTENCE)}, reply = ${N(REPLY_SENTENCE)}, tidy = t => (t || "").replace(/\\s+/g, " ").trim(), pane = document.querySelector(${N(KEY)})?.closest("[data-insp-tab]");
+     document.querySelectorAll("[data-t271]").forEach(e => e.removeAttribute("data-t271"));
+     const hits = [], visible = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+     // A contents wrapper has no box. Pass a match through it, so an outer
+@@ -99,7 +100,7 @@ export async function sentences(p: Page): Promise<{ top: Said[]; reply: Said[] }
+       let below = false;
+       for (const child of e.children) if (visit(child)) below = true;
+       if (below) return true;
+-      if (!tidy(e.innerText).includes(S) || getComputedStyle(e).display === "contents") return false;
++      if (!tidy(e.innerText).includes(pane?.contains(e) ? reply : S) || getComputedStyle(e).display === "contents") return false;
+       if (visible(e)) hits.push(e);
+       return true;
+     }
+@@ -113,7 +114,7 @@ export async function sentences(p: Page): Promise<{ top: Said[]; reply: Said[] }
+ /** What is wrong with the sentence at one place; [] = once, in its words, at Save on top or in Reading the reply. */
+ export async function sentenceSays(p: Page, place: "top" | "reply"): Promise<string[]> {
+   const all = (await sentences(p))[place], one = all[0]; if (all.length !== 1) return [`the sentence stands ${all.length} times ${place === "top" ? "at Save on top" : "in Reading the reply"}`];
+-  const bad: string[] = [], want = place === "top" ? AT_TOP : SENTENCE; if (one!.words !== want) bad.push(`its words: ${one!.words}`);
++  const bad: string[] = [], want = place === "top" ? AT_TOP : REPLY_SENTENCE; if (one!.words !== want) bad.push(`its words: ${one!.words}`);
+   if (place === "top" && (one!.side === "elsewhere" || one!.px > 60)) bad.push(`it isn't at Save on top: ${one!.side} ${one!.px} px`);
+   return bad;
+ }
+diff --git a/api/test/helpers/s0-t271-sentence.ts b/api/test/helpers/s0-t271-sentence.ts
+index 2367f82..e668f9d 100644
+--- a/api/test/helpers/s0-t271-sentence.ts
++++ b/api/test/helpers/s0-t271-sentence.ts
+@@ -1,6 +1,6 @@
+ import type { Page } from "playwright";
+ import { look, where } from "./dyn-t253";
+-import { AT_TOP, KEY, SENTENCE } from "./dyn-t271";
++import { AT_TOP, KEY, REPLY_SENTENCE, SENTENCE } from "./dyn-t271";
+ 
+ const N = JSON.stringify;
+ // T303 repair 1: display:contents can separate a painted status from its painted ancestors.
+@@ -9,9 +9,9 @@ const N = JSON.stringify;
+ export interface Said { words: string; side: string; px: number }
+ /** Every place where the sentence can be read now: in the tab of Reading the reply, or outside of it (Save on top). Marked data-t271 for measuring. */
+ export async function sentences(p: Page): Promise<{ top: Said[]; reply: Said[] }> {
+-  const l = await look(p), all = await p.evaluate(`(() => { const S = ${N(SENTENCE)}, tidy = t => (t || "").replace(/\\s+/g, " ").trim(), pane = document.querySelector(${N(KEY)})?.closest("[data-insp-tab]");
++  const l = await look(p), all = await p.evaluate(`(() => { const S = ${N(SENTENCE)}, reply = ${N(REPLY_SENTENCE)}, tidy = t => (t || "").replace(/\\s+/g, " ").trim(), pane = document.querySelector(${N(KEY)})?.closest("[data-insp-tab]");
+     document.querySelectorAll("[data-t271]").forEach(e => e.removeAttribute("data-t271"));
+-    const has = e => !e.closest("script,style,template") && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && tidy(e.innerText).includes(S);
++    const has = e => !e.closest("script,style,template") && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && tidy(e.innerText).includes(pane?.contains(e) ? reply : S);
+     return [...document.querySelectorAll("body *")].filter(e => has(e) && ![...e.querySelectorAll("*")].some(has)).map(e => { const place = pane && pane.contains(e) ? "reply" : "top";
+       if (tidy(e.innerText) === S && place === "top" && tidy(e.parentElement.innerText) === "Could not save: " + S) e = e.parentElement;
+       e.setAttribute("data-t271", place); const r = e.getBoundingClientRect(); return { place, words: tidy(e.innerText), box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom } }; }); })()`) as { place: "top" | "reply"; words: string; box: NonNullable<typeof l.line> }[];
+@@ -21,7 +21,7 @@ export async function sentences(p: Page): Promise<{ top: Said[]; reply: Said[] }
+ /** What is wrong with the sentence at one place; [] = once, in its words, at Save on top or in Reading the reply. */
+ export async function sentenceSays(p: Page, place: "top" | "reply"): Promise<string[]> {
+   const all = (await sentences(p))[place], one = all[0]; if (all.length !== 1) return [`the sentence stands ${all.length} times ${place === "top" ? "at Save on top" : "in Reading the reply"}`];
+-  const bad: string[] = [], want = place === "top" ? AT_TOP : SENTENCE; if (one!.words !== want) bad.push(`its words: ${one!.words}`);
++  const bad: string[] = [], want = place === "top" ? AT_TOP : REPLY_SENTENCE; if (one!.words !== want) bad.push(`its words: ${one!.words}`);
+   if (place === "top" && (one!.side === "elsewhere" || one!.px > 60)) bad.push(`it isn't at Save on top: ${one!.side} ${one!.px} px`);
+   return bad;
+ }

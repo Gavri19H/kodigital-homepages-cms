@@ -1,0 +1,107 @@
+diff --git a/api/src/admin/leadgen/dynamic/l11/connector-rows.ts b/api/src/admin/leadgen/dynamic/l11/connector-rows.ts
+index b07058c..3504428 100644
+--- a/api/src/admin/leadgen/dynamic/l11/connector-rows.ts
++++ b/api/src/admin/leadgen/dynamic/l11/connector-rows.ts
+@@ -743,6 +743,24 @@ export const ROWS_EDIT = String.raw`
+     }
+     name.addEventListener('input', showName);
+     var readers = [];
++    if (draft.kind === 'web' && !draft.preset && web) {
++      var selected = web.platform || '';
++      var picker = field(main, 'Platform', 'platform', 'select', selected,
++        selected ? [['', 'None'], [selected, selected]] : [['', 'None']]);
++      saveFetch('/api/admin/leadgen/media-platforms', { credentials: 'same-origin', cache: 'no-store' })
++        .then(function (response) {
++          if (!response.ok) throw new Error();
++          return response.json();
++        }).then(function (result) {
++          result.media_platforms.forEach(function (row) {
++            if (row.platform !== selected) element(picker, 'option', '', row.platform).value = row.platform;
++          });
++        }).catch(function () { element(picker.parentNode, 'p', 'l11-hint', 'Platforms unavailable.'); });
++      readers.push(function () {
++        if (picker.value) web.platform = picker.value;
++        else delete web.platform;
++      });
++    }
+     var original = isNew ? undefined : clone(draft);
+     var keyFields = choice.keyFields || [];
+     var keys = keyControls(draft.id);
+@@ -1038,6 +1056,41 @@ export const ROWS_EDIT = String.raw`
+         if (!Array.isArray(platforms)) throw new Error();
+         box.textContent = '';
+         element(box, 'span', 'form-label', 'Postbacks');
++        function editPlatform(item) {
++          box.textContent = '';
++          var group = element(box, 'div', 'l11-grid');
++          var key = field(group, 'Platform', 'platform', 'text', item ? item.platform : '');
++          key.readOnly = !!item;
++          var address = field(group, 'Postback address', 'postback_url_template', 'url', item ? item.postback_url_template : '');
++          var eventName = field(group, 'Event name', 'event_name', 'text', item ? item.event_name : '');
++          var factor = field(group, 'Multiplier', 'value_multiplier', 'number', item ? item.value_multiplier : 1);
++          factor.step = 'any';
++          factor.min = '0';
++          var error = element(box, 'p', 'l11-hint');
++          error.setAttribute('role', 'alert');
++          var actions = element(box, 'div', 'l11-side');
++          var cancel = button(actions, 'Cancel', load);
++          var write = button(actions, 'Save', function () {
++            if (write.disabled) return;
++            var values = { postback_url_template: address.value.trim(), event_name: eventName.value.trim(),
++              value_multiplier: Number(factor.value) };
++            if (!item) values.platform = key.value.trim();
++            var suffix = item ? '/' + encodeURIComponent(item.platform) : '';
++            cancel.disabled = write.disabled = true;
++            saveFetch('/api/admin/leadgen/media-platforms' + suffix, {
++              method: item ? 'PATCH' : 'POST', credentials: 'same-origin',
++              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values)
++            }).then(function (reply) {
++              if (!reply.ok) throw new Error();
++              load();
++            }).catch(function () {
++              cancel.disabled = write.disabled = false;
++              error.textContent = 'Could not save postback.';
++            });
++          });
++          key.focus();
++        }
++        button(box, '+ Add', function () { editPlatform(null); });
+         if (!platforms.length) element(box, 'p', 'l11-hint', 'None');
+         platforms.forEach(function (item) {
+           var on = item.enabled === true || item.enabled === 1;
+@@ -1046,6 +1099,7 @@ export const ROWS_EDIT = String.raw`
+           var address = item.postback_url_template || '';
+           element(line, 'span', 'l11-cut', address).setAttribute('title', address);
+           element(line, 'span', on ? 'is-on' : '', on ? 'On' : 'Off');
++          button(line, 'Edit', function () { editPlatform(item); });
+         });
+       }).catch(function () {
+         box.textContent = '';
+diff --git a/api/src/public/leadgen/dynamic/l11/shared/model.ts b/api/src/public/leadgen/dynamic/l11/shared/model.ts
+index a063ab9..e22d055 100644
+--- a/api/src/public/leadgen/dynamic/l11/shared/model.ts
++++ b/api/src/public/leadgen/dynamic/l11/shared/model.ts
+@@ -5,6 +5,7 @@ export type ConnectorKind = "web" | "facebook" | "google_ads" | "applovin" | "ap
+ export type PresetKey = "amplitude" | "facebook_server" | "ga4_server" | "loops" | "app_account";
+ 
+ export interface WebSpec {
++  platform?: string;
+   method: "GET" | "POST" | "PUT";
+   url: string;
+   headers: Array<{ name: string; value?: string; vault?: string }>;
+diff --git a/api/src/public/leadgen/dynamic/l11/shared/validate.ts b/api/src/public/leadgen/dynamic/l11/shared/validate.ts
+index 7fba5d7..7e5f39c 100644
+--- a/api/src/public/leadgen/dynamic/l11/shared/validate.ts
++++ b/api/src/public/leadgen/dynamic/l11/shared/validate.ts
+@@ -137,7 +137,10 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
+   }
+ 
+   function web(input: unknown, path: string, preset: unknown): void {
+-    if (!object(input, path, ["method", "url", "headers", "body", "test_addresses_only", "test_address_pattern"])) return;
++    if (!object(input, path, ["method", "url", "headers", "body", "test_addresses_only", "test_address_pattern", "platform"])) return;
++    if (input.platform !== undefined && (typeof input.platform !== "string" || !/^[a-z0-9_]+$/.test(input.platform))) {
++      issue(path + ".platform", "invalid_platform", "Choose a platform.");
++    }
+     if (preset === "ga4_server") {
+       if (!isGa4CollectUrl(input.url)) issue(path + ".url", "invalid_url", "Enter an HTTPS address ending in /g/collect. HTTP is allowed for localhost or 127.0.0.1.");
+       inlineVault(input.url, path + ".url");

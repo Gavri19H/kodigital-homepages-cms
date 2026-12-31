@@ -1,0 +1,33 @@
+diff --git a/api/src/admin/leadgen/panel-pieces.ts b/api/src/admin/leadgen/panel-pieces.ts
+index 3c78e9d..8fcdf12 100644
+--- a/api/src/admin/leadgen/panel-pieces.ts
++++ b/api/src/admin/leadgen/panel-pieces.ts
+@@ -50,7 +50,7 @@ ${entry}>summary::before,${fold}>summary::before{content:none!important}
+ ${entry}>summary:hover{background:var(--a-tint);box-shadow:none}
+ ${entry}>summary::after{content:"▸"!important;margin-left:auto;color:#6B7688;font-size:10px}
+ ${entry}[open]>summary::after{content:"▾"!important}
+-${unit}{display:inline-flex;align-items:center;gap:4px;flex:none;box-sizing:border-box;width:68px!important;border:1px solid #D6DDE8;border-radius:7px!important;padding:0 5px 0 8px;background:white;color:#6B7688;font:400 11.5px/1.45 var(--a-font)}
++${unit}{display:inline-flex;align-items:center;gap:4px;flex:none;box-sizing:border-box;width:68px!important;border:1px solid #D6DDE8;border-radius:7px!important;padding:0 5px 0 8px;background:white;color:#6B7486;font:400 11.5px/1.45 var(--a-font)}
+ ${unit}:focus-within{outline:2px solid var(--a-navy)}
+ ${unit}>input[type=number]{flex:1;width:0!important;min-width:0!important;border:0!important;padding:6px 0!important;background:transparent;font:400 12px/1.45 var(--a-font)!important}
+ ${number}{box-sizing:border-box;width:68px;border-radius:7px;font-weight:400;padding:6px 5px 6px 8px}
+diff --git a/api/test/helpers/dyn-t425-progress.ts b/api/test/helpers/dyn-t425-progress.ts
+index 7fb65e4..4781689 100644
+--- a/api/test/helpers/dyn-t425-progress.ts
++++ b/api/test/helpers/dyn-t425-progress.ts
+@@ -30,7 +30,14 @@ function alike(P: Seen, { one, zoom }: { one: Seen; zoom: number }, V: Seen): st
+ for (const width of [390, 1280]) describe(width===390?"piece 9":"piece 10", () => {
+   for (const [name, open] of Object.entries(SCREENS)) it(`T355-longest-${name} ${width}: as it opens and with everything on and the longest texts: the approved design, nothing cut or overlapping`, { timeout: 150_000 }, () => inWorld(width, {}, async (w, page) => {
+     const out: string[] = [], shoot = async (what: string) => { if (PICS) { await js(page, "innerWidth > 900 || T127.place()?.scrollIntoView({ block: 'start' })"); await page.screenshot({ path: `${PICS}/${name}-${what}-${width}.png`, fullPage: true }); } };
+-    await open(w); out.push(...(await design(w, width)).map(x => "at rest: " + x)); await shoot("panel"); await longest(w); const l = await design(w, width); out.push(...l.map(x => "longest: " + x)); await shoot("longest");
++    await open(w); out.push(...(await design(w, width)).map(x => "at rest: " + x)); await shoot("panel"); await longest(w);
++    if (name === "tpl-header") {
++      const oldInk = await page.addStyleTag({ content: "#lg-quote-editor .lg-el-unit { color:#6B7688!important }" });
++      const beforeInk = await design(w, width);
++      await oldInk.evaluate((el:any) => el.remove());
++      expect(beforeInk, "Header with R2 unit colour: " + JSON.stringify(beforeInk)).toContain("Look: words in #6b7688: px");
++    }
++    const l = await design(w, width); out.push(...l.map(x => "longest: " + x)); await shoot("longest");
+     await js(page, `T127.place().insertAdjacentHTML("beforeend", "<button id=planted style='width:30px;height:9px;font-size:7px;overflow:hidden;white-space:nowrap'>PLANTED BUTTON TOO LONG</button>")`); if ((await design(w, width)).length <= l.length) out.push("the planted cut button isn't seen"); await js(page, `document.getElementById("planted")?.remove()`);
+     // The same longest state, stored, in the preview and on the visitor's page: nothing cut, past the edge or over another part, the logo whole, both alike.
+     const before = JSON.stringify(stored(w)); await save(w); const no = await lines(w); if (no.length) out.push("the longest state isn't stored: " + no); if (JSON.stringify(stored(w)) === before) out.push("the Save of the longest state stored nothing");

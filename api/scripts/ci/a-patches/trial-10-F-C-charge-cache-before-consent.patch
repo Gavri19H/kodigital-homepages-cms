@@ -1,0 +1,72 @@
+diff --git a/api/src/public/leadgen/dynamic/l9/client/pack.ts b/api/src/public/leadgen/dynamic/l9/client/pack.ts
+index df95183..2c0fd1d 100644
+--- a/api/src/public/leadgen/dynamic/l9/client/pack.ts
++++ b/api/src/public/leadgen/dynamic/l9/client/pack.ts
+@@ -796,7 +796,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
+         };
+         const showTotal = (amount?: string, charge?: Charge) => {
+           // A payment status can replace the correction prompt during authorization.
+-          if (totals.get(host) !== form || payment.paid() || (!amount && paymentInFlight(host))) return;
++          if (totals.get(host) !== form || payment.paid() || (!amount && paymentInFlight(host))) return false;
+           form.amount = amount ?? (charge ? formatMoney(charge.cents, chargedCurrency(currency, charge)) : payable);
+           form.charged = charge;
+           product.charge = charge && { ...charge, listId: price.list?.id };
+diff --git a/api/src/public/leadgen/dynamic/l9/client/pay.ts b/api/src/public/leadgen/dynamic/l9/client/pay.ts
+index df43cf4..6fda515 100644
+--- a/api/src/public/leadgen/dynamic/l9/client/pay.ts
++++ b/api/src/public/leadgen/dynamic/l9/client/pay.ts
+@@ -218,7 +218,7 @@ function totalPrompt(child: HTMLElement): string | null | undefined {
+ 
+ // Stripe and PayPro publish the formatted charge in this prompt at prepare or confirmation.
+ // Use L10's own template so translated copy, repeated placeholders and currency precision survive.
+-function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, shownAmount: ShownAmount | undefined, draw: (total?: string, charge?: Charge) => void): void {
++function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, shownAmount: ShownAmount | undefined, draw: (total?: string, charge?: Charge) => void | boolean): void {
+   const format = paymentText(texts);
+   const parts = format("revised_total", { total: "{total}" }).split("{total}");
+   const literalLength = parts.join("").length;
+@@ -257,11 +257,15 @@ function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined,
+     }
+     const next = JSON.stringify([total, charge]);
+     if (next !== previous) {
+-      previous = next;
+-      draw(total, charge);
++      const applied = draw(total, charge) !== false;
++      if (applied) previous = next;
++      if (charge) {
++        const log = ((window as any).__chargeTrial ??= []);
++        log.push({ regular: charge.regular, hidden: !!(submit as HTMLButtonElement)?.hidden, applied });
++      }
+     }
+   });
+-  observer.observe(child, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "data-lg-pay-charge", "data-lg-pay-regular", "data-lg-pay-renewal", "data-lg-pay-currency"] });
++  observer.observe(child, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "disabled", "aria-busy", "data-lg-pay-charge", "data-lg-pay-regular", "data-lg-pay-renewal", "data-lg-pay-currency"] });
+ }
+ 
+ function trackBuyForm(child: HTMLElement, planId: string, current: () => boolean, onSubmit?: () => void): () => void {
+@@ -329,7 +333,7 @@ export function mountPayment(
+   slot: HTMLElement, runtime: LgDynRuntime, engine: LgDynEngineApi, state: OfferState, source: OfferSource,
+   req: ReturnType<typeof buildPaymentRequest>, receivedAt: number, sectionIndex: number,
+   entered: () => boolean, redrawOnReady: () => void, facts: Record<string, unknown>, onSubmit?: () => void,
+-  onRevisedTotal?: (total?: string, charge?: Charge) => void,
++  onRevisedTotal?: (total?: string, charge?: Charge) => void | boolean,
+   pricing?: { timed: boolean; extra?: CheckoutExtra },
+ ): void {
+   if (!runtime.payment) {
+diff --git a/api/test/dyn-t439-1-checkout.test.ts b/api/test/dyn-t439-1-checkout.test.ts
+index ae6ef81..8a77d9d 100644
+--- a/api/test/dyn-t439-1-checkout.test.ts
++++ b/api/test/dyn-t439-1-checkout.test.ts
+@@ -43,6 +43,13 @@ async function prices(width: number, fallback: boolean) {
+     await s.page.getByText("Test card").first().waitFor();
+     await pay.waitFor();
+     const words = await s.page.locator("body").innerText();
++    if (fallback) {
++      const trace = await s.page.evaluate(() => (globalThis as any).__chargeTrial ?? []);
++      const deferred = trace.findIndex((r: any) => r.regular === 2999 && r.hidden && !r.applied);
++      if (deferred < 0 || !trace.slice(deferred + 1).some((r: any) => r.regular === 2999 && !r.hidden && r.applied)) {
++        throw new Error("Expected hidden deferral then visible acceptance: " + JSON.stringify(trace));
++      }
++    }
+     await pay.click();
+     await s.page.getByText(THANKS).first().waitFor();
+     await s.page.waitForTimeout(1000);

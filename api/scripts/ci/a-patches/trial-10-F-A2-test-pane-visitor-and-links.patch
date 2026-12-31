@@ -1,0 +1,25 @@
+diff --git a/api/src/admin/leadgen/inspector/render.ts b/api/src/admin/leadgen/inspector/render.ts
+index ecf418c97..a90869e65 100644
+--- a/api/src/admin/leadgen/inspector/render.ts
++++ b/api/src/admin/leadgen/inspector/render.ts
+@@ -332,6 +332,8 @@ export function createControlRenderer(bindings: Readonly<Record<ControlId, Bindi
+   return function render(control: CatalogueControl): string {
+     // WI-03: the two switches that mark the canvas are drawn by the developer page, in no panel.
+     if (/^part-answers-table\/style\/show-.*-editor-only$/.test(control.id)) return "";
++    if (control.id === "scr-lead-offer/test/from-a-test-visit") control = { ...control, label: "Test visit" };
++    if (control.id === "scr-lead-offer/test/pretend-visitor-us-defaults") control = { ...control, label: "Pretend visitor" };
+     if (control.t !== "group") {
+       const binding = bindings[control.id];
+       const row = renderControlRow(control, binding, coveredBy.get(control.id), binding?.kind === "link" ? undefined : questionAnswersLinks[control.id]);
+diff --git a/api/src/admin/leadgen/ui-offers.ts b/api/src/admin/leadgen/ui-offers.ts
+index 46a1e397c..c89d716e6 100644
+--- a/api/src/admin/leadgen/ui-offers.ts
++++ b/api/src/admin/leadgen/ui-offers.ts
+@@ -2915,6 +2915,7 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
+     link.setAttribute('data-eligibility-fix', panel.getAttribute('data-lg-tab-panel'));
+     link.setAttribute('aria-label', 'Fix ' + line.textContent);
+     link.textContent = 'Fix ›';
++    if (line.closest('[data-test-eligibility]')) link.style.fontWeight = '600';
+     line.appendChild(document.createTextNode(' '));
+     line.appendChild(link);
+   }

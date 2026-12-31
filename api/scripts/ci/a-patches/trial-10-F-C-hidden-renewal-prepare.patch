@@ -1,0 +1,28 @@
+diff --git a/api/src/public/leadgen/dynamic/l9/client/pack.ts b/api/src/public/leadgen/dynamic/l9/client/pack.ts
+index df95183..9ac2fb4 100644
+--- a/api/src/public/leadgen/dynamic/l9/client/pack.ts
++++ b/api/src/public/leadgen/dynamic/l9/client/pack.ts
+@@ -658,7 +658,10 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
+     if (answer && product && today && currency) {
+       if (cards && (stripe || charged) && renewalToken.test(props.plan_cards_look?.line_under_button ?? "")) {
+         const renewal = answer.products.find(p => p.key === product.renews_into) ?? product;
+-        const cents = form || req ? (renewal === product ? charged?.regular : charged?.renewal) : readPrice(renewal, product)?.cents;
++        // A line revealed after preparation can read its own price without replacing the card input.
++        const later = charged?.renewal ?? (stripe && charged && renewal !== product && current()
++          ? readPrice(renewal, renewal)?.cents : undefined);
++        const cents = form || req ? (renewal === product ? charged?.regular : later) : readPrice(renewal, product)?.cents;
+         renewalAmount = cents === undefined ? null : formatMoney(cents, currency);
+       }
+       const shown = JSON.stringify([lines, renewalAmount, pending, cards?.map(({ price, currency }) =>
+@@ -789,10 +792,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
+         totals.set(host, form);
+         req.names = pressed => {
+           if (pressed) return laterNames(product, true);
+-          // Prepare both prices so revealing a renewal line keeps the mounted form.
+-          const names = new Set<LaterPrice>(["regular", ...laterNames(product)]);
+-          if (product.renews_into) names.add("renewal");
+-          return [...names];
++          return [...new Set<LaterPrice>(["regular", ...laterNames(product)])];
+         };
+         const showTotal = (amount?: string, charge?: Charge) => {
+           // A payment status can replace the correction prompt during authorization.

@@ -1,0 +1,51 @@
+diff --git a/api/src/public/leadgen/runtime/engine.ts b/api/src/public/leadgen/runtime/engine.ts
+index 73f77f6..d2a9230 100644
+--- a/api/src/public/leadgen/runtime/engine.ts
++++ b/api/src/public/leadgen/runtime/engine.ts
+@@ -860,9 +860,30 @@ export class LgEngine {
+     const storage = sessionStorageAdapter();
+     // Scan now, but delay storage cleanup until the new attempt succeeds.
+     const staleKeys: string[] = [];
+-    const hit = !this.preview && scanForRestorableSnapshot({
++    let hit = !this.preview && scanForRestorableSnapshot({
+       ...storage, remove: (key) => staleKeys.push(key),
+     }, tuple);
++    /*LG_DYN*/ if (__LG_DYN__ && hit && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)?.type === "navigate" &&
++        !document.documentElement.dataset.bank && !new URLSearchParams(search).has("lg_pp_return") &&
++        !new URLSearchParams(search).has("lg_pay_return")) {
++      try {
++        const id = config.quote_id;
++        const receipt = JSON.parse(sessionStorage.getItem("lg_dyn_l9_purchase:" + id) ?? "null");
++        const pending = JSON.parse(sessionStorage.getItem("lg_dyn_l9_pending") ?? "null");
++        const saved = hit.snapshot;
++        const field = config.sections.flatMap(s => s.components).find(c => c.type === "EmailInputQuestion")?.internal_field;
++        const email = field && saved.answers[field]?.value;
++        if (receipt?.mode === "buy" && receipt.transactionId && pending?.quote !== id &&
++            !sessionStorage.getItem("lg-dyn-return:" + id) && typeof email === "string" && email.trim()) {
++          let code = 0;
++          for (const ch of email.trim().toLowerCase()) code = Math.imul(code, 31) + ch.charCodeAt(0) | 0;
++          const paid = (localStorage.getItem("lg_dyn_l9_paid:" + id) ?? "").split(",").includes("e" + code);
++          const pastCheckout = saved.section_index > receipt.sectionIndex;
++          document.documentElement.dataset.resumeTrial = JSON.stringify({ paid, pastCheckout });
++          if (paid && pastCheckout) hit = null;
++        }
++      } catch { /* Preserve normal restore if storage is unavailable. */ }
++    } /*END_LG_DYN*/
+     if (hit) store.adoptSnapshot(hit.snapshot);
+     // What the visitor entered before this script ran: noted here, because packs
+     // and slider pairs rewrite fields. serve.ts draws only the first section
+diff --git a/api/test/dyn-t438-1-tabs.test.ts b/api/test/dyn-t438-1-tabs.test.ts
+index 8b318fe..9900bee 100644
+--- a/api/test/dyn-t438-1-tabs.test.ts
++++ b/api/test/dyn-t438-1-tabs.test.ts
+@@ -210,6 +210,10 @@ async function visit(width: number, kind: "declined" | "fresh" | "another") {
+           await next(tab).click();
+         }
+         const ready = await until(5000, async () => await pay(tab).isVisible() && await pay(tab).isEnabled());
++        const trial = await tab.locator("html").getAttribute("data-resume-trial");
++        if (tab === payer && trial !== JSON.stringify({ paid: true, pastCheckout: true })) {
++          throw new Error("Paid snapshot conditions: " + trial);
++        }
+         outcomes.push({ ready, text: await words(tab) });
+       }
+       const last = payer.context().pages().at(-1)!;

@@ -1,0 +1,22 @@
+diff --git a/api/src/admin/leadgen/ui-offers.ts b/api/src/admin/leadgen/ui-offers.ts
+index 46a1e397c..3f943029b 100644
+--- a/api/src/admin/leadgen/ui-offers.ts
++++ b/api/src/admin/leadgen/ui-offers.ts
+@@ -704,7 +704,7 @@ function renderModeRadios(idPrefix: string, native: boolean): string {
+ function renderCreateOfferModal(native = false): string {
+   return `<div id="lg-offer-modal" class="modal hidden" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="lg-offer-modal-title" aria-hidden="true">
+   <div class="modal-content">
+-    <h2 id="lg-offer-modal-title" class="modal-title">Create an Offer</h2>
++    <h2 id="lg-offer-modal-title" class="modal-title"${native ? ' style="font-size:13px"' : ""}>Create an Offer</h2>
+     <form id="lg-offer-form" novalidate>
+       <p id="lg-offer-modal-error" class="alert alert-error" hidden role="alert"></p>
+       <p id="lg-offer-modal-status" class="form-status" role="status" aria-live="polite"></p>
+@@ -724,7 +724,7 @@ function renderCreateOfferModal(native = false): string {
+         ${fieldError("vertical")}
+       </div>
+       <div class="form-group">
+-        <label data-old-label="Conversion tracking method *" for="lg-offer-tracking-method" class="form-label">How the partner reports a sale *</label>
++        <label data-old-label="Conversion tracking method *" for="lg-offer-tracking-method" class="form-label">${native ? "Sale report" : "How the partner reports a sale"} *</label>
+         <select id="lg-offer-tracking-method" name="conversion_tracking_method" class="form-select" required aria-required="true">
+           ${options(LEADGEN_TRACKING_METHODS, TRACKING_METHOD_LABELS, "", "Choose a tracking method…")}
+         </select>

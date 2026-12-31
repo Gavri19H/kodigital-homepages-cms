@@ -1,0 +1,44 @@
+diff --git a/api/src/admin/leadgen/inspector/native-host.ts b/api/src/admin/leadgen/inspector/native-host.ts
+index 6c077e475..254f71470 100644
+--- a/api/src/admin/leadgen/inspector/native-host.ts
++++ b/api/src/admin/leadgen/inspector/native-host.ts
+@@ -749,7 +749,19 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
+     ['input', 'change'].forEach(function (type) { logoBox.addEventListener(type, logoNote.check); });
+   }
+   // The boxes the server can refuse, in the order of the page, with the page's own words.
++  var capZone = host.querySelector('#lg-edit-cap-timezone');
++  var daily = host.querySelector('[data-insp-control="scr-lead-offer/who-can-get-it/daily-cap"] input[type="checkbox"]');
++  var zoneWords = 'Choose a time zone for the daily cap.', zoneNote = null;
++  function zoneMissing() { return daily && daily.checked && !capZone.value.trim(); }
++  if (capZone && daily) {
++    zoneNote = boxNote(capZone, capZone.closest('[data-insp-control]') || capZone,
++      capZone.closest('[data-insp-entry]'), 'lg-insp-zone-refusal', zoneMissing);
++    function clearZone() { if (!zoneMissing()) zoneNote.clear(); }
++    daily.addEventListener('change', clearZone);
++    capZone.addEventListener('change', clearZone);
++  }
+   var serverBoxes = [
++    { key: 'cap_timezone', note: zoneNote, words: zoneWords },
+     { key: 'clickout_meta_value', note: clickValue && clickValue.note, words: 'Fixed value: enter a price, or pick Lead.' },
+     { key: 'static_bid_value', note: fixedBid && fixedBid.note, words: 'Fixed price (bid): enter a price like 1299.00.' },
+     { key: 'static_logo_url', note: logoNote, words: 'Logo: pick a picture or paste an https:// link.' }
+@@ -859,7 +871,7 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
+       });
+     }, function (error) { underway = []; throw error; });
+   };
+-  if (leadPrices.length) {
++  if (leadPrices.length || zoneNote) {
+     var canSavePrice = inspector.canSave;
+     inspector.canSave = function () {
+       return canSavePrice() || leadPrices.some(function (price) { return price.opensSave(); });
+@@ -869,6 +881,10 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
+       leadPrices.forEach(function (price) { price.take(); });
+       leadPrices.forEach(function (price) { price.clear(); });
+       if (logoNote) logoNote.clear();
++      if (zoneNote && zoneMissing()) {
++        zoneNote.stop(zoneWords);
++        return Promise.resolve({ saved: [], failed: [{ owner: 'lead-offer', message: zoneWords }] });
++      }
+       for (var i = 0; i < leadPrices.length; i++) {
+         var stopped = leadPrices[i].refused();
+         if (!stopped || !leadPrices[i].shown()) continue;

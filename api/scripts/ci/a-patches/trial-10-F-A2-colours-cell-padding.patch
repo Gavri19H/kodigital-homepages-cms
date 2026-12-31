@@ -1,0 +1,13 @@
+diff --git a/api/src/admin/leadgen/studio/section-view.ts b/api/src/admin/leadgen/studio/section-view.ts
+index c230dce..83b9679 100644
+--- a/api/src/admin/leadgen/studio/section-view.ts
++++ b/api/src/admin/leadgen/studio/section-view.ts
+@@ -228,7 +228,7 @@ ${studioPanel} :is([data-studio-colour],[data-look-control=colour]):has(output:n
+ ${studioPanel} :is([data-studio-colour],[data-look-control=colour]) output{order:3;flex-basis:100%}
+ ${studioPanel} :is([data-studio-colour],[data-look-control=colour]) output:empty{display:none}
+ ${sectionPanel} [data-insp-group$="/colours"] table{width:100%;table-layout:fixed;border-collapse:collapse}
+-${sectionPanel} [data-insp-group$="/colours"] :is(td,th){padding:3px 0;text-align:left;font:400 11.5px/1.45 var(--insp-font)}
++${sectionPanel} [data-insp-group$="/colours"] :is(td,th){padding:3px 6px;text-align:left;font:400 11.5px/1.45 var(--insp-font)}
+ ${sectionPanel} [data-insp-group$="/colours"] th:first-child{width:38%}
+ ${studioPanel} :is([data-studio-explanation],[data-studio-blank],[data-insp-drawing]){display:none!important}
+ ${studioPanel} [data-switch-row]:has(>[data-insp-unavailable-reason]:not([data-studio-explanation])){flex-wrap:wrap}

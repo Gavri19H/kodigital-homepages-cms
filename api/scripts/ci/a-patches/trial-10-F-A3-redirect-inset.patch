@@ -1,0 +1,12 @@
+diff --git a/api/src/admin/leadgen/quotes-tabs/shared.ts b/api/src/admin/leadgen/quotes-tabs/shared.ts
+index 68b7582..6e040f0 100644
+--- a/api/src/admin/leadgen/quotes-tabs/shared.ts
++++ b/api/src/admin/leadgen/quotes-tabs/shared.ts
+@@ -1550,6 +1550,7 @@ export const PICK_SCRIPT = `
+     pick.style.minWidth = '0';
+     select.hidden = true;
+     select.redirectMenu = pick;
++    box.style.paddingLeft = '31px';
+     host.insertBefore(pick, select);
+     function show() {
+       var option = select.options[select.selectedIndex];

@@ -1,0 +1,48 @@
+diff --git a/api/src/public/leadgen/dynamic/l9/client/pack.ts b/api/src/public/leadgen/dynamic/l9/client/pack.ts
+index df95183..9ac2fb4 100644
+--- a/api/src/public/leadgen/dynamic/l9/client/pack.ts
++++ b/api/src/public/leadgen/dynamic/l9/client/pack.ts
+@@ -658,7 +658,10 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
+     if (answer && product && today && currency) {
+       if (cards && (stripe || charged) && renewalToken.test(props.plan_cards_look?.line_under_button ?? "")) {
+         const renewal = answer.products.find(p => p.key === product.renews_into) ?? product;
+-        const cents = form || req ? (renewal === product ? charged?.regular : charged?.renewal) : readPrice(renewal, product)?.cents;
++        // A line revealed after preparation can read its own price without replacing the card input.
++        const later = charged?.renewal ?? (stripe && charged && renewal !== product && current()
++          ? readPrice(renewal, renewal)?.cents : undefined);
++        const cents = form || req ? (renewal === product ? charged?.regular : later) : readPrice(renewal, product)?.cents;
+         renewalAmount = cents === undefined ? null : formatMoney(cents, currency);
+       }
+       const shown = JSON.stringify([lines, renewalAmount, pending, cards?.map(({ price, currency }) =>
+@@ -789,10 +792,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
+         totals.set(host, form);
+         req.names = pressed => {
+           if (pressed) return laterNames(product, true);
+-          // Prepare both prices so revealing a renewal line keeps the mounted form.
+-          const names = new Set<LaterPrice>(["regular", ...laterNames(product)]);
+-          if (product.renews_into) names.add("renewal");
+-          return [...names];
++          return [...new Set<LaterPrice>(["regular", ...laterNames(product)])];
+         };
+         const showTotal = (amount?: string, charge?: Charge) => {
+           // A payment status can replace the correction prompt during authorization.
+diff --git a/api/test/dyn-t20-trial-not-cut-short.test.ts b/api/test/dyn-t20-trial-not-cut-short.test.ts
+index a9f3096..2c7c7dc 100644
+--- a/api/test/dyn-t20-trial-not-cut-short.test.ts
++++ b/api/test/dyn-t20-trial-not-cut-short.test.ts
+@@ -18,6 +18,7 @@ const RECORD: Partial<Record<Name, string[]>> = {
+     "GET /v1/subscriptions?customer=cus_fixture1&status=all&limit=100&expand%5B%5D=data.latest_invoice |  | key none | version 2025-10-29.clover",
+     "POST /v1/subscriptions | items%5B0%5D%5Bprice%5D=price_fixture1w&description=One+week+subscription&payment_behavior=default_incomplete&payment_settings%5Bsave_default_payment_method%5D=on_subscription&expand%5B%5D=latest_invoice.confirmation_secret&expand%5B%5D=pending_setup_intent&metadata%5Bfunnel_source%5D=join&metadata%5Bsite_host%5D=shop.t20.test&metadata%5Bcard_funding%5D=credit&metadata%5Bab_variant%5D=unset&metadata%5BuserId%5D=000000000000000000000001&metadata%5BplanId%5D=100000000000000000000002&metadata%5Bcategory%5D=primary&metadata%5Borigin%5D=movetogether-payment&metadata%5Bplan_type%5D=1_week_trial&metadata%5Btransitions_to%5D=100000000000000000000001&metadata%5BpwAttemptId%5D=<id1>&customer=cus_fixture1 | key pw-sub-000000000000000000000001-100000000000000000000002-<id1> | version 2025-10-29.clover",
+     "GET /v1/subscriptions/sub_fixture1?expand%5B%5D=latest_invoice&expand%5B%5D=default_payment_method&expand%5B%5D=schedule |  | key none | version 2025-10-29.clover",
++    "GET /v1/payment_intents/pi_fixture2?expand%5B%5D=latest_charge |  | key none | version 2025-10-29.clover",
+     "GET /v1/subscriptions?customer=cus_fixture1&status=all&expand%5B%5D=data.latest_invoice&limit=100 |  | key none | version 2025-10-29.clover",
+     "GET /v1/subscription_schedules?customer=cus_fixture1&limit=100 |  | key none | version 2025-10-29.clover",
+     "POST /v1/subscription_schedules | from_subscription=sub_fixture1 | key pw-fin-<id2> | version 2025-10-29.clover",
+@@ -31,6 +32,7 @@ const RECORD: Partial<Record<Name, string[]>> = {
+     "GET /v1/subscriptions?customer=cus_fixture1&status=all&limit=100&expand%5B%5D=data.latest_invoice |  | key none | version 2025-10-29.clover",
+     "POST /v1/subscriptions | items%5B0%5D%5Bprice%5D=price_fixture12w&description=Twelve+weeks+subscription&payment_behavior=default_incomplete&payment_settings%5Bsave_default_payment_method%5D=on_subscription&expand%5B%5D=latest_invoice.confirmation_secret&expand%5B%5D=pending_setup_intent&metadata%5Bfunnel_source%5D=join&metadata%5Bsite_host%5D=shop.t20.test&metadata%5Bcard_funding%5D=credit&metadata%5Bab_variant%5D=unset&metadata%5BuserId%5D=000000000000000000000001&metadata%5BplanId%5D=100000000000000000000003&metadata%5Bcategory%5D=primary&metadata%5Borigin%5D=movetogether-payment&metadata%5Bplan_type%5D=12_week&metadata%5Btransitions_to%5D=100000000000000000000001&metadata%5BpwAttemptId%5D=<id1>&customer=cus_fixture1 | key pw-sub-000000000000000000000001-100000000000000000000003-<id1> | version 2025-10-29.clover",
+     "GET /v1/subscriptions/sub_fixture1?expand%5B%5D=latest_invoice&expand%5B%5D=default_payment_method&expand%5B%5D=schedule |  | key none | version 2025-10-29.clover",
++    "GET /v1/payment_intents/pi_fixture2?expand%5B%5D=latest_charge |  | key none | version 2025-10-29.clover",
+     "GET /v1/subscriptions?customer=cus_fixture1&status=all&expand%5B%5D=data.latest_invoice&limit=100 |  | key none | version 2025-10-29.clover",
+     "GET /v1/subscription_schedules?customer=cus_fixture1&limit=100 |  | key none | version 2025-10-29.clover",
+     "POST /v1/subscription_schedules | from_subscription=sub_fixture1 | key pw-fin-<id2> | version 2025-10-29.clover",

@@ -1,0 +1,17 @@
+diff --git a/api/test/dyn-look-p05-open-after-save.test.ts b/api/test/dyn-look-p05-open-after-save.test.ts
+index 8ed29ff..55bc5c7 100644
+--- a/api/test/dyn-look-p05-open-after-save.test.ts
++++ b/api/test/dyn-look-p05-open-after-save.test.ts
+@@ -182,8 +182,10 @@ describe.skipIf(!hasSqlite)("the section editor stays open after a save with a w
+     await save();
+     await press(T + "size", "Small");
+     await save();
+-    expect(look(editor.part("part-text"))).toEqual({ "text.align": "right", "text.line_height": "1.7x" });
+-    expect(editor.part("part-text").props.dyn.text_look).toMatchObject({ size: "small" });
++    const saved = editor.part("part-text");
++    expect(look(saved)).toEqual({ "text.align": "right", "text.line_height": "1.7x", "text.size": 14 });
++    expect(saved.props.dyn.text_look?.size).toBeUndefined();
++    expect(saved.props.dyn.text_look?.size_px).toBeUndefined();
+   }));
+ 
+   it("a part inside Columns", { timeout: TIMEOUT }, () => warned("part-columns", async () => {

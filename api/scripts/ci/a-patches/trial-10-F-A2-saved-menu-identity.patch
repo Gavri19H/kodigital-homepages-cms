@@ -1,0 +1,30 @@
+diff --git a/api/src/admin/leadgen/inspector/native-host.ts b/api/src/admin/leadgen/inspector/native-host.ts
+index 6c077e475..9957eddeb 100644
+--- a/api/src/admin/leadgen/inspector/native-host.ts
++++ b/api/src/admin/leadgen/inspector/native-host.ts
+@@ -779,6 +779,12 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
+   };
+   // This page stored these settings, alone or with its form (ui-offers.ts).
+   inspector.tookOffer = function (body, stored) {
++    if ('offer_name' in body && typeof stored.offer_name === 'string') {
++      var actions = '#lg-offer-editor, [data-native-offer-duplicate], [data-native-offer-delete]';
++      Array.prototype.forEach.call(document.querySelectorAll(actions), function (node) {
++        node.setAttribute('data-offer-name', stored.offer_name);
++      });
++    }
+     Object.keys(body).forEach(function (key) {
+       delete unsure[key];
+       if (offerRead && stored[key] !== undefined) offerRead[key] = stored[key];
+diff --git a/api/src/admin/leadgen/ui-offers.ts b/api/src/admin/leadgen/ui-offers.ts
+index 46a1e397c..fe083a6d9 100644
+--- a/api/src/admin/leadgen/ui-offers.ts
++++ b/api/src/admin/leadgen/ui-offers.ts
+@@ -3571,7 +3571,7 @@ ${builder ? "        return notStored('Save not confirmed. Try again.');\n" : `
+   if (archiveBtn) {
+     archiveBtn.addEventListener('click', function () {
+       var name = root.getAttribute('data-offer-name') || 'this offer';
+-      return window.__studio.messages.confirmStep({ title: 'Archive this offer?', body: 'You can reactivate it later.', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
++      return window.__studio.messages.confirmStep({ title: 'Archive ' + name + '?', body: 'You can reactivate it later.', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
+         if (!yes) { return; }
+         ${builder ? `var sent = saveBtn.lgArchiveSent();
+         fetch(apiUrl, { method: 'DELETE', credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json' }, ${JSON.stringify(LOOK_VERSION)}) }).then(function (r) {

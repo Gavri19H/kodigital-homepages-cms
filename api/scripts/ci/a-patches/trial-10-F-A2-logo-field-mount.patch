@@ -1,0 +1,101 @@
+diff --git a/api/src/admin/leadgen/ui-offers.ts b/api/src/admin/leadgen/ui-offers.ts
+index 46a1e397c..337030672 100644
+--- a/api/src/admin/leadgen/ui-offers.ts
++++ b/api/src/admin/leadgen/ui-offers.ts
+@@ -1,4 +1,5 @@
+ import { CREATE_FETCH, SAVE_FETCH } from "./save-fetch";
++import { mediaFieldMarkup } from "./quotes-tabs/shared";
+ // LeadGen admin UI — Offers tab (contract 03 §9.2 / 04 §10–§11, Phase-4
+ // Stage B2). The Offers tab goes LIVE: list + filters + timeframe +
+ // after-paint analytics hydration, the §10.1 Create-Offer modal
+@@ -2353,7 +2354,7 @@ function renderLinkValuePickers(): string {
+       </div>`;
+ }
+ 
+-function renderStaticPanel(o: OfferDetail): string {
++function renderStaticPanel(o: OfferDetail, native = false): string {
+   const hidden = o.bid_source === "static" || !o.calls_provider_api ? "" : " hidden";
+   return `<section class="lg-editor-panel" data-lg-tab-panel="static"${hidden} hidden>
+   <div class="card">
+@@ -2386,7 +2387,7 @@ function renderStaticPanel(o: OfferDetail): string {
+       ${fieldError("static_fallback_banner_url")}
+     </div>
+   </div>
+-  ${renderStaticCreativeCard(o)}
++  ${renderStaticCreativeCard(o, native)}
+ </section>`;
+ }
+ 
+@@ -2400,7 +2401,7 @@ function renderStaticPanel(o: OfferDetail): string {
+ // request_static_bid Offer set to "Send the lead only, no card" (0068): its
+ // non-clickable banner is built from these same fields. The preview
+ // is the REAL banner renderer + funnel stylesheet (offer-creative-preview.ts).
+-function renderStaticCreativeCard(o: OfferDetail): string {
++function renderStaticCreativeCard(o: OfferDetail, native = false): string {
+   const mode = offerMode(o);
+   const visible = mode === "static_no_request" || (mode === "request_static_bid" && o.send_only === true);
+   const val = (v: string | null | undefined): string => escapeHtml(v ?? "");
+@@ -2423,12 +2424,13 @@ function renderStaticCreativeCard(o: OfferDetail): string {
+         <div class="form-group">
+           <label for="lg-edit-logo" class="form-label">Logo</label>
+           <div class="lg-logo-row">
+-            <img class="lg-logo-thumb" data-logo-thumb alt="" hidden />
++            ${native ? "" : '<img class="lg-logo-thumb" data-logo-thumb alt="" hidden />'}
+             <input id="lg-edit-logo" name="static_logo_url" type="text" class="form-input" data-creative-input value="${val(o.static_logo_url)}" placeholder="Choose from the Media library, or paste an https:// image URL" autocomplete="off" />
+           </div>
+           <div class="lg-logo-actions">
++            ${native ? mediaFieldMarkup(null, "static_logo_url", "Logo") : `
+             <button type="button" class="btn btn-sm btn-secondary" data-logo-choose>Choose from Media library&#8230;</button>
+-            <button type="button" class="btn btn-sm btn-outline" data-logo-clear>Clear</button>
++            <button type="button" class="btn btn-sm btn-outline" data-logo-clear>Clear</button>`}
+           </div>
+           ${fieldError("static_logo_url")}
+         </div>
+@@ -3634,6 +3636,14 @@ const LG_STATIC_CREATIVE_SCRIPT = `
+   var note = document.getElementById('lg-creative-preview-note');
+   var logoInput = document.getElementById('lg-edit-logo');
+   var thumb = card.querySelector('[data-logo-thumb]');
++  var field = root.querySelector('.lg-logo-actions [data-media-field]');
++  if (field) {
++    thumb = field.querySelector('[data-media-thumb]');
++    thumb.classList.add('lg-logo-thumb');
++    thumb.classList.remove('lg-hidden');
++    field.querySelector('[data-media-choose]').setAttribute('data-logo-choose', '');
++    field.querySelector('[data-media-clear]').setAttribute('data-logo-clear', '');
++  }
+   var overlay = document.getElementById('lg-offer-media-picker');
+   var grid = document.getElementById('lg-offer-media-grid');
+   var statusEl = document.getElementById('lg-offer-media-status');
+@@ -3675,6 +3685,7 @@ const LG_STATIC_CREATIVE_SCRIPT = `
+   }
+   function paintThumb() {
+     if (!thumb || !logoInput) { return; }
++    if (field) field.querySelector('[data-media-clear]').classList.toggle('lg-hidden', !logoInput.value.trim());
+     var src = logoSrc(logoInput.value.replace(/^\\s+|\\s+$/g, ''));
+     if (src === '') { thumb.hidden = true; thumb.removeAttribute('src'); return; }
+     thumb.setAttribute('src', src);
+@@ -4141,7 +4152,7 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?:
+   ${renderEditorTabBar(o)}
+   <form id="lg-editor-form" novalidate>
+     ${renderBasicsPanel(o, data.clickoutMeta)}
+-    ${renderStaticPanel(o)}
++    ${renderStaticPanel(o, !!native)}
+     ${renderRequestPanel(o, o.headers, data.activeSchema?.sample_paths ?? [])}
+     ${renderRegionPanel(o)}
+     ${renderCapPanel(o, data.cap, data.capError)}${native ? native.host : ""}
+diff --git a/api/src/admin/leadgen/quotes-tabs/shared.ts b/api/src/admin/leadgen/quotes-tabs/shared.ts
+index 68b7582a1..efe2e1481 100644
+--- a/api/src/admin/leadgen/quotes-tabs/shared.ts
++++ b/api/src/admin/leadgen/quotes-tabs/shared.ts
+@@ -1252,9 +1252,9 @@ export function frameTextarea(label: string, key: string, help?: string, rows =
+ // list + upload via the EXISTING /api/admin/media endpoints); the island
+ // paints the thumb + Clear from the input value. keyAttr is the carrier
+ // attribute name so the same shape serves single frame keys AND list rows.
+-export function mediaFieldMarkup(keyAttr: "data-frame-key" | "data-list-field", key: string, label: string): string {
++export function mediaFieldMarkup(keyAttr: "data-frame-key" | "data-list-field" | null, key: string, label: string): string {
+   return `<span class="lg-media-field" data-media-field>
+-    <input type="hidden" ${keyAttr}="${escapeHtml(key)}" aria-label="${escapeHtml(label)}" />
++    ${keyAttr ? `<input type="hidden" ${keyAttr}="${escapeHtml(key)}" aria-label="${escapeHtml(label)}" />` : ""}
+     <img class="lg-media-thumb lg-hidden" data-media-thumb alt="" />
+     <button type="button" class="btn btn-sm btn-secondary" data-media-choose aria-label="Choose ${escapeHtml(label)} from the Media library">Choose&#8230;</button>
+     <button type="button" class="btn btn-sm btn-outline lg-hidden" data-media-clear aria-label="Clear ${escapeHtml(label)}">Clear</button>

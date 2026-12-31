@@ -1,0 +1,39 @@
+diff --git a/api/src/admin/leadgen/ui-rules-builder.ts b/api/src/admin/leadgen/ui-rules-builder.ts
+index 5f94ae2..fc9c380 100644
+--- a/api/src/admin/leadgen/ui-rules-builder.ts
++++ b/api/src/admin/leadgen/ui-rules-builder.ts
+@@ -4959,8 +4959,14 @@ ${allowFallback ? TRIM_ROWS + OFFER_RULE_ROWS + `  // The bars show what the lis
+   });
+   // An address with its switch off would be stored nowhere: Save rule refuses it, and this line goes once that is not so any more.
+   var ADDRESS_OFF = 'Allowed URL: switch on \u201cOn approved list\u201d or empty the box.';
++  var OFFER_ADDRESS_OFF = 'This offer needs an allowed URL. Switch on “On approved list”.';
++  function offerNeedsAddress() {
++    return (quoteCache[currentQuotePub] || { offers: [] }).offers.some(function (offer) {
++      return String(offer.id) === offerEl.value && offer.has_own_click_url === false;
++    });
++  }
+   function addressOff() { return typeEl.value === 'redirect_direct_offer' && !isAfterTiming() && !allowlistedEl.checked && redirectUrlEl.value.trim() !== ''; }
+-  function clearAddressOff() { if (!modalError.hidden && modalError.textContent === ADDRESS_OFF && !addressOff()) { showModalError(win && win.sent ? UNSURE : ''); } }
++  function clearAddressOff() { if (!modalError.hidden && (modalError.textContent === ADDRESS_OFF || modalError.textContent === OFFER_ADDRESS_OFF) && !addressOff()) { showModalError(win && win.sent ? UNSURE : ''); } }
+   modal.addEventListener('change', function () { paintBars(); nameOffer(); clearAddressOff(); });
+ ` : ""}  function isAfterTiming() { return !!(timingAfterEl && timingAfterEl.checked); }
+   // 0068: the Offer the rule being edited already targets (a send-only one
+@@ -5114,16 +5120,14 @@ ${allowFallback ? `    returnFocus = document.activeElement; win = rule ? held(r
+       showModalError('\u201c${allowFallback ? "Seconds" : "Show the offer for (seconds)"}\u201d must be a whole number from 2 to 30.');
+       return;
+     }
+-${allowFallback ? `    if (addressOff()) { rawUrlWrap.open = true; showModalError(ADDRESS_OFF); return; }
++${allowFallback ? `    if (addressOff()) { rawUrlWrap.open = true; showModalError(offerNeedsAddress() ? OFFER_ADDRESS_OFF : ADDRESS_OFF); return; }
+     var custom = qsa(condMount, '.lg-rb-row');
+     for (var i = 0; i < custom.length; i++) {
+       var field = qs(custom[i], '[aria-label="Custom field name"]'), entry = qs(custom[i], '.lg-rb-chip-entry');
+       if (field && field.getClientRects().length && !field.value.trim()) { showModalError('Condition ' + (i + 1) + ' needs a field name.'); field.focus(); return; }
+       if (entry && entry.value) { showModalError('Add the new value before saving.'); entry.focus(); return; }
+     }
+-    if (body.rule_type === 'redirect_direct_offer' && !isAfterTiming() && !body.redirect_url && (quoteCache[currentQuotePub] || { offers: [] }).offers.some(function (offer) {
+-      return String(offer.id) === offerEl.value && offer.has_own_click_url === false;
+-    })) { showModalError('This offer needs an allowed URL.'); return; }
++    if (body.rule_type === 'redirect_direct_offer' && !isAfterTiming() && !body.redirect_url && offerNeedsAddress()) { showModalError('This offer needs an allowed URL.'); return; }
+     if (win) { (win.isNew ? createRule : changeWindow)(win, JSON.stringify(body)); return; }
+ ` : ""}    var url = editingPublicId
+       ? (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId))

@@ -1,0 +1,32 @@
+diff --git a/api/test/dyn-t133-2-settings.test.ts b/api/test/dyn-t133-2-settings.test.ts
+index 17885bc..293d365 100644
+--- a/api/test/dyn-t133-2-settings.test.ts
++++ b/api/test/dyn-t133-2-settings.test.ts
+@@ -18,9 +18,9 @@ for (const width of [1280, 390]) describe(`T133.2 ${width}px`, () => {
+     clean("closed", await closed());
+     await js(page, `(() => { const e = document.createElement("div"); e.textContent = "Auction"; ${S}.append(e); })()`); const red = await closed(); expect(red.length, "blind for a setting twice").toBeGreaterThan(0); noteBreak("One place", `Settings ${width}: Auction a second time`, red[0]!);
+     await enter(w); await openSettings(w);
+-    clean("open", [...await order(S, ["West", ...OPEN, LANDER, ...IN_LANDER, TRACKING, ...IN_TRACKING]), ...await order(S, ["Cancel"]), ...await order(S, ["Save"])]);
+-    const feet = await js<any[]>(page, `["Cancel", "Save"].map(t => T133.box(T133.press(new RegExp("^" + t + "$"), ${S})[0])).concat([T133.box(${S})]).map(r => ({ l: r.left, r: r.right, t: r.top, b: r.bottom }))`);
+-    expect(feet[0].r <= feet[1].l && Math.abs(feet[0].t - feet[1].t) < 2 && feet[2].r - feet[1].r < 20, "Cancel left of Save, Save at the right: " + JSON.stringify(feet)).toBe(true);
++    clean("open", [...await order(S, ["West", ...OPEN, LANDER, ...IN_LANDER, TRACKING, ...IN_TRACKING]), ...await order(S, ["Cancel"])]);
++    // T448.2 §17 puts the only Save in the header. Cancel stays in Settings.
++    expect(await js(page, `T133.press(/^Save$/).map(b => [b.id, ${S}.contains(b)])`)).toEqual([["lg-variant-save", false]]);
+     clean("one picker, as today", await order(S, ["Upload"])); clean("Library", await order(S, ["Library"])); clean("AI", await order(S, ["Create with AI"]));
+     expect(await js(page, `T133.press(/^Rules$/, ${S}).length`), "no Rules without an auction").toBe(0);
+     expect(w.store() === before && !w.writes.length, "opening alone stores nothing: " + JSON.stringify(w.writes)).toBe(true);
+diff --git a/api/test/helpers/dyn-t133-page.ts b/api/test/helpers/dyn-t133-page.ts
+index a8eaba4..ac1d250 100644
+--- a/api/test/helpers/dyn-t133-page.ts
++++ b/api/test/helpers/dyn-t133-page.ts
+@@ -55,8 +55,8 @@ const EYES = String.raw`window.T133 = (() => {
+   /** The head line of a fold and whether it stands open. */
+   const fold = (re, root) => q("summary, button[aria-expanded]", root).find(e => re.test(text(e))) || null, open = e => e ? e.matches("summary") ? e.parentElement.open : e.getAttribute("aria-expanded") === "true" : null;
+   const words = [/^Auction$/i, /^Base visual design$/i];
+-  /** The white panel around Settings: up from its Save to the first white ground that holds Auction and Base visual design. */
+-  const settings = () => { const labels = words.map(w => q("*").filter(e => w.test(own(e)))), saves = press(/^Save$/), h = holder([...labels, press(/^Cancel$/), saves]); if (!h) return null; let p = h; while (p && p !== document.body) { if (rgb(getComputedStyle(p).backgroundColor) === "#ffffff" && parseFloat(getComputedStyle(p).borderTopLeftRadius) > 0) return mark("settings", p); p = p.parentElement; } return mark("settings", h); };
++  /** The white panel around Settings: up from its Cancel to the first white ground that holds Auction and Base visual design. */
++  const settings = () => { const labels = words.map(w => q("*").filter(e => w.test(own(e)))), h = holder([...labels, press(/^Cancel$/)]); if (!h) return null; let p = h; while (p && p !== document.body) { if (rgb(getComputedStyle(p).backgroundColor) === "#ffffff" && parseFloat(getComputedStyle(p).borderTopLeftRadius) > 0) return mark("settings", p); p = p.parentElement; } return mark("settings", h); };
+   const name = () => { const h = holder([[field(/^Name$/)].filter(Boolean), [field(/^Activity$/)].filter(Boolean), q("*").filter(e => /^Verticals?$/i.test(own(e))), q("*").filter(e => /^lgq_\w+$/.test(own(e)) || e.matches("input") && /^lgq_/.test(e.value) || /\blgq_\w+/.test(own(e)))]); if (!h || h === document.body) return null; let p = h; while (p && p !== document.body) { if (rgb(getComputedStyle(p).backgroundColor) === "#ffffff" && parseFloat(getComputedStyle(p).borderTopLeftRadius) > 0) return mark("name", p); p = p.parentElement; } return mark("name", h); };
+   /** What a person reads in a place: every text of its own, once per element. */
+   const says = root => q("*", root || document.body).filter(e => own(e)).map(e => own(e)).filter(t => t.length < 400);

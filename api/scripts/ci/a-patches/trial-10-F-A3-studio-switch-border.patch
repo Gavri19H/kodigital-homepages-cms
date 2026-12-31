@@ -1,0 +1,13 @@
+diff --git a/api/src/admin/leadgen/studio/section-view.ts b/api/src/admin/leadgen/studio/section-view.ts
+index c230dce..0f1a146 100644
+--- a/api/src/admin/leadgen/studio/section-view.ts
++++ b/api/src/admin/leadgen/studio/section-view.ts
+@@ -367,7 +367,7 @@ ${studioPanel} input[type=number]+span:not([hidden]),${studioPanel} [data-look-c
+ ${studioShowWhenTab} [data-insp-control]:has([data-reqcond-wrap]:not([hidden]))>.form-label{display:none!important}
+ ${studioShowWhenTab} fieldset[data-reqcond-wrap]>legend.form-label{display:block!important}
+ ${studioPanel} label.lg-insp-toggle:has(>input[type=checkbox]),${studioPanel} .studio-title-row label:has(>input[type=checkbox]){border-bottom:1px solid #EEF1F6!important}
+-${studioPanel} [data-insp-type=toggle]:has(>.form-label + [data-insp-widget-slot]) label.lg-insp-toggle:not(:has(>.form-label)){border-bottom:0!important}
++${studioPanel} :is(#lg-quote-editor, [data-insp-type=toggle])[data-insp-type=toggle]:has(>.form-label + [data-insp-widget-slot]) label.lg-insp-toggle:not(:has(>.form-label)){border-bottom:0!important}
+ ${studioPanel} [data-insp-type=toggle]:not([hidden]):has(>.form-label):has(label.lg-insp-toggle>.form-label){display:block;padding:0;border:0!important}
+ ${studioPanel} [data-insp-type=toggle]:has(label.lg-insp-toggle>.form-label)>.form-label{display:none!important}
+ ${studioPanel} [data-insp-type=toggle] [data-insp-widget-slot]:has(label.lg-insp-toggle>.form-label){width:100%}

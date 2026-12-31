@@ -1,0 +1,13 @@
+diff --git a/api/test/helpers/cms-design.ts b/api/test/helpers/cms-design.ts
+index 315a267..fc22adc 100644
+--- a/api/test/helpers/cms-design.ts
++++ b/api/test/helpers/cms-design.ts
+@@ -142,7 +142,7 @@ function measure(o: Region): Finding[] {
+     if (boardPencil(e)) return "row";
+     if (boardSearch(e)) return "box";
+     if (e.matches("[data-timing-part] > [role=button]")) return "timeline";
+-    if (e.matches("button") && /^(Apply a saved look|Save this look)$/i.test(e.textContent.trim())) return "button";
++    if (e.matches("button") && /^(Apply (?:a saved )?look|Save this look)$/i.test(e.textContent.trim())) return "button";
+     if (e.matches(".tile, .studio-part-tiles [data-part-id], button")&&(!e.matches("button") || e.matches(".tile, .studio-part-tiles [data-part-id]") || [...e.querySelectorAll("[data-insp-drawing]")].some(seen))) return "tile"; // a drawing nobody sees makes no tile
+     if (e.matches("[role=tab], .a-tabs > b, .ltabs > b, .qt1 > b, .qt2 > b")) return "tab";
+     if (e.matches("select, textarea, input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden]), .inp")) return e.matches("[type=number], .num, .cond *, [data-design=condition] *, [data-l12-rule] *") || px(getComputedStyle(e).width) < 60 ? "number" : "box";
