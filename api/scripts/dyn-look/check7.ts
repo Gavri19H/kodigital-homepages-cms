@@ -378,6 +378,7 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "size.min_height": pxOf("min-height", [47, 53]),
   "size.aspect_ratio": one("aspect-ratio", ["4:3", "16:9"], v => String(v).split(":").join(" / ")),
   "size.max_width": pxOf("max-width", [613, 587]),
+  "size.max_height": pxOf("max-height", [613, 587]),
   "size.box_sizing": one("box-sizing", ["content", "border"], v => `${v}-box`),
   "size.basis": pxOf("flex-basis", [73, 61]),
   // X29/X30: a stored space is the measured visible gap (visible-gap.ts), not the margin that draws it: lookSideCss
