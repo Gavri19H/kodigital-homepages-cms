@@ -2542,7 +2542,7 @@ ${inspectorHost ? `          // Changed here since the press: it goes on top of 
 ${inspectorHost ? "        checkLists();\n" : ""}        if (reverted.length) ${inspectorHost ? "redrawControls" : "populateAllControls"}();
         if (JSON.stringify(${inspectorHost ? "frameAtPress()" : "workingFrame"}) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
         ${inspectorHost ? `// Nothing of this window's was touched there (a theme beside it, another setting): sent once more on the fresh reading.
-        if (recovered || !again) return putFrame(funnelBase, put, true);` : "if (recovered) return putFrame(funnelBase, put);"}
+        if (recovered) return putFrame(funnelBase, put, true);` : "if (recovered) return putFrame(funnelBase, put);"}
         return res;
       }, function (${inspectorHost ? "error" : ""}) { ${inspectorHost ? `if (error && error.message === '${SAVE_TIMEOUT}') throw error; ` : ""}return res; });
     }, function (error) {
