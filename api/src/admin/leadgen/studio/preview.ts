@@ -203,7 +203,7 @@ export const module = {
         section.style.setProperty('--lg-stick-width', rect.width + 'px');
         // The scriptless canvas pin is fixed. Give it the sticky footer's containing block.
         var stuck = doc.defaultView.getComputedStyle(pin).getPropertyValue('--lg-rest-edge');
-        if (stuck || (pin.matches('.lg-continue:not([data-lg-stick-overlay])') && pin.closest('.lg-question-card,.lg-continue-slot'))) {
+        if (stuck) {
           var parent = pin.parentElement;
           if (parent.matches('[data-selection-wrap]')) parent = parent.parentElement;
           if (parent.matches('.lg-el,.lg-continue-slot')) parent = parent.parentElement;
