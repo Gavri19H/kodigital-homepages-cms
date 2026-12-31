@@ -13,7 +13,7 @@ export const parts: Readonly<Record<string, (node: Obj) => void>> = {
       dyn: { highlight: { words: ["next step"] } },
     });
   },
-  "part-highlight": keepDefaults,
+  "part-highlight": node => { props(node).number = { num: 42 }; },
   "part-table": node => {
     Object.assign(props(node), {
       columns: ["Item", "Count"],
