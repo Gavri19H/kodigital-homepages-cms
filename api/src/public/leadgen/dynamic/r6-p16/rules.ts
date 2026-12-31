@@ -37,7 +37,7 @@ function form(r: RuleValues, offers: Offer[], fields: RulesBuilderField[], varia
     if (b.valueMap) return radio(label, b.path, value ?? (b.path === "match_mode" ? "all" : b.path === "status" ? "active" : "banner"), b.valueMap);
     if (c.t === "toggle") return field(c, `<input type="checkbox" name="${b.path}" aria-label="${h(c.label)}"${value ? " checked" : ""}>`);
     const number = b.number;
-    const limits = number ? ` min="${number.min}"${number.max === undefined ? "" : ' max="' + number.max + '"'} step="${number.step ?? "any"}"` : "";
+    const limits = number && !(b.path === "priority" && typeof value === "number" && value < number.min) ? ` min="${number.min}"${number.max === undefined ? "" : ' max="' + number.max + '"'} step="${number.step ?? "any"}"` : "";
     return field(c, `<input class="form-input" aria-label="${h(c.label)}" name="${b.path}" type="${number ? "number" : "text"}"${limits}`
       + (b.path === "rule_name" ? ' maxlength="80"' : "") + ` value="${h(String(value ?? (b.path === "redirect_show_seconds" ? 5 : "")))}">`
       + (c.unit ? `<span class="form-help">${h(c.unit)}</span>` : ""));
